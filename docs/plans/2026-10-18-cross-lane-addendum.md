@@ -80,3 +80,11 @@ For Phase 3 (routes):
 - Under Inngest a failed step surfaces to the handler as Inngest's `StepError`, while the inline driver passes the original error through. Therefore `instanceof JobCancelledError` works only inline: make cancellation a RETURN VALUE from inside the step callback (e.g. `{ cancelled: true }`) and branch on it in the handler.
 - `step.retry` events carry `{ attempt, error }` (attempt = the one about to run); `error` events carry `{ step, attempt, message }`.
 - NAT64 `64:ff9b::/96` is unwrapped and the embedded IPv4 re-checked; local-use `64:ff9b:1::/48` is blocked whole; SIIT `::ffff:0:a.b.c.d` is unwrapped.
+
+## Lane A follow-up (1605267) — supersedes parts of "Lane A hand-off notes"
+- Notes 1, 4, 5, 8 and 9 of the Lane A hand-off are superseded: `structuredCall` now REQUIRES a limiter (`StructuredCallDeps`; `createAiClient` is the public API); `latencyMs` starts when the limiter grants the slot; a bad mock context throws `InternalError` and writes no ledger row; an aborted signal rethrows `signal.reason` (ledger row status `failed`, error code `aborted`; no row if aborted before the call); empty/length/refusal finishes record `max_tokens` / `refusal` codes.
+- Fallback policy: `fallback` only after two invalid replies. Exhausted 408/429/529/5xx, timeouts and network failures → `UpstreamAiError` `provider_unavailable` (503, retryable). Other 4xx incl. 409 → `provider_error` (502, not retryable). `provider_not_configured` is not retryable.
+- `callBudgetMs` (optional, default 120 s) bounds retries within the step budget; retries stop when the next wait exceeds 30 s or the remaining budget; `details.retryAfterMs` is set when the provider sent retry-after. Lane B's Inngest mapping should turn `details.retryAfterMs` into `RetryAfterError` for the step; `output_invalid` and `provider_error` become `NonRetriableError`.
+- 5.5 models receive no sampling parameters (`acceptsSampling` in `lib/config/models.ts`); AI SDK warnings are logged once per distinct message; after a `length` stop the repair doubles `maxOutputTokens` up to 2× the purpose budget.
+- `UpstreamAiError.retryable` is true only for `provider_unavailable`. Logger redacts `promptText`/`completionText`; call records carry prompt text only when `LOG_PROMPTS` is on.
+- All exported template data is deep-frozen (`lib/templates/freeze.ts`).
