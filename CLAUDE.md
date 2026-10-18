@@ -29,11 +29,11 @@ pnpm lint && pnpm typecheck  # eslint . ; next typegen && tsc --noEmit
 pnpm test                    # vitest: unit (lib/**/*.test.ts) + integration (tests/integration)
 pnpm test:e2e                # playwright, chromium, port 3100, mock mode
 pnpm build                   # next build
-pnpm check                   # lint + typecheck + test + build
+pnpm check                   # lint + typecheck + test:coverage (80% gate on lib) + build
 pnpm db:generate | db:migrate | db:reset | db:studio
 pnpm inngest:dev             # Inngest dev server (with `pnpm dev:inngest` for JOB_DRIVER=inngest)
 ```
-Gates must be green before any commit: `pnpm lint && pnpm typecheck && pnpm test && pnpm build` (+ `pnpm test:e2e` for UI/API work).
+Gates must be green before any commit: `pnpm lint && pnpm typecheck && pnpm test:coverage && pnpm build` (+ `pnpm test:e2e` for UI/API work). `pnpm test:coverage` enforces the 80% gate on `lib/**`; `pnpm check` runs all of it.
 
 ## Non-negotiable rules
 - **TDD**: failing test first, then the minimal implementation, then refactor. Unit tests are colocated (`*.test.ts`); integration tests in `tests/integration`; e2e in `tests/e2e`.

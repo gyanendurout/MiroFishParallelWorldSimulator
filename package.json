@@ -31,7 +31,7 @@
     "db:reset": "tsx scripts/db-reset.ts",
     "db:studio": "drizzle-kit studio",
     "inngest:dev": "npx inngest-cli@latest dev -u http://localhost:3000/api/inngest",
-    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build"
+    "check": "pnpm lint && pnpm typecheck && pnpm test:coverage && pnpm build"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.82",

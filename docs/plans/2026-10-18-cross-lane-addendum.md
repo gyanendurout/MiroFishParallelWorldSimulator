@@ -131,3 +131,10 @@ Minor (do in the same task): M1 clear cached rejected `refs` in progress reporte
 - Seed posts: world build writes templates with `like_count` and `base_like_count` both set; run init calls `posts.materializeSeeds(runId)` first.
 - Local PGlite directories created before T1.7 need `pnpm db:reset`.
 - T1.8 M2 (`setProgress`) is already done by T1.7 Part D5; T1.8 skips it.
+
+## T1.7 review (READY) — corrections and small follow-ups
+- Correction to the Phase 2 plan: the world-build seed-post step (plan line ~4256) must write `baseLikeCount: s.likes` as well as `likeCount`/`engagement`; "other counters at zero" (line ~7262) is inaccurate (counters are copied). Lane A applies this in T2.5b. In the same task Lane A may touch `lib/db/repositories/posts.ts` to (a) make `materializeSeedPosts` set `base_like_count = template.like_count` (one source of truth), (b) add `baseLikeCount` to `POST_CONTENT_COLUMNS`, (c) add a partial unique index `(run_id, origin_post_id) where origin_post_id is not null` as the copy arbiter (new migration; docs-first in DATA_MODEL).
+- Lane A G2 prep items (in `lib/ai/structured.ts`): set a `granted` flag inside the limiter task so a throw after the provider call is never reported as `unsent`; cap each event issue line at `ISSUE_MAX_CHARS` and mask record keys that come from the reply; use `Promise.resolve(x).catch(...)` for warning-sink isolation; extract issue/warning helpers to keep the file well under 800 lines.
+- Phase 3: merge settings with an `undefined`-dropping helper and parse R1/R4 bodies with `ScenarioSettingsPatchSchema.strict()`.
+- Gates: `pnpm check` now runs `test:coverage`; CLAUDE.md gate list updated. Per-folder thresholds for `lib/db/**` and `lib/jobs/**` are a Phase 5 item.
+- Doc nits: `acceptsSampling` uses substring matching like the SDK; `MAX_PROVIDER_RETRY_AFTER_S` lives in `lib/jobs/drivers/inngest.ts`.
