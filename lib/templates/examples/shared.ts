@@ -3,12 +3,14 @@
  * (Kestrel Paddle Co.) and competitors are described generically. Seeds are pasted-text documents of
  * dated facts.
  */
+import { deepFreeze } from "../freeze";
+
 export const AS_OF = "As of 2026-10-18:";
 
 export const dated = (facts: readonly string[]): string =>
   facts.map((fact) => `${AS_OF} ${fact}`).join("\n");
 
-export const MARKET_FACTS_SEED = {
+export const MARKET_FACTS_SEED = deepFreeze({
   title: "Pickleball paddle market facts",
   text: dated([
     "US pickleball participation reached 24.3 million players in 2025, of whom 7.48 million are core players.",
@@ -19,12 +21,12 @@ export const MARKET_FACTS_SEED = {
     "Recurring sentiment drivers are power versus control, foam-core durability, grit wear, warranty service and price-value backlash.",
     "Competitors include a market-leading $300 flagship, a raw-carbon specialist brand and a value challenger brand.",
   ]),
-} as const;
+} as const);
 
-export const GENERIC_COMPETITORS = [
+export const GENERIC_COMPETITORS = deepFreeze([
   { key: "leader-flagship", description: "a market-leading $300 flagship" },
   { key: "carbon-specialist", description: "a raw-carbon specialist brand" },
   { key: "value-challenger", description: "a value challenger brand" },
-] as const;
+] as const);
 
 export const KESTREL = "Kestrel Paddle Co.";

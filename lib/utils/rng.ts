@@ -3,6 +3,8 @@
  * string key such as `pws:42:agent:0`. Shared by the mock provider (lib/ai/mock) and the engine
  * (lib/engine/random.ts re-exports it in Phase 2). Pure 32-bit integer maths: exact in JavaScript.
  */
+import { InternalError } from "./errors";
+
 export type Uint128 = readonly [number, number, number, number];
 
 export function cyrb128(text: string): Uint128 {
@@ -55,8 +57,12 @@ export interface Rng {
   bernoulli(p: number): boolean;
   /** Box-Muller with two draws and no cached second value. */
   normal(mean: number, sd: number): number;
+  /** Throws InternalError on an empty list. */
   pick<T>(items: readonly T[]): T;
-  /** First index whose cumulative weight exceeds next() * total. */
+  /**
+   * First index whose cumulative weight exceeds next() * total; negative weights count as 0.
+   * Throws InternalError when no weight is positive.
+   */
   weighted(weights: readonly number[]): number;
   /** Fisher-Yates from the last index down; returns a copy. */
   shuffle<T>(items: readonly T[]): T[];
@@ -79,15 +85,16 @@ export function createRng(key: string): Rng {
       return mean + sd * Math.sqrt(-2 * Math.log(1 - u1)) * Math.cos(2 * Math.PI * u2);
     },
     pick: <T>(items: readonly T[]): T => {
-      if (items.length === 0) throw new Error("pick() needs at least one item");
+      if (items.length === 0) throw new InternalError("pick() needs at least one item");
       return items[int(0, items.length - 1)] as T;
     },
     weighted: (weights) => {
       const total = weights.reduce((sum, w) => sum + Math.max(0, w), 0);
+      if (!(total > 0)) throw new InternalError("weighted() needs at least one positive weight");
       const target = next() * total;
       let cumulative = 0;
       const index = weights.findIndex((w) => (cumulative += Math.max(0, w)) > target);
-      return index === -1 ? weights.length - 1 : index;
+      return index === -1 ? weights.findLastIndex((w) => w > 0) : index;
     },
     shuffle: <T>(items: readonly T[]): T[] => {
       const copy = [...items];

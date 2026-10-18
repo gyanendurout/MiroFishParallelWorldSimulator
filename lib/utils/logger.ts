@@ -26,8 +26,13 @@ const SENSITIVE_KEY_PATTERN = /key|secret|password|authorization|cookie/i;
 const TOKEN_KEY_PATTERN = /token/i;
 /** Numeric usage counts such as `inputTokens` or `output_tokens` are metrics, not credentials. */
 const TOKEN_COUNT_KEY_PATTERN = /tokens$/i;
-/** Model text, matched as the whole key (so `promptVersion` stays). */
-const SENSITIVE_KEY_NAMES: ReadonlySet<string> = new Set(["prompt", "completion"]);
+/** Model text, matched as the whole key ignoring case (so `promptVersion` stays). */
+const SENSITIVE_KEY_NAMES: ReadonlySet<string> = new Set([
+  "prompt",
+  "completion",
+  "prompttext",
+  "completiontext",
+]);
 const HEAD_KEYS: ReadonlySet<string> = new Set(["ts", "level", "scope", "msg", "env", "version"]);
 const REDACTED = "[redacted]";
 /** Nesting beyond this is cut, which also ends cyclic objects and cause chains. */

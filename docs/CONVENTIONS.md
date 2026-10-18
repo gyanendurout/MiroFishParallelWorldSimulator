@@ -59,7 +59,7 @@ Call `redirect()` and `notFound()` outside `try` blocks: they work by throwing.
 | `NotFoundError` | `NOT_FOUND` | 404 | no | the id does not exist or belongs to another scenario |
 | `ConflictError` | `CONFLICT` | 409 | no | transition not allowed in the current state, duplicate seed, delete while jobs are active (`{ reason, status? }`) |
 | `LimitExceededError` | `LIMIT_EXCEEDED` | 413 · 422 · 429 | no | byte caps · domain limits including the cost caps · run queue full (`{ limit, max, actual? }`) |
-| `UpstreamAiError` | `UPSTREAM_AI` | 502 · 503 | yes | provider error on a synchronous call · provider not configured for a live start (`{ provider, reason }`) |
+| `UpstreamAiError` | `UPSTREAM_AI` | 502 · 503 | `provider_unavailable` only | `output_invalid` (502: invalid model output after the repair, no fallback) · `provider_error` (502: rejected request) · `provider_unavailable` (503: outage or retries spent) · `provider_not_configured` (503: no key for a live start) (`{ provider, reason, retryAfterMs? }`) |
 | `UpstreamDbError` | `UPSTREAM_DB` | 503 | yes | database unreachable, pool timeout, serialisation failure after retry |
 | `UnauthorizedError` | `UNAUTHORIZED` | 401 | no | access gate on and the cookie is missing, expired or invalid; wrong access code |
 | `InternalError` | `INTERNAL` | 500 · 503 | — · yes | anything unexpected (logged with the request id) · the job could not be enqueued (`{ reason: "job_enqueue_failed" }`) |
@@ -82,7 +82,7 @@ User-facing messages are plain words that say what happened and what to do next 
 | API body, params, query | route handlers and commands | `features/<area>/schemas.ts` (body schemas named as in API.md §3) | 400 `VALIDATION` with `details.issues` |
 | Server action input | `features/<area>/actions.ts` → commands | the same schemas (FormData → object → parse) | `ApiResult` with `VALIDATION` |
 | Job event payloads | first line of every job handler | `lib/jobs/events.ts` (API.md §6.1) | non-retriable failure |
-| LLM output | `lib/ai/structured.ts` (`structuredCall`, ENGINE §0.2) | `XLLMSchema` sent to the model, `normalizeX`, then `XSchema` | one repair call with the issues, then the purpose's fallback (status `fallback`) or `LlmError` |
+| LLM output | `lib/ai/structured.ts` (`structuredCall`, ENGINE §0.2) | `XLLMSchema` sent to the model, `normalizeX`, then `XSchema` | one repair call with the issues, then the purpose's fallback (status `fallback`) or `UpstreamAiError` (`output_invalid`); provider failures never fall back |
 | JSONB columns | repositories, on write and on read | `lib/engine/schemas` | write: validation error; read: `INTERNAL` (corrupt data) |
 | Uploads and URL fetches | `lib/ingest` | metadata schemas | 413 `LIMIT_EXCEEDED` or 400 `VALIDATION` with a `reason` |
 | Client fetch results | `features/<area>/hooks.ts` | the envelope discriminator only; types from the shared schemas **(doc decision)** | error state with retry |

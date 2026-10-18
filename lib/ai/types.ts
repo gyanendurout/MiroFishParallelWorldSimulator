@@ -21,6 +21,7 @@ export interface CallRef {
   readonly interviewId?: string | null;
 }
 
+/** `llm_calls.error_code` values (DATA_MODEL.md section 4.21); `aborted` = the caller's signal fired. */
 export const LLM_ERROR_CODES = [
   "schema_invalid",
   "rate_limited",
@@ -28,6 +29,7 @@ export const LLM_ERROR_CODES = [
   "refusal",
   "max_tokens",
   "provider_error",
+  "aborted",
 ] as const;
 export type LlmErrorCode = (typeof LLM_ERROR_CODES)[number];
 
@@ -51,7 +53,8 @@ export interface LlmCallRecord {
   readonly latencyMs: number;
   readonly finishReason: string | null;
   readonly errorCode: LlmErrorCode | null;
-  readonly promptText: string;
+  /** Prompt and completion text only with LOG_PROMPTS=true (ARCHITECTURE.md section 10.8), else null. */
+  readonly promptText: string | null;
   readonly completionText: string | null;
 }
 export type OnLlmCall = (record: LlmCallRecord) => Promise<void>;
@@ -70,15 +73,18 @@ export interface StructuredCallArgs<W, T> {
   readonly prompt: string | readonly ModelMessage[];
   /** Required: a call without them fails a unit test (FR-COST-08). */
   readonly maxOutputTokens: number;
+  /** Sent only to models that accept sampling parameters (lib/config/models.ts, ENGINE.md 0.4). */
   readonly temperature: number;
   readonly promptVersion: string;
   /** Consumed only by the mock provider (ENGINE.md section 19). */
   readonly mockContext: unknown;
   /** `pws:<seed>:mock:<purpose>:<round>:<index>`. */
   readonly mockSeedKey: string;
+  /** Replaces invalid model output only; provider failures always throw (ENGINE.md 16.5). */
   readonly fallback?: () => T;
   readonly ref: CallRef;
   readonly stepId?: string;
+  /** Aborting rethrows `signal.reason` untouched: no repair, no fallback (ENGINE.md 0.2). */
   readonly signal?: AbortSignal;
 }
 

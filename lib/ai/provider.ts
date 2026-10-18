@@ -1,7 +1,12 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
-import { createProviderRegistry, type LanguageModel, type SystemModelMessage } from "ai";
+import {
+  createProviderRegistry,
+  type LanguageModel,
+  type LogWarningsFunction,
+  type SystemModelMessage,
+} from "ai";
 
 import type { AiProvider, Env } from "@/lib/config/env";
 import {
@@ -10,11 +15,32 @@ import {
   modelForRole,
 } from "@/lib/config/models";
 import type { LlmPurpose, LlmRole } from "@/lib/engine/schemas/enums";
+import { InternalError } from "@/lib/utils/errors";
+import { createLogger, type Logger } from "@/lib/utils/logger";
 
 import type { SystemBlock } from "./types";
 
 type RealProvider = Exclude<AiProvider, "mock">;
 type ProviderOptions = NonNullable<SystemModelMessage["providerOptions"]>;
+
+/**
+ * AI SDK warnings (for example a setting the model does not support) go to the logger instead of
+ * the console, each distinct warning once per process (ENGINE.md section 0.4).
+ */
+export function createSdkWarningLogger(log: Logger): LogWarningsFunction {
+  const seen = new Set<string>();
+  return ({ warnings, provider, model }) => {
+    for (const warning of warnings) {
+      const key = JSON.stringify([provider ?? null, model ?? null, warning]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      log.warn("ai_sdk.warning", { provider, model, warning });
+    }
+  };
+}
+
+// Installed once, when this module is first evaluated; the AI SDK reads the hook on every call.
+globalThis.AI_SDK_LOG_WARNINGS = createSdkWarningLogger(createLogger("ai.sdk"));
 
 /** Resolves role -> model. Real clients are built lazily: mock mode never constructs one (FR-MOCK-01). */
 export interface ModelResolver {
@@ -47,7 +73,7 @@ export function createModelResolver(env: Env): ModelResolver {
     modelId: (role, override) =>
       provider === "mock" ? "mock" : (override ?? modelForRole(env, role)),
     languageModel: (modelId) => {
-      if (provider === "mock") throw new Error("The mock provider has no language model.");
+      if (provider === "mock") throw new InternalError("The mock provider has no language model.");
       registry ??= buildRegistry(env, provider);
       return registry.languageModel(
         `${provider}:${modelId}` as Parameters<typeof registry.languageModel>[0],

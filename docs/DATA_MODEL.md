@@ -108,7 +108,7 @@ All enum types live in `lib/db/schema/enums.ts`. TS union types and Zod enums ar
 | `interview_status` | `active` (chat open), `queued`, `running`, `completed`, `failed` | `interviews.status` |
 | `llm_role` | `agent`, `analyst`, `writer` | `llm_calls.role` |
 | `llm_purpose` | `kg_extract`, `kg_merge`, `population_spec`, `persona_batch`, `seed_posts`, `agent_turn`, `memory_summary`, `narratives`, `report_section`, `report_summary`, `interview_chat`, `panel_answer`, `panel_map` | `llm_calls.purpose` |
-| `llm_call_status` | `ok`, `repaired` (succeeded after one repair attempt), `fallback` (both attempts failed; deterministic fallback used), `failed` (no fallback; error surfaced) | `llm_calls.status` |
+| `llm_call_status` | `ok`, `repaired` (succeeded after one repair attempt), `fallback` (both attempts returned invalid output; deterministic fallback used — provider failures never fall back), `failed` (no fallback; error surfaced) | `llm_calls.status` |
 | `job_level` | `debug`, `info`, `warn`, `error` | `job_events.level` |
 | `job_ref_type` | `scenario`, `world`, `run_group`, `run`, `report`, `interview` | `job_events.ref_type`, `llm_calls.ref_type` |
 
@@ -555,7 +555,7 @@ Keys and indexes: `interviews_group_idx (run_group_id, created_at desc)`; `inter
 | cost_usd | numeric(12,6) | | `0` | ENGINE §16 formula |
 | latency_ms | integer | | `0` | Mock: 0 |
 | finish_reason | text | ✓ | | |
-| error_code | text | ✓ | | `schema_invalid`, `rate_limited`, `timeout`, `refusal`, `max_tokens`, `provider_error` |
+| error_code | text | ✓ | | `schema_invalid`, `rate_limited`, `timeout`, `refusal`, `max_tokens`, `provider_error`, `aborted` (the caller's signal fired; status `failed`) |
 | prompt_text, completion_text | text | ✓ | | Only when `LOG_PROMPTS=true`; otherwise always null |
 
 Keys and indexes: **hot** `llm_calls_run_idx (run_id, created_at)`; `llm_calls_ref_idx (ref_type, ref_id)`; `llm_calls_scenario_idx (scenario_id, created_at)`; `llm_calls_created_idx (created_at desc)` (health report and spend summaries). Invariant: `runs.cost_usd = Σ llm_calls.cost_usd where run_id = runs.id` (± $0.0001).

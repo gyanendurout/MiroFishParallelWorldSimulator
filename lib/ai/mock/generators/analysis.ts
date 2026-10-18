@@ -11,6 +11,8 @@ type Post = NarrativesMock["posts"][number];
 type Tone = "positive" | "negative" | "neutral";
 const toneOf = (sentiment: number): Tone =>
   sentiment > 0.1 ? "positive" : sentiment < -0.1 ? "negative" : "neutral";
+/** Tie-breaker in UTF-16 code-unit order: unlike localeCompare it never depends on the runtime's ICU locale. */
+const byCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Narrative groups are keyed `<tone>:<topic>`, the key the engine passes back as previousGroupSizes. */
 export function narrativeGroups(
@@ -25,7 +27,7 @@ export function narrativeGroups(
       const [tone = "neutral", topic = "general"] = key.split(":");
       return { key, tone: tone as Tone, topic, posts: members };
     })
-    .toSorted((a, b) => b.posts.length - a.posts.length || a.key.localeCompare(b.key));
+    .toSorted((a, b) => b.posts.length - a.posts.length || byCodeUnits(a.key, b.key));
 }
 
 function topSegments(posts: readonly Post[]): string[] {
@@ -34,14 +36,14 @@ function topSegments(posts: readonly Post[]): string[] {
     new Map(),
   );
   return [...counts]
-    .toSorted((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .toSorted((a, b) => b[1] - a[1] || byCodeUnits(a[0], b[0]))
     .slice(0, 2)
     .map(([id]) => id);
 }
 
 const mostEngaged = (posts: readonly Post[]): string[] =>
   posts
-    .toSorted((a, b) => b.engagement - a.engagement || a.ref.localeCompare(b.ref))
+    .toSorted((a, b) => b.engagement - a.engagement || byCodeUnits(a.ref, b.ref))
     .slice(0, 3)
     .map((p) => p.ref);
 

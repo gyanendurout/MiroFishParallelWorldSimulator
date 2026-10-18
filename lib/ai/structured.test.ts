@@ -1,66 +1,93 @@
 import { APICallError } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { parseEnv } from "@/lib/config/env";
-import { UpstreamAiError } from "@/lib/utils/errors";
+import { parseEnv, type Env } from "@/lib/config/env";
+import { InternalError, UpstreamAiError } from "@/lib/utils/errors";
 
+import { createLimiter, type Limiter } from "./concurrency";
 import type { ModelResolver } from "./provider";
 import {
   createAiClient,
   structuredCall,
-  type AiClientDeps,
   type AiWarningCode,
+  type StructuredCallDeps,
 } from "./structured";
 import type { LlmCallRecord, StructuredCallArgs } from "./types";
 
 const WireSchema = z.object({ answer: z.string(), score: z.number() });
 const StrictSchema = z.object({ answer: z.string().min(1), score: z.number().min(0).max(1) });
 type Wire = z.infer<typeof WireSchema>;
+const VALID = JSON.stringify({ answer: "post", score: 0.4 });
+const LIVE_ENV = { AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: "test-key" } as const;
 
 const usage = {
   inputTokens: { total: 1_000, noCache: 100, cacheRead: 900, cacheWrite: undefined },
   outputTokens: { total: 50, text: 50, reasoning: undefined },
 };
-const reply = (text: string) => ({
+const reply = (text: string, finish: "stop" | "length" | "content-filter" = "stop") => ({
   content: [{ type: "text" as const, text }],
-  finishReason: { unified: "stop" as const, raw: "end_turn" },
+  finishReason: { unified: finish, raw: finish },
   usage,
   warnings: [],
 });
+type Script = () => ReturnType<typeof reply>;
 
-function harness(
-  responses: Array<() => ReturnType<typeof reply>>,
-  env = parseEnv({ AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: "test-key" }),
-) {
-  const prompts: unknown[] = [];
+const apiError = (statusCode: number, responseHeaders: Record<string, string> = {}) =>
+  new APICallError({
+    message: `HTTP ${statusCode}`,
+    url: "https://api.example.test",
+    requestBodyValues: {},
+    statusCode,
+    responseHeaders,
+  });
+const failWith =
+  (error: unknown): Script =>
+  () => {
+    throw error;
+  };
+
+interface HarnessOptions {
+  readonly env?: Env;
+  readonly modelId?: string;
+  readonly limiter?: Limiter;
+  readonly now?: () => number;
+}
+
+function harness(responses: readonly Script[], options: HarnessOptions = {}) {
+  const prompts: Record<string, unknown>[] = [];
   let call = 0;
   const model = new MockLanguageModelV4({
-    doGenerate: async (options) => {
-      prompts.push(options);
+    doGenerate: async (callOptions) => {
+      prompts.push(callOptions as unknown as Record<string, unknown>);
       const next = responses[Math.min(call, responses.length - 1)];
       call += 1;
       if (!next) throw new Error("no scripted response");
       return next();
     },
   });
+  const modelId = options.modelId ?? "claude-haiku-5-5";
   const models: ModelResolver = {
     provider: "anthropic",
-    modelId: () => "claude-haiku-5-5",
+    modelId: () => modelId,
     languageModel: () => model,
   };
+  const limiter = options.limiter ?? createLimiter({ limit: 12, now: () => 0 });
   const records: LlmCallRecord[] = [];
   const warnings: AiWarningCode[] = [];
-  const deps: AiClientDeps = {
-    env,
+  const waits: number[] = [];
+  const deps: StructuredCallDeps = {
+    env: options.env ?? parseEnv(LIVE_ENV),
     models,
+    limiter,
     onCall: async (record) => void records.push(record),
     onWarning: (code) => void warnings.push(code),
-    sleep: async () => undefined,
+    sleep: async (ms) => void waits.push(ms),
     random: () => 0.5,
+    now: options.now ?? (() => 0),
   };
-  return { deps, prompts, records, warnings, calls: () => call };
+  return { deps, prompts, records, warnings, waits, limiter, calls: () => call };
 }
 
 const args = (
@@ -88,10 +115,15 @@ const args = (
   stepId: "round-01-batch-01",
   ...overrides,
 });
+const NONE = (): Wire => ({ answer: "none", score: 0 });
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("structuredCall", () => {
   it("returns the validated value and records usage, cost and status ok", async () => {
-    const h = harness([() => reply(JSON.stringify({ answer: "post", score: 0.4 }))]);
+    const h = harness([() => reply(VALID)]);
 
     const result = await structuredCall(args(), h.deps);
 
@@ -109,17 +141,19 @@ describe("structuredCall", () => {
     ]);
   });
 
-  it("sends explicit maxOutputTokens, cache breakpoints and low effort for agent turns", async () => {
-    const h = harness([() => reply(JSON.stringify({ answer: "post", score: 0.4 }))]);
+  it("sends explicit maxOutputTokens, cache breakpoints, low effort and no temperature to a 5.5 model", async () => {
+    const h = harness([() => reply(VALID)]);
 
     await structuredCall(args(), h.deps);
     const sent = h.prompts[0] as {
       maxOutputTokens: number;
-      prompt: Array<{ role: string; providerOptions?: unknown }>;
+      temperature?: number;
+      prompt: { role: string; providerOptions?: unknown }[];
       providerOptions: unknown;
     };
 
     expect(sent.maxOutputTokens).toBe(700);
+    expect(sent.temperature).toBeUndefined();
     expect(sent.prompt[0]).toMatchObject({
       role: "system",
       providerOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
@@ -129,26 +163,30 @@ describe("structuredCall", () => {
     });
   });
 
-  it("repairs once after invalid JSON, at a lower temperature, and reports status repaired", async () => {
-    const h = harness([
-      () => reply("not json"),
-      () => reply(JSON.stringify({ answer: "post", score: 0.4 })),
-    ]);
+  it("repairs once after invalid JSON and reports status repaired", async () => {
+    const h = harness([() => reply("not json"), () => reply(VALID)]);
 
     const result = await structuredCall(args(), h.deps);
-    const repairCall = h.prompts[1] as {
-      temperature: number;
-      prompt: Array<{ role: string; content: unknown }>;
-    };
+    const repairCall = h.prompts[1] as { prompt: { role: string; content: unknown }[] };
 
     expect(result.status).toBe("repaired");
     expect(h.records.map((r) => [r.attempt, r.status, r.errorCode])).toEqual([
       [1, "repaired", "schema_invalid"],
       [2, "repaired", null],
     ]);
-    expect(repairCall.temperature).toBe(0.3);
+    expect(h.prompts.map((p) => p.temperature)).toEqual([undefined, undefined]);
     expect(JSON.stringify(repairCall.prompt.at(-1))).toContain("did not match the required format");
     expect(h.warnings).toEqual(["llm.schema_repair"]);
+  });
+
+  it("sends the temperature, capped at 0.3 for the repair, only to models that take one", async () => {
+    const gpt = { "gpt-5": { input: 1.25, output: 10, cacheRead: 0.125 } };
+    const env = parseEnv({ ...LIVE_ENV, AI_MODEL_PRICES_JSON: JSON.stringify(gpt) });
+    const h = harness([() => reply("not json"), () => reply(VALID)], { env, modelId: "gpt-5" });
+
+    await structuredCall(args(), h.deps);
+
+    expect(h.prompts.map((p) => p.temperature)).toEqual([0.9, 0.3]);
   });
 
   it("repairs when the strict schema rejects the normalised value", async () => {
@@ -160,81 +198,304 @@ describe("structuredCall", () => {
     expect((await structuredCall(args(), h.deps)).status).toBe("repaired");
   });
 
-  it("uses the fallback when both attempts fail", async () => {
+  it("doubles maxOutputTokens for the repair after a length stop, up to twice the purpose budget", async () => {
+    const h = harness([() => reply('{"answer": "po', "length"), () => reply(VALID)]);
+
+    const result = await structuredCall(args({ maxOutputTokens: 1_000 }), h.deps);
+
+    expect(result.status).toBe("repaired");
+    expect(h.prompts.map((p) => p.maxOutputTokens)).toEqual([1_000, 1_400]);
+    expect(h.records.map((r) => r.errorCode)).toEqual(["max_tokens", null]);
+  });
+
+  it.each([
+    ["length", "max_tokens", [700, 1_400]],
+    ["content-filter", "refusal", [700, 700]],
+  ] as const)("codes an empty reply that stopped on %s as %s", async (finish, code, budgets) => {
+    const h = harness([() => reply("", finish), () => reply(VALID)]);
+
+    const result = await structuredCall(args(), h.deps);
+
+    expect(result.status).toBe("repaired");
+    expect(h.records.map((r) => r.errorCode)).toEqual([code, null]);
+    expect(h.prompts.map((p) => p.maxOutputTokens)).toEqual([...budgets]);
+  });
+
+  it("uses the fallback when both attempts return invalid output", async () => {
     const h = harness([() => reply("nope")]);
 
-    const result = await structuredCall(
-      args({ fallback: () => ({ answer: "none", score: 0 }) }),
-      h.deps,
-    );
+    const result = await structuredCall(args({ fallback: NONE }), h.deps);
 
     expect(result).toMatchObject({ status: "fallback", value: { answer: "none", score: 0 } });
     expect(h.records.map((r) => r.status)).toEqual(["fallback", "fallback"]);
     expect(h.warnings).toEqual(["llm.schema_repair", "llm.fallback"]);
   });
 
-  it("throws UpstreamAiError (502 output_invalid) and records failed attempts when there is no fallback", async () => {
+  it("throws UpstreamAiError output_invalid (502, not retryable) without a fallback and records failed attempts", async () => {
     const h = harness([() => reply("nope")]);
 
-    await expect(structuredCall(args(), h.deps)).rejects.toSatisfy(
-      (error) => error instanceof UpstreamAiError && error.status === 502,
-    );
+    const error: unknown = await structuredCall(args(), h.deps).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(UpstreamAiError);
+    expect(error).toMatchObject({
+      status: 502,
+      retryable: false,
+      details: { provider: "anthropic", reason: "output_invalid" },
+      message: "The model could not produce a valid agent_turn result.",
+    });
     expect(h.records.map((r) => r.status)).toEqual(["failed", "failed"]);
   });
 
-  it("retries 429 twice with backoff, halving the limiter, then succeeds", async () => {
-    const rateLimited = () => {
-      throw new APICallError({
-        message: "rate limited",
-        url: "https://api",
-        requestBodyValues: {},
-        statusCode: 429,
-        responseHeaders: { "retry-after": "0" },
-        isRetryable: true,
+  it("refuses a call without an explicit maxOutputTokens (FR-COST-08)", async () => {
+    const h = harness([() => reply("{}")]);
+    const call = structuredCall(args({ maxOutputTokens: 0 }), h.deps);
+
+    await expect(call).rejects.toThrow(InternalError);
+    await expect(call).rejects.toThrow(/maxOutputTokens/);
+  });
+});
+
+describe("provider failures (ENGINE.md section 16.5)", () => {
+  it.each([
+    [400, "provider_error", 502, false, 1],
+    [401, "provider_error", 502, false, 1],
+    [403, "provider_error", 502, false, 1],
+    [404, "provider_error", 502, false, 1],
+    [408, "provider_unavailable", 503, true, 4],
+    [409, "provider_error", 502, false, 1],
+    [422, "provider_error", 502, false, 1],
+    [429, "provider_unavailable", 503, true, 4],
+    [500, "provider_unavailable", 503, true, 4],
+    [503, "provider_unavailable", 503, true, 4],
+    [529, "provider_unavailable", 503, true, 4],
+  ] as const)(
+    "maps HTTP %i to %s (%i, retryable %s) after %i call(s) and never falls back",
+    async (statusCode, reason, status, retryable, calls) => {
+      const h = harness([failWith(apiError(statusCode))]);
+
+      const error: unknown = await structuredCall(args({ fallback: NONE }), h.deps).catch(
+        (e: unknown) => e,
+      );
+
+      expect(error).toBeInstanceOf(UpstreamAiError);
+      expect(error).toMatchObject({
+        status,
+        retryable,
+        details: { provider: "anthropic", reason },
+        message: expect.stringMatching(reason === "provider_error" ? /rejected/ : /unavailable/),
       });
-    };
-    const h = harness([
-      rateLimited,
-      rateLimited,
-      () => reply(JSON.stringify({ answer: "post", score: 0.4 })),
-    ]);
+      expect(h.calls()).toBe(calls);
+      expect(h.records.map((r) => [r.status, r.errorCode])).toEqual([
+        ["failed", classifiedCode(statusCode)],
+      ]);
+      expect(h.warnings).not.toContain("llm.fallback");
+    },
+  );
+
+  it("treats a timeout as an outage once the retries are spent", async () => {
+    const h = harness([failWith(new DOMException("The operation timed out", "TimeoutError"))]);
+
+    await expect(structuredCall(args({ fallback: NONE }), h.deps)).rejects.toMatchObject({
+      status: 503,
+      details: { reason: "provider_unavailable" },
+    });
+    expect(h.calls()).toBe(4);
+    expect(h.records.map((r) => r.errorCode)).toEqual(["timeout"]);
+  });
+
+  it("reports exhausted retries as provider_unavailable with the provider's retry-after", async () => {
+    const h = harness([failWith(apiError(429, { "retry-after": "1" }))]);
+
+    const error: unknown = await structuredCall(args(), h.deps).catch((e: unknown) => e);
+
+    expect(error).toMatchObject({
+      status: 503,
+      retryable: true,
+      details: { reason: "provider_unavailable", retryAfterMs: 1_000 },
+    });
+    expect(h.calls()).toBe(4);
+    expect(h.waits).toEqual([1_000, 1_000, 1_000]);
+  });
+
+  it("stops retrying when retry-after is longer than 30 s", async () => {
+    const h = harness([failWith(apiError(429, { "retry-after": "120" }))]);
+
+    const error: unknown = await structuredCall(args(), h.deps).catch((e: unknown) => e);
+
+    expect(error).toMatchObject({
+      status: 503,
+      details: { reason: "provider_unavailable", retryAfterMs: 120_000 },
+    });
+    expect(h.calls()).toBe(1);
+    expect(h.waits).toEqual([]);
+  });
+
+  it("retries 429 twice with backoff, halving the limiter once in the interval, then succeeds", async () => {
+    const limited = failWith(apiError(429, { "retry-after": "0" }));
+    const h = harness([limited, limited, () => reply(VALID)]);
 
     const result = await structuredCall(args(), h.deps);
 
     expect(result.status).toBe("ok");
     expect(h.calls()).toBe(3);
     expect(h.warnings).toEqual(["llm.backoff", "llm.backoff"]);
+    expect(h.limiter.current).toBe(2);
   });
 
-  it("does not retry or repair a non-retryable provider error", async () => {
-    const badRequest = () => {
-      throw new APICallError({
-        message: "bad request",
-        url: "https://api",
-        requestBodyValues: {},
-        statusCode: 400,
-        isRetryable: false,
-      });
-    };
-    const h = harness([badRequest]);
+  it("tells the limiter about a final, unretried 429", async () => {
+    const env = parseEnv({ ...LIVE_ENV, AI_MAX_RETRIES: "0" });
+    const h = harness([failWith(apiError(429))], { env });
 
-    await expect(structuredCall(args(), h.deps)).rejects.toMatchObject({
-      code: "UPSTREAM_AI",
-      status: 502,
-      details: { provider: "anthropic", reason: "provider_error" },
-    });
+    await expect(structuredCall(args(), h.deps)).rejects.toBeInstanceOf(UpstreamAiError);
     expect(h.calls()).toBe(1);
-    expect(h.records).toEqual([
-      expect.objectContaining({ status: "failed", errorCode: "provider_error" }),
+    expect(h.limiter.current).toBe(2);
+  });
+});
+
+/** The ledger error code of an HTTP failure (lib/ai/retry.ts). */
+function classifiedCode(statusCode: number): string {
+  if (statusCode === 429 || statusCode === 529) return "rate_limited";
+  return statusCode === 408 ? "timeout" : "provider_error";
+}
+
+describe("abort (ENGINE.md section 0.2)", () => {
+  const reason = new Error("cancelled by the operator");
+
+  it("rethrows the reason of an already-aborted signal without a model call or a ledger row", async () => {
+    const h = harness([() => reply(VALID)]);
+
+    await expect(structuredCall(args({ signal: AbortSignal.abort(reason) }), h.deps)).rejects.toBe(
+      reason,
+    );
+    expect(h.calls()).toBe(0);
+    expect(h.records).toEqual([]);
+  });
+
+  it("rethrows the reason untouched when the call is aborted: no repair, no fallback", async () => {
+    const controller = new AbortController();
+    const h = harness([
+      () => {
+        controller.abort(reason);
+        throw new DOMException("This operation was aborted", "AbortError");
+      },
+    ]);
+
+    await expect(
+      structuredCall(args({ signal: controller.signal, fallback: NONE }), h.deps),
+    ).rejects.toBe(reason);
+    expect(h.calls()).toBe(1);
+    expect(h.records.map((r) => [r.status, r.errorCode])).toEqual([["failed", "aborted"]]);
+    expect(h.warnings).toEqual([]);
+  });
+
+  it("does not repair after an invalid reply once the signal has aborted", async () => {
+    const controller = new AbortController();
+    const normalize = (raw: Wire): Wire => {
+      controller.abort(reason);
+      return raw;
+    };
+    const h = harness([() => reply(JSON.stringify({ answer: "", score: 3 })), () => reply(VALID)]);
+
+    await expect(
+      structuredCall(args({ signal: controller.signal, normalize, fallback: NONE }), h.deps),
+    ).rejects.toBe(reason);
+    expect(h.calls()).toBe(1);
+    expect(h.records.map((r) => [r.status, r.errorCode])).toEqual([["failed", "schema_invalid"]]);
+  });
+
+  it("ends a backoff wait when the signal aborts", async () => {
+    const controller = new AbortController();
+    const h = harness([failWith(apiError(429, { "retry-after": "1" }))]);
+    const sleep = async (): Promise<void> => controller.abort(reason);
+
+    await expect(
+      structuredCall(args({ signal: controller.signal }), { ...h.deps, sleep }),
+    ).rejects.toBe(reason);
+    expect(h.calls()).toBe(1);
+    expect(h.records.map((r) => r.errorCode)).toEqual(["aborted"]);
+  });
+});
+
+describe("ledger records", () => {
+  it("writes the rows one at a time, in attempt order", async () => {
+    const h = harness([() => reply("nope")]);
+    const order: number[] = [];
+    let open = 0;
+    let peak = 0;
+    const onCall = async (row: LlmCallRecord): Promise<void> => {
+      open += 1;
+      peak = Math.max(peak, open);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      order.push(row.attempt);
+      open -= 1;
+    };
+
+    await expect(structuredCall(args(), { ...h.deps, onCall })).rejects.toBeInstanceOf(
+      UpstreamAiError,
+    );
+    expect({ peak, order }).toEqual({ peak: 1, order: [1, 2] });
+  });
+
+  it("logs a failed ledger write after a paid answer and still returns the answer", async () => {
+    const stderr = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const h = harness([() => reply(VALID)]);
+    const onCall = async (): Promise<void> => {
+      throw new Error("database unavailable");
+    };
+
+    const result = await structuredCall(args(), { ...h.deps, onCall });
+    const lines = stderr.mock.calls.map(([line]) => JSON.parse(String(line)) as unknown);
+
+    expect(result.value).toEqual({ answer: "post", score: 0.4 });
+    expect(lines).toEqual([
+      expect.objectContaining({ level: "error", msg: "llm_call.record_failed" }),
     ]);
   });
 
-  it("refuses a call without an explicit maxOutputTokens (FR-COST-08)", async () => {
-    const h = harness([() => reply("{}")]);
+  it("keeps prompt and completion text on records only with LOG_PROMPTS", async () => {
+    const quiet = harness([() => reply(VALID)]);
+    const loud = harness([() => reply(VALID)], {
+      env: parseEnv({ ...LIVE_ENV, LOG_PROMPTS: "true" }),
+    });
 
-    await expect(structuredCall(args({ maxOutputTokens: 0 }), h.deps)).rejects.toThrow(
-      /maxOutputTokens/,
-    );
+    await structuredCall(args(), quiet.deps);
+    await structuredCall(args(), loud.deps);
+
+    expect(quiet.records[0]).toMatchObject({ promptText: null, completionText: null });
+    expect(loud.records[0]?.promptText).toContain("What do you do now?");
+    expect(loud.records[0]?.completionText).toBe(VALID);
+  });
+
+  it("measures latency from the moment a limiter slot is granted", async () => {
+    let clock = 0;
+    const queued: Limiter = {
+      current: 1,
+      onRateLimited: () => undefined,
+      run: async (task) => {
+        clock += 5_000;
+        return task();
+      },
+    };
+    const answer: Script = () => {
+      clock += 120;
+      return reply(VALID);
+    };
+    const h = harness([answer], { limiter: queued, now: () => clock });
+
+    await structuredCall(args(), h.deps);
+
+    expect(h.records[0]?.latencyMs).toBe(120);
+  });
+
+  it("warns about an unknown model price once per client and model", async () => {
+    const h = harness([() => reply(VALID)], { modelId: "mystery-model" });
+    const warnings: AiWarningCode[] = [];
+    const client = createAiClient({ ...h.deps, onWarning: (code) => void warnings.push(code) });
+
+    await client.structured(args());
+    await client.structured(args());
+
+    expect(warnings).toEqual(["llm.unknown_price"]);
   });
 });
 
@@ -265,5 +526,20 @@ describe("mock provider path", () => {
     ]);
     expect(records[0]?.cacheWriteTokens).toBeGreaterThan(0);
     expect(records[1]?.cacheReadTokens).toBe(records[0]?.cacheWriteTokens);
+  });
+
+  it("rejects a context that does not match contexts.ts with InternalError and writes no row", async () => {
+    const records: LlmCallRecord[] = [];
+    const client = createAiClient({ env: mockEnv, onCall: async (r) => void records.push(r) });
+
+    const call = client.structured({
+      ...turnArgs(),
+      purpose: "kg_merge",
+      mockContext: { pairs: null },
+    });
+
+    await expect(call).rejects.toThrow(InternalError);
+    await expect(call).rejects.toThrow("mock context for kg_merge does not match contexts.ts");
+    expect(records).toEqual([]);
   });
 });

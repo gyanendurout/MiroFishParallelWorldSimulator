@@ -6,6 +6,7 @@ import { parseEnv } from "./env";
 import {
   ALLOWED_MODELS,
   PURPOSE_SETTINGS,
+  acceptsSampling,
   allowedModels,
   modelForRole,
   temperatureFor,
@@ -40,5 +41,10 @@ describe("purpose settings (ENGINE.md section 0.4)", () => {
     expect(temperatureFor(env, "interview_chat")).toBe(0.8);
     expect(temperatureFor(env, "narratives")).toBe(0.2);
     expect(temperatureFor(env, "kg_extract")).toBe(0);
+  });
+
+  it("sends sampling parameters only to models that accept them (not the 5.5 models)", () => {
+    expect(ALLOWED_MODELS.map(acceptsSampling)).toEqual([false, false, false]);
+    expect(acceptsSampling("gpt-5-mini")).toBe(true);
   });
 });

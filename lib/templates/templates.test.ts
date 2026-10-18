@@ -7,17 +7,29 @@ import {
 } from "@/lib/engine/schemas/enums";
 import { LIBRARY_SEGMENT_IDS } from "@/lib/engine/schemas/scenario";
 
+import { APPROVAL_SHOCK } from "./examples/approval-shock";
+import { PREMIUM_PRICE_LADDER } from "./examples/premium-price-ladder";
+import { GENERIC_COMPETITORS, MARKET_FACTS_SEED } from "./examples/shared";
+import { VALUE_CHALLENGER } from "./examples/value-challenger";
 import {
   ACTOR_OVERLAY,
+  DEFAULT_GG_LADDER,
   DEFAULT_LIBRARY_SHARES,
+  EVENT_AUTHORS,
   EXAMPLES,
+  FLAGSHIP_PRICE_RANGE,
+  PRICE_BANDS,
   QUESTION_BANK,
   REPORT_TEMPLATES,
+  REPORT_TEMPLATE_DEFS,
   ROUND_SCHEDULES,
   RUN_PRESETS,
   SCENARIO_TEMPLATES,
   SEGMENT_LIBRARY,
+  SUGGESTED_PANEL_MODULES,
+  TEMPLATE_COMMUNITIES,
   actorOverlayCount,
+  exampleByKey,
   ladderFromPrices,
   priceBandOf,
   scenarioTemplate,
@@ -202,6 +214,68 @@ describe("examples (ENGINE.md section 3.5)", () => {
     const lines = EXAMPLES.flatMap((e) => e.seeds.flatMap((s) => s.text.split("\n")));
 
     expect(lines.every((line) => line.startsWith("As of 2026-10-18: "))).toBe(true);
+  });
+
+  it("names all three generic competitors in every example and looks examples up by key", () => {
+    for (const e of EXAMPLES) {
+      expect(e.competitors.map((c) => c.key)).toEqual([
+        "leader-flagship",
+        "carbon-specialist",
+        "value-challenger",
+      ]);
+    }
+    expect(exampleByKey("ex3-value-challenger")?.title).toBe("Value challenger");
+    expect(exampleByKey("ex9-missing")).toBeUndefined();
+  });
+});
+
+/** Every object reachable from `value`, the value itself first. */
+const objectsIn = (value: unknown): object[] =>
+  typeof value === "object" && value !== null
+    ? [value, ...Object.values(value).flatMap(objectsIn)]
+    : [];
+
+describe("template data is immutable", () => {
+  const exported = {
+    ACTOR_OVERLAY,
+    APPROVAL_SHOCK,
+    DEFAULT_GG_LADDER,
+    DEFAULT_LIBRARY_SHARES,
+    EVENT_AUTHORS,
+    EXAMPLES,
+    FLAGSHIP_PRICE_RANGE,
+    GENERIC_COMPETITORS,
+    MARKET_FACTS_SEED,
+    PREMIUM_PRICE_LADDER,
+    PRICE_BANDS,
+    QUESTION_BANK,
+    REPORT_TEMPLATES,
+    REPORT_TEMPLATE_DEFS,
+    ROUND_SCHEDULES,
+    RUN_PRESETS,
+    SCENARIO_TEMPLATES,
+    SEGMENT_LIBRARY,
+    SUGGESTED_PANEL_MODULES,
+    TEMPLATE_COMMUNITIES,
+    VALUE_CHALLENGER,
+  };
+
+  it.each(Object.entries(exported))("%s is frozen at every depth", (_name, value) => {
+    expect(objectsIn(value).filter((o) => !Object.isFrozen(o))).toEqual([]);
+  });
+
+  it("throws when nested data is changed", () => {
+    const event = SCENARIO_TEMPLATES[0]?.defaultEvents[0] as { title: string };
+    const seeds = EXAMPLES[0]?.seeds as unknown[];
+    const preset = RUN_PRESETS.quick.schedule as { rounds: number };
+
+    expect(() => {
+      event.title = "changed";
+    }).toThrow(TypeError);
+    expect(() => seeds.push({})).toThrow(TypeError);
+    expect(() => {
+      preset.rounds = 1;
+    }).toThrow(TypeError);
   });
 });
 

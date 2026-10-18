@@ -8,6 +8,8 @@ import {
   type ScenarioTemplateDef,
 } from "@/lib/engine/schemas/templates";
 
+import { deepFreeze } from "./freeze";
+
 /**
  * The seven scenario templates (ENGINE.md section 3.3, REQUIREMENTS.md FR-SCN-02). Event times are on
  * the launch-week schedule. Content placeholders: `{{subject}}` (the population spec's subject name)
@@ -20,7 +22,7 @@ const community = (slug: string, name: string, description: string, topicTags: s
   topicTags,
 });
 
-export const TEMPLATE_COMMUNITIES = {
+export const TEMPLATE_COMMUNITIES = deepFreeze({
   "general-chat": community(
     "general-chat",
     "General chat",
@@ -65,7 +67,7 @@ export const TEMPLATE_COMMUNITIES = {
     "topic",
   ]),
   "off-topic": community("off-topic", "Off-topic", "Everything else.", ["off-topic"]),
-} as const;
+} as const);
 type CommunitySlug = keyof typeof TEMPLATE_COMMUNITIES;
 const communities = (...slugs: CommunitySlug[]) => slugs.map((slug) => TEMPLATE_COMMUNITIES[slug]);
 
@@ -75,7 +77,7 @@ type EventAuthor = Pick<
 >;
 type EventBody = Omit<DefaultRunEventInput, "day" | "time" | keyof EventAuthor>;
 
-export const EVENT_AUTHORS = {
+export const EVENT_AUTHORS = deepFreeze({
   brand: { authorKind: "brand", authorRole: "brand", actorRole: "brand", authorLabel: "Brand" },
   media: {
     authorKind: "media",
@@ -119,7 +121,7 @@ export const EVENT_AUTHORS = {
     actorRole: "customer_service",
     authorLabel: "Brand customer service",
   },
-} as const satisfies Readonly<Record<string, EventAuthor>>;
+} as const satisfies Readonly<Record<string, EventAuthor>>);
 
 /** A template event at `time` (default 09:00) on `day`, voiced by `author`. */
 export const eventAt = (
@@ -318,7 +320,7 @@ const RAW_TEMPLATES = [
   },
 ] satisfies readonly z.input<typeof ScenarioTemplateDefSchema>[];
 
-export const SCENARIO_TEMPLATES: readonly ScenarioTemplateDef[] = Object.freeze(
+export const SCENARIO_TEMPLATES: readonly ScenarioTemplateDef[] = deepFreeze(
   z.array(ScenarioTemplateDefSchema).parse(RAW_TEMPLATES),
 );
 

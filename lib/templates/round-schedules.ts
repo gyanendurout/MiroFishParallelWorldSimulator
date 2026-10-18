@@ -8,6 +8,8 @@ import {
   type SchedulePresetDef,
 } from "@/lib/engine/schemas/templates";
 
+import { deepFreeze } from "./freeze";
+
 /**
  * Round-schedule and run presets (ENGINE.md sections 6.1-6.2): data only; window maths lives in
  * lib/engine/rounds/schedule.ts (Phase 2).
@@ -24,7 +26,7 @@ const RAW_SCHEDULES = [
   { id: "uniform-12h", label: "Uniform 12 h", hours: Array.from({ length: 14 }, () => 12) },
 ] satisfies readonly z.input<typeof SchedulePresetDefSchema>[];
 
-export const ROUND_SCHEDULES: Readonly<Record<SchedulePreset, SchedulePresetDef>> = Object.freeze(
+export const ROUND_SCHEDULES: Readonly<Record<SchedulePreset, SchedulePresetDef>> = deepFreeze(
   Object.fromEntries(
     z
       .array(SchedulePresetDefSchema)
@@ -60,7 +62,7 @@ const RAW_RUN_PRESETS = [
   },
 ] satisfies readonly z.input<typeof RunPresetDefSchema>[];
 
-export const RUN_PRESETS: Readonly<Record<RunPreset, RunPresetDef>> = Object.freeze(
+export const RUN_PRESETS: Readonly<Record<RunPreset, RunPresetDef>> = deepFreeze(
   Object.fromEntries(
     z
       .array(RunPresetDefSchema)

@@ -8,6 +8,8 @@ import {
   type LibrarySegment,
 } from "@/lib/engine/schemas/templates";
 
+import { deepFreeze } from "./freeze";
+
 /**
  * Built-in segment library: pickleball buyers (ENGINE.md section 3.4). Values are researcher-chosen
  * starting points (R5). `share` is the default mix, Example 1's (plan decision); examples override it.
@@ -148,12 +150,12 @@ const RAW_SEGMENT_LIBRARY = [
   },
 ] satisfies readonly z.input<typeof LibrarySegmentSchema>[];
 
-export const SEGMENT_LIBRARY: readonly LibrarySegment[] = Object.freeze(
+export const SEGMENT_LIBRARY: readonly LibrarySegment[] = deepFreeze(
   z.array(LibrarySegmentSchema).parse(RAW_SEGMENT_LIBRARY),
 );
 
 /** `scenarios.settings.libraryShares` default: percentages that sum to 100. */
-export const DEFAULT_LIBRARY_SHARES: Readonly<Record<LibrarySegmentId, number>> = Object.freeze(
+export const DEFAULT_LIBRARY_SHARES: Readonly<Record<LibrarySegmentId, number>> = deepFreeze(
   Object.fromEntries(SEGMENT_LIBRARY.map((s) => [s.id, Math.round(s.share * 100)])) as Record<
     LibrarySegmentId,
     number
@@ -236,7 +238,7 @@ const RAW_ACTOR_OVERLAY = [
   },
 ] satisfies readonly z.input<typeof ActorOverlayEntrySchema>[];
 
-export const ACTOR_OVERLAY: readonly ActorOverlayEntry[] = Object.freeze(
+export const ACTOR_OVERLAY: readonly ActorOverlayEntry[] = deepFreeze(
   z.array(ActorOverlayEntrySchema).parse(RAW_ACTOR_OVERLAY),
 );
 

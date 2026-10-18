@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { QuestionModuleSchema, type QuestionModule } from "@/lib/engine/schemas/templates";
 
+import { deepFreeze } from "./freeze";
 import { DEFAULT_GG_LADDER } from "./prices";
 
 /** The 14 editable question-bank modules (ENGINE.md section 18.8; probes from section 18.7). */
@@ -237,13 +238,13 @@ const RAW_QUESTION_BANK = [
   },
 ] satisfies readonly z.input<typeof QuestionModuleSchema>[];
 
-export const QUESTION_BANK: readonly QuestionModule[] = Object.freeze(
+export const QUESTION_BANK: readonly QuestionModule[] = deepFreeze(
   z.array(QuestionModuleSchema).parse(RAW_QUESTION_BANK),
 );
 
 /** The panel suggested with every example (ENGINE.md section 3.5): PSM, Gabor-Granger, probes. */
-export const SUGGESTED_PANEL_MODULES = [
+export const SUGGESTED_PANEL_MODULES = deepFreeze([
   "van-westendorp",
   "gabor-granger",
   "anti-sycophancy",
-] as const;
+] as const);

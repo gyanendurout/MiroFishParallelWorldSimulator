@@ -94,13 +94,30 @@ describe("AppError classes (API.md section 9.1, one base class per wire code)", 
     [new ConflictError("x", "r"), false],
     [new LimitExceededError("x", limit), false],
     [new LimitExceededError("x", queue, 429), false],
-    [new UpstreamAiError("x", { provider: "openai", reason: "output_invalid" }), true],
+    [new UpstreamAiError("x", { provider: "openai", reason: "output_invalid" }), false],
+    [new UpstreamAiError("x", { provider: "openai", reason: "provider_error" }), false],
+    [new UpstreamAiError("x", { provider: "openai", reason: "provider_unavailable" }), true],
+    [new UpstreamAiError("x", { provider: "openai", reason: "provider_not_configured" }), false],
     [new UpstreamDbError(), true],
     [new UnauthorizedError(), false],
     [new InternalError(), false],
     [new InternalError(undefined, undefined, 503), true],
   ] as const)("%s has retryable=%s", (error, retryable) => {
     expect(error.retryable).toBe(retryable);
+  });
+
+  it("carries the provider's retry-after on an outage", () => {
+    const error = new UpstreamAiError("Down", {
+      provider: "anthropic",
+      reason: "provider_unavailable",
+      retryAfterMs: 120_000,
+    });
+
+    expect(error).toMatchObject({
+      status: 503,
+      retryable: true,
+      details: { provider: "anthropic", reason: "provider_unavailable", retryAfterMs: 120_000 },
+    });
   });
 
   it("uses safe default messages", () => {

@@ -2,13 +2,14 @@ import type { z } from "zod";
 
 import type { ExampleScenarioSchema } from "@/lib/engine/schemas/templates";
 
+import { deepFreeze } from "../freeze";
 import { SUGGESTED_PANEL_MODULES } from "../question-bank";
 import { EVENT_AUTHORS as A, eventAt } from "../scenario-templates";
 
 import { GENERIC_COMPETITORS, KESTREL, MARKET_FACTS_SEED, dated } from "./shared";
 
 /** Example 1 (ENGINE.md section 3.5): a $300+ flagship against value challengers. */
-export const PREMIUM_PRICE_LADDER = {
+export const PREMIUM_PRICE_LADDER = deepFreeze({
   key: "ex1-premium-ladder",
   title: "Premium price ladder",
   question:
@@ -79,4 +80,4 @@ export const PREMIUM_PRICE_LADDER = {
     },
   ],
   suggestedPanel: [...SUGGESTED_PANEL_MODULES],
-} satisfies z.input<typeof ExampleScenarioSchema>;
+} satisfies z.input<typeof ExampleScenarioSchema>);
