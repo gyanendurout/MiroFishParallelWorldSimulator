@@ -53,6 +53,8 @@ const ROUTES: Readonly<Record<string, Route>> = {
     res.writeHead(200, { "content-type": "text/plain", "content-encoding": "gzip" });
     res.write(gzipSync(Buffer.from("Apex costs $249")).subarray(0, 10));
   },
+  "/odd-charset": send(200, { "content-type": "text/plain; charset=x-not-a-charset" }, "Apex"),
+  "/to-nowhere": send(302, {}),
 };
 
 /** The loopback test server stands in for a public host; every other address keeps the real policy. */
@@ -194,5 +196,35 @@ describe("fetchUrl transport limits", () => {
       contentType: "text/markdown",
       text: "# Apex",
     });
+  });
+
+  it("decodes a response with an unknown charset as UTF-8", async () => {
+    await expect(fetchUrl(`${base}/odd-charset`, testDeps)).resolves.toMatchObject({
+      contentType: "text/plain",
+      text: "Apex",
+    });
+  });
+
+  it.each(["/missing", "/to-nowhere"])(
+    "fails %s (an error status or a redirect without Location)",
+    async (path) => {
+      await expect(fetchUrl(`${base}${path}`, testDeps)).rejects.toMatchObject(
+        refused("fetch_failed"),
+      );
+    },
+  );
+
+  it("asks for a full address when the text is not a URL", async () => {
+    await expect(fetchUrl("example dot com")).rejects.toMatchObject({
+      message: "Enter a full http:// or https:// address.",
+      details: { reason: "fetch_failed" },
+    });
+  });
+
+  it("resolves host names with the system resolver by default", async () => {
+    const addresses = await DEFAULT_FETCH_DEPS.resolve("localhost");
+
+    expect(addresses.length).toBeGreaterThan(0);
+    expect(addresses.every((a) => a.family === 4 || a.family === 6)).toBe(true);
   });
 });

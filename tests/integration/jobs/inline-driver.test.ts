@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createRepositories, type Repositories } from "@/lib/db/repositories";
 import { createTestDb, type TestDatabase } from "@/lib/db/test-db";
@@ -7,7 +7,7 @@ import { InlineDriver } from "@/lib/jobs/drivers/inline";
 import { eventIds, jobEvent } from "@/lib/jobs/events";
 
 import { makeScenario } from "../helpers/factories";
-import { dbRuntime, threeStepJob } from "./helpers";
+import { captureStderr, dbRuntime, threeStepJob } from "./helpers";
 
 const immediate = (task: () => Promise<void>): void => void task();
 
@@ -19,13 +19,28 @@ describe("InlineDriver (API.md section 6.5)", () => {
     t = await createTestDb();
     repos = createRepositories(t.db);
   });
-  afterEach(() => t.reset());
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await t.reset();
+  });
   afterAll(() => t.close());
 
   async function ingestingScenario() {
     const scenario = await makeScenario(t.db);
     await repos.scenarios.transition(scenario.id, "ingesting");
     return scenario;
+  }
+
+  const extractRequested = (scenarioId: string, attempt = 1) =>
+    jobEvent("scenario/extract.requested", { scenarioId }, eventIds.extract(scenarioId, attempt));
+
+  async function errorEvents(scenarioId: string) {
+    const events = await repos.jobEvents.list({
+      refType: "scenario",
+      refId: scenarioId,
+      limit: 50,
+    });
+    return events.filter((e) => e.code === "error");
   }
 
   it("runs a three-step job in order and records progress and step events", async () => {
@@ -173,5 +188,143 @@ describe("InlineDriver (API.md section 6.5)", () => {
     await driver.drain();
 
     expect(calls).toEqual(["emit", "next"]);
+  });
+
+  it("runs parallel steps one after another, in array order", async () => {
+    const calls: string[] = [];
+    const scenario = await ingestingScenario();
+    const parallel = threeStepJob(calls, {
+      handler: async ({ step }) => {
+        const outputs = await step.runParallel(
+          ["extract-batch-01", "extract-batch-02"].map((name) => ({
+            name,
+            fn: async () => {
+              calls.push(name);
+              return name;
+            },
+          })),
+        );
+        return { status: "completed", reason: outputs.join(",") };
+      },
+    });
+    const driver = new InlineDriver(dbRuntime(t.db, [parallel]), immediate);
+
+    await driver.enqueue(extractRequested(scenario.id));
+    await driver.drain();
+
+    expect(calls).toEqual(["extract-batch-01", "extract-batch-02"]);
+  });
+
+  it("writes exactly one error event with the failed step, attempt and message", async () => {
+    const calls: string[] = [];
+    const scenario = await ingestingScenario();
+    const driver = new InlineDriver(dbRuntime(t.db, [threeStepJob(calls)]), immediate);
+    driver.failOnce("extract-batch-01");
+
+    await driver.enqueue(extractRequested(scenario.id));
+    await driver.drain();
+
+    expect((await errorEvents(scenario.id)).map((e) => [e.level, e.stepId, e.data])).toEqual([
+      [
+        "error",
+        null,
+        {
+          step: "extract-batch-01",
+          attempt: 1,
+          message: "Injected failure at step extract-batch-01",
+        },
+      ],
+    ]);
+  });
+
+  it("names no step when a job fails outside its steps", async () => {
+    const calls: string[] = [];
+    const scenario = await ingestingScenario();
+    const broken = threeStepJob(calls, {
+      handler: async () => {
+        throw new Error("planning failed");
+      },
+    });
+    const driver = new InlineDriver(dbRuntime(t.db, [broken]), immediate);
+
+    await driver.enqueue(extractRequested(scenario.id));
+    await driver.drain();
+
+    expect((await errorEvents(scenario.id)).map((e) => e.data)).toEqual([
+      { step: null, attempt: 1, message: "planning failed" },
+    ]);
+    expect(calls).toEqual(["onFailure:planning failed"]);
+  });
+
+  it("sends an engine factory failure to onFailure and leaves no unhandled rejection", async () => {
+    const calls: string[] = [];
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => void unhandled.push(reason);
+    const scenario = await ingestingScenario();
+    const runtime = dbRuntime(t.db, [threeStepJob(calls)]);
+    const createEngine = vi
+      .fn(runtime.createEngine)
+      .mockRejectedValueOnce(new Error("engine down"));
+    const driver = new InlineDriver({ ...runtime, createEngine }, immediate);
+    process.on("unhandledRejection", onUnhandled);
+
+    try {
+      await driver.enqueue([extractRequested(scenario.id, 1), extractRequested(scenario.id, 2)]);
+      await driver.drain();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+
+    expect(calls).toEqual(["onFailure:engine down", "chunk", "extract-batch-01", "finalize"]);
+    expect((await errorEvents(scenario.id)).map((e) => e.data)).toEqual([
+      { step: null, attempt: 1, message: "engine down" },
+    ]);
+    expect(unhandled).toEqual([]);
+  });
+
+  it("logs a failing onFailure and keeps draining the queue", async () => {
+    const scenario = await ingestingScenario();
+    const stderr = captureStderr();
+    const calls: string[] = [];
+    const fragile = threeStepJob(calls, {
+      onFailure: async () => {
+        throw new Error("cleanup failed");
+      },
+    });
+    const driver = new InlineDriver(dbRuntime(t.db, [fragile]), immediate);
+    driver.failOnce("chunk");
+
+    await driver.enqueue([extractRequested(scenario.id, 1), extractRequested(scenario.id, 2)]);
+    await driver.drain();
+
+    expect(calls).toEqual(["chunk", "extract-batch-01", "finalize"]);
+    expect(await errorEvents(scenario.id)).toHaveLength(1);
+    expect(stderr()).toContainEqual(
+      expect.objectContaining({
+        level: "error",
+        msg: "inline driver: onFailure failed",
+        job: "extract-knowledge",
+        eventId: eventIds.extract(scenario.id, 1),
+      }),
+    );
+  });
+
+  it("skips an event no definition handles", async () => {
+    const stderr = captureStderr();
+    const driver = new InlineDriver(dbRuntime(t.db, []), immediate);
+    const runGroupId = "0192f1b4-0000-7000-8000-0000000000a1";
+
+    await driver.enqueue(jobEvent("run/start.requested", { runGroupId }, "run-start:x"));
+    await driver.drain();
+
+    expect(stderr()).toContainEqual(
+      expect.objectContaining({
+        level: "warn",
+        msg: "inline driver: no job definition for event",
+        event: "run/start.requested",
+        eventId: "run-start:x",
+      }),
+    );
   });
 });

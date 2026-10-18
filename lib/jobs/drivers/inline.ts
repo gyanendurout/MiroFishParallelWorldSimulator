@@ -1,7 +1,6 @@
 import { after } from "next/server";
 
 import { vercelEnv } from "@/lib/config/runtime";
-import { isAppError } from "@/lib/utils/errors";
 import { logger } from "@/lib/utils/logger";
 
 import type {
@@ -13,6 +12,7 @@ import type {
   ProgressReporter,
   StepContext,
 } from "../driver";
+import { jobErrorInfo, writeJobFailure } from "../failure";
 import { runInStep } from "../progress";
 
 /** Thrown by the `failOnce()` fault hook (tests only, ARCHITECTURE.md section 7.5). */
@@ -29,27 +29,41 @@ type LooseDefinition<E> = JobDefinition<JobEventName, E>;
 /**
  * On Vercel the queue runs inside `after()` (bounded by the calling route's maxDuration; env.ts
  * allows inline there only with the mock provider). Elsewhere it runs in the background of the process.
+ * The queue task never rejects (InlineDriver handles every failure), so nothing is left unhandled.
  */
 export const defaultScheduler: Scheduler = (task) => {
   if (vercelEnv() !== undefined) after(task);
   else void task();
 };
 
+/** What the step shim shares with its driver: injected faults and the step each error came from. */
+interface StepHooks {
+  readonly faults: Set<string>;
+  readonly failedSteps: WeakMap<object, string>;
+}
+
 function stepContext(
   driver: InlineDriver<unknown>,
   progress: ProgressReporter,
-  faults: Set<string>,
+  hooks: StepHooks,
 ): StepContext {
   const runStep: StepContext["runStep"] = (name, fn) =>
     runInStep(name, async () => {
       await progress.log("debug", "step.started", `Step ${name} started`);
-      if (faults.delete(name)) throw new InjectedStepFailure(name);
       const started = performance.now();
-      const output = await fn();
-      await progress.log("info", "step.completed", `Step ${name} completed`, {
-        ms: Math.round(performance.now() - started),
-      });
-      return output;
+      try {
+        if (hooks.faults.delete(name)) throw new InjectedStepFailure(name);
+        const output = await fn();
+        await progress.log("info", "step.completed", `Step ${name} completed`, {
+          ms: Math.round(performance.now() - started),
+        });
+        return output;
+      } catch (error) {
+        // The error event names the step an error came from (API.md section 5.2).
+        if (error !== null && typeof error === "object" && !hooks.failedSteps.has(error))
+          hooks.failedSteps.set(error, name);
+        throw error;
+      }
     });
   return {
     runStep,
@@ -62,11 +76,6 @@ function stepContext(
   };
 }
 
-const errorInfo = (error: unknown): { code: string; message: string } => ({
-  code: isAppError(error) ? error.code : error instanceof Error ? error.name : "INTERNAL",
-  message: error instanceof Error ? error.message : String(error),
-});
-
 /**
  * In-process FIFO driver (API.md section 6.5): one job at a time, steps sequential, one attempt per
  * step (a failure goes straight to onFailure), dedupe by event id. Used for local dev, tests, CI and
@@ -76,7 +85,7 @@ export class InlineDriver<E> implements JobDriver {
   readonly kind = "inline" as const;
   private readonly queue: JobEvent[] = [];
   private readonly seen = new Set<string>();
-  private readonly faults = new Set<string>();
+  private readonly hooks: StepHooks = { faults: new Set(), failedSteps: new WeakMap() };
   private worker: Promise<void> | null = null;
 
   constructor(
@@ -98,7 +107,7 @@ export class InlineDriver<E> implements JobDriver {
 
   /** Test hook: the next execution of `stepName` throws InjectedStepFailure once. */
   failOnce(stepName: string): void {
-    this.faults.add(stepName);
+    this.hooks.faults.add(stepName);
   }
 
   /** Resolves when the queue is empty and no job is running. */
@@ -116,6 +125,9 @@ export class InlineDriver<E> implements JobDriver {
         try {
           for (let next = this.queue.shift(); next; next = this.queue.shift())
             await this.execute(next);
+        } catch (error) {
+          // execute() settles every job; this guard only keeps the task from ever rejecting.
+          logger.error("inline driver: the queue worker failed", { err: error });
         } finally {
           this.worker = null;
           resolve();
@@ -135,34 +147,30 @@ export class InlineDriver<E> implements JobDriver {
     }
     // A registry holds mixed triggers; the trigger match above makes this cast safe.
     const run = definition as unknown as LooseDefinition<E>;
-    const engine = await this.runtime.createEngine();
-    const progress = this.runtime.createProgress(run.subject(event.data));
     try {
-      await run.handler({
-        event,
-        step: stepContext(this as InlineDriver<unknown>, progress, this.faults),
-        progress,
-        engine,
-      });
+      const progress = this.runtime.createProgress(run.subject(event.data));
+      const engine = await this.runtime.createEngine();
+      const step = stepContext(this as InlineDriver<unknown>, progress, this.hooks);
+      await run.handler({ event, step, progress, engine });
     } catch (error) {
-      await this.fail(run, event, error, progress, engine);
+      await this.fail(run, event, error);
     }
   }
 
-  private async fail(
-    run: LooseDefinition<E>,
-    event: JobEvent,
-    error: unknown,
-    progress: ProgressReporter,
-    engine: E,
-  ): Promise<void> {
-    const info = errorInfo(error);
+  /** The job's single `error` event, then onFailure with a fresh engine; nothing here throws. */
+  private async fail(run: LooseDefinition<E>, event: JobEvent, error: unknown): Promise<void> {
+    const info = jobErrorInfo(error);
+    const step =
+      error !== null && typeof error === "object"
+        ? (this.hooks.failedSteps.get(error) ?? null)
+        : null;
+    await writeJobFailure(
+      () => this.runtime.createProgress(run.subject(event.data)),
+      { step, attempt: 1, message: info.message },
+      run.id,
+    );
     try {
-      await progress.log("error", "error", "The job failed.", {
-        attempt: 1,
-        message: info.message.slice(0, 500),
-      });
-      await run.onFailure({ event, error: info, engine });
+      await run.onFailure({ event, error: info, engine: await this.runtime.createEngine() });
     } catch (failure) {
       logger.error("inline driver: onFailure failed", {
         job: run.id,

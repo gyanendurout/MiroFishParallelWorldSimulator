@@ -40,22 +40,31 @@ export const eventIds = {
   panel: (interviewId: string, attempt: number) => `panel:${interviewId}:${attempt}`,
 } as const;
 
+/** The payload schema of event `name` (the indexed schema type does not narrow by itself). */
+const schemaOf = <N extends JobEventName>(name: N): z.ZodType<JobEventMap[N]> =>
+  JOB_EVENT_SCHEMAS[name] as unknown as z.ZodType<JobEventMap[N]>;
+
 /** Builds a validated event; an invalid payload is a programming error and throws. */
 export function jobEvent<N extends JobEventName>(
   name: N,
   data: JobEventMap[N],
   id: string,
 ): JobEvent<N> {
-  const schema: z.ZodType<JobEventMap[N]> = JOB_EVENT_SCHEMAS[name] as unknown as z.ZodType<
-    JobEventMap[N]
-  >;
-  return { name, data: schema.parse(data), id };
+  return { name, data: schemaOf(name).parse(data), id };
 }
 
 export function parseJobEvent<N extends JobEventName>(
   name: N,
   raw: { readonly id?: string; readonly data: unknown },
 ): JobEvent<N> {
-  const schema = JOB_EVENT_SCHEMAS[name] as unknown as z.ZodType<JobEventMap[N]>;
-  return { name, data: schema.parse(raw.data), id: raw.id ?? "" };
+  return { name, data: schemaOf(name).parse(raw.data), id: raw.id ?? "" };
+}
+
+/** parseJobEvent without throwing: null for an invalid payload (failure handlers must not throw). */
+export function tryParseJobEvent<N extends JobEventName>(
+  name: N,
+  raw: { readonly id?: string; readonly data: unknown },
+): JobEvent<N> | null {
+  const result = schemaOf(name).safeParse(raw.data);
+  return result.success ? { name, data: result.data, id: raw.id ?? "" } : null;
 }
