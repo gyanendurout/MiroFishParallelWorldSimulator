@@ -103,6 +103,7 @@ const eslintConfig = defineConfig([
     },
   },
   globalIgnores([
+    ".claude/**",
     // Defaults of eslint-config-next:
     ".next/**",
     "out/**",

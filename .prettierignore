@@ -24,3 +24,5 @@ progress.md
 graphify-out
 AGENTS.md
 CLAUDE.md
+
+.claude/worktrees/
