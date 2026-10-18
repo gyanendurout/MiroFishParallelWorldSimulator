@@ -69,3 +69,11 @@ export const DEFAULT_MODELS = {
 
 /** LOG_LEVEL when unset or invalid. */
 export const DEFAULT_LOG_LEVEL = "info";
+
+/** Job progress timing (ARCHITECTURE.md sections 9.3 and 11); fixed, not environment-tunable. */
+export const JOB_LIMITS = {
+  /** Clients poll job progress at this interval while it changes (API.md section 1.4). */
+  pollIntervalMs: 2_500,
+  /** A running subject whose progress has not moved for this long is reported as stalled. */
+  stallThresholdMs: 300_000,
+} as const;
