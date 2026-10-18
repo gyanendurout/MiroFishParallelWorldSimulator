@@ -122,3 +122,12 @@ Minor (do in the same task): M1 clear cached rejected `refs` in progress reporte
 - Repository owns seed materialisation: `posts.listTemplates(worldId)`, `posts.materializeSeeds(runId)` (idempotent INSERT…SELECT…ON CONFLICT DO NOTHING), check `origin_post_id is null or (run_id is not null and kind = 'seed')`. Phase 2 run init calls `materializeSeeds` as its first step.
 - `setHotScores` via `jsonb_to_recordset`; non-finite scores rejected. `reports.setProgress` / `interviews.setProgress` conditional updates; `assertNotCancelled` uses a projection. Partial index on `llm_calls` for non-mock rows.
 - Open for later: real-Postgres concurrency suite (skipped unless `TEST_DATABASE_URL`), `lib/db` branch coverage to ≥ 80% (T1.7 Part A), remaining tiny-table FK indexes.
+
+## Phase 1 exit (T1.7: 3e9026d, 70bcce3, eda7811) — facts for Phase 2/3/4 implementers
+- Coverage gate enforced: 80% statements/branches/functions/lines on `lib/**` (`vitest.config.mts`); `tests/stubs/server-only.ts` aliased; new Phase 2/3 code must keep `lib/jobs` and `lib/db` above the gate (add behaviour tests with job definitions and repositories).
+- Repository registry: 101 keys + `transaction` (adds `posts.listTemplates`, `posts.materializeSeeds`, `reports.setProgress`, `interviews.setProgress`, `runs.findHeader`; `RunHeader` type). `posts.base_like_count` + `posts_origin_ck`; `setHotScores` rejects non-finite; `addRunCost` rejects fractional call counts; partial index `llm_calls_real_created_idx`.
+- Schemas barrel: id arrays are `SCENARIO_TEMPLATE_IDS`, `REPORT_TEMPLATE_IDS`, `RUN_PRESET_IDS` (plans that say `SCENARIO_TEMPLATES` etc. from the schemas barrel mean these); `ScenarioSettingsPatchSchema`/`ScenarioSettingsBaseSchema` exported; `MODEL_FAMILIES_WITHOUT_SAMPLING` (prefix matching) replaces the exact-id set.
+- AI layer: `MAX_PROVIDER_RETRY_AFTER_S`; `llm.ledger_write_failed` warning — the engine must turn it into a job event AND still add the cost to the run/world so caps never undercount; `provider_unavailable` + `details.retryAfterMs` → Inngest `RetryAfterError`.
+- Seed posts: world build writes templates with `like_count` and `base_like_count` both set; run init calls `posts.materializeSeeds(runId)` first.
+- Local PGlite directories created before T1.7 need `pnpm db:reset`.
+- T1.8 M2 (`setProgress`) is already done by T1.7 Part D5; T1.8 skips it.
