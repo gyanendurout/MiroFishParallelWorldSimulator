@@ -6,8 +6,7 @@
 ## Context
 Decision-memo reports need a verdict. Research shows all simulator output is directional
 (under-dispersed, price-insensitive, uncalibrated), so an unqualified "Go" based only on
-synthetic evidence would overstate certainty. A draft data model added a fifth value
-`go_pending_validation`, which blurred the rule.
+synthetic evidence would overstate certainty. A draft data model added a fifth, softer "go" value, which blurred the rule.
 
 ## Decision
 Verdict enum is exactly `go | conditional_go | limited_release | no_go`. Evidence is graded
@@ -17,7 +16,7 @@ when `reports.human_evidence_attached` is true (post-MVP feature). Every report 
 displays its evidence grade.
 
 ## Alternatives considered
-- Fifth value `go_pending_validation` (rejected: duplicates `conditional_go`, complicates UI).
+- A fifth, softer "go" value for synthetic-only reports (rejected: duplicates `conditional_go`, complicates UI).
 - No verdict (rejected: the memo is the deliverable brand teams act on).
 
 ## Consequences

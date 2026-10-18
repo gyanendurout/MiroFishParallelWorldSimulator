@@ -130,7 +130,7 @@ Conventions: `snake_case` = Postgres table (Drizzle schema in `lib/db/schema/`, 
 | Call record | One row per model call with role, model id, tokens, cost, latency and status, and never the prompt by default. | `llm_calls` |
 | Job event | One log entry per step start, finish, retry or error, shown in the run's log drawer. | `job_events` |
 | Progress record | A run's live status: phase, round, batch, done/total, ETA and cost so far. | `runs.progress` |
-| Cost cap | The per-replica spending limit `maxCostUsd` (≤ `MAX_RUN_COST_USD`); reaching it ends the replica as completed_partial. | run config; `lib/config/limits.ts` |
+| Cost cap | The spending limits of a run group: the per-replica cap `maxCostUsd` (≤ `MAX_REPLICA_COST_USD`, default 2.00 USD) and the per-group cap `maxGroupCostUsd` (≤ `MAX_RUN_GROUP_COST_USD`, default 10.00 USD); reaching either ends the replica as completed_partial (reason `cost_cap` or `group_cost_cap`). | run config; `lib/config/limits.ts` |
 | Reference project | The open-source simulator studied for capability parity; it is named only in ADR-0014 and is never referenced in the product. | `docs/DECISIONS/ADR-0014-clean-room-build.md` |
 
 ## 8. UI wording and engineering terms

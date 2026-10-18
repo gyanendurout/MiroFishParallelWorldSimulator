@@ -30,7 +30,7 @@ type ApiResult<T> = ApiOk<T> | ApiErr;
 | `VALIDATION` | 400 | Body, query or params fail Zod; unsupported file type; blocked or unfetchable URL; event outside the schedule; bad cursor | `{ issues: { path: string; message: string; code: string }[] }` or `{ reason: string }` |
 | `NOT_FOUND` | 404 | Id does not exist (or belongs to another scenario than the path implies) | — |
 | `CONFLICT` | 409 | Transition not allowed in the current state (§3 per route); duplicate seed; question/template locked; delete while jobs are active | `{ reason: string; status?: string }` |
-| `LIMIT_EXCEEDED` | 413 / 422 / 429 | 413: request or file over the byte cap. 422: a domain limit (agents, rounds, replicas, seed characters, events, cost cap). 429: run queue full (`MAX_QUEUED_RUNS`) or access-code throttle | `{ limit: string; max: number; actual?: number }` |
+| `LIMIT_EXCEEDED` | 413 / 422 / 429 | 413: request or file over the byte cap. 422: a domain limit (agents, rounds, replicas, seed characters, events, per-replica or per-group cost cap). 429: run queue full (`MAX_QUEUED_RUNS`) or access-code throttle | `{ limit: string; max: number; actual?: number }` |
 | `UPSTREAM_AI` | 502 / 503 | 502: provider error on a synchronous call (interview chat). 503: provider not configured for a live start (`reason: "provider_not_configured"`) | `{ provider: string; reason: string }` |
 | `UPSTREAM_DB` | 503 | Database unreachable, pool timeout, serialisation failure after retry | — |
 | `INTERNAL` | 500 / 503 | 500: anything unexpected. 503: the job could not be enqueued (`reason: "job_enqueue_failed"`) | `{ reason?: string }` |
@@ -297,7 +297,7 @@ Body: `CreateRunGroupBody` without `requestId`. Pure computation (EN §16.3), no
 Response `{ runGroup: RunGroupDto; runs: RunSummaryDto[]; events: RunEventDto[]; aggregate: GroupAggregate | null; reports: ReportSummaryDto[] }`. `RunSummaryDto = { id, replicaIndex, seed, status, partialReason, currentRound, totalRounds, progress: RunProgress, costUsd }`. For a running group `aggregate` is computed on read from settled rounds of all replicas (EN §15) and cached for 2 s; for a terminal group it is the stored `run_groups.aggregate`. `ETag` supported.
 
 ### R17 `POST /api/run-groups/:id/cancel`
-Sets `cancel_requested = true` on every `queued`/`running` run; undispatched queued runs become `cancelled` immediately; emits `run/cancel.requested { runId, runGroupId }` for each dispatched run (event id `run-cancel:<runId>`). Replicas stop at their next step boundary and keep partial data. Response 200 `{ runGroup: { id, status }, cancelled: number }`. Idempotent.
+Optimistic cancel: in one transaction sets `cancel_requested = true` on every `queued`/`running` run and marks each of them `cancelled` at once (then `recomputeGroupStatus`); emits `run/cancel.requested { runId, runGroupId }` for each dispatched run (event id `run-cancel:<runId>`) so Inngest `cancelOn` stops scheduling further steps. A step already in flight finishes harmlessly and every step also checks the flag at its boundary (§6.2); replicas keep their partial data. Response 200 `{ runGroup: { id, status }, cancelled: number }`. Idempotent.
 
 ### R18 `POST /api/run-groups/:id/resume`
 For each run in `failed` or `cancelled`: clear `cancel_requested`, `error`, `dispatched_at`; status → `queued`; then call the dispatcher (§6.4). The run restarts at `current_round + 1` (EN §1.3 rule 8 guarantees identical results in mock mode). Response 202 `{ runGroup, resumed: string[] }`; `CONFLICT` (`reason: "nothing_to_resume"`).
@@ -462,7 +462,7 @@ DTO returned by R19 and the hub log drawers: `JobEventDto = { seq: number; at: s
 
 ### 6.1 Events
 
-Event payload schemas live in `lib/jobs/events.ts` (`eventType()` + Zod in Inngest v4). Every event is sent through the job driver interface `JobDriver.send({ id, name, data })`; `id` is the dedupe key shown.
+Event payload schemas live in `lib/jobs/events.ts` (`eventType()` + Zod in Inngest v4). Every event is enqueued through the job driver interface `JobDriver.enqueue({ id, name, data })` (ARCHITECTURE §7.2); `id` is the dedupe key shown.
 
 | Event | Payload | Event `id` | Produced by | Consumed by |
 |---|---|---|---|---|
@@ -476,19 +476,19 @@ Event payload schemas live in `lib/jobs/events.ts` (`eventType()` + Zod in Innge
 
 ### 6.2 Functions and flow control
 
-Client (`lib/jobs/inngest.ts`): `new Inngest({ id: "parallel-world-simulator", checkpointing: { maxRuntime: "240s" } })` — below the route's `maxDuration = 300`. Triggers are declared inside the options object (v4). Local mode requires `INNGEST_DEV=1`.
+Client (`lib/jobs/inngest.ts`): `new Inngest({ id: "parallel-world-simulator", checkpointing: { maxRuntime: "150s" } })` — `maxDuration` 300 − 120 s step budget − 30 s margin, derived in `lib/config/limits.ts` (a running step continues past `maxRuntime`). Triggers are declared inside the options object (v4). Local mode requires `INNGEST_DEV=1`.
 
 | Function id (`lib/jobs/functions/`) | Trigger | Concurrency | Cancel on | Retries | Steps (in order) |
 |---|---|---|---|---|---|
 | `extract-knowledge` | `scenario/extract.requested` | `{ limit: 1, key: "event.data.scenarioId" }` | — | 3 | `chunk` → `extract-batch-{i}` (≤ 8 chunks per step; batch steps run in parallel via `Promise.all` over `step.run`) → `merge-entities` → `finalize` |
 | `build-world` | `world/build.requested` | `{ limit: 1, key: "event.data.worldId" }` | — | 3 | `population-spec` (skipped work when `reuseSpec`) → `agents-batch-{i}` (≤ 50 agents = ≤ 5 persona calls; parallel) → `social-graph` → `seed-posts` → `finalize` |
 | `start-run-group` | `run/start.requested` | `{ limit: 1, key: "event.data.runGroupId" }` | — | 3 | `dispatch` |
-| `run-simulation` | `run/replica.requested` | `[{ limit: MAX_CONCURRENT_RUNS }, { limit: 1, key: "event.data.runId" }]` | `{ event: "run/cancel.requested", match: "data.runId", timeout: "7d" }` | 3 | `init` → per round r: `round-{r}-events` → `round-{r}-batch-{b}` (b = 1..B) → `round-{r}-settle` → (`round-{r}-narratives` when r % 4 = 0 or r = last) → `finalize` |
+| `run-simulation` | `run/replica.requested` | `[{ limit: MAX_CONCURRENT_RUNS }, { limit: 1, key: "event.data.runId" }]` | `cancelOn: [{ event: "run/cancel.requested", if: "async.data.runId == event.data.runId" }]` | 3 | `init` → per round r: `round-{r}-events` → `round-{r}-batch-{b}` (b = 1..B) → `round-{r}-settle` → (`round-{r}-narratives` when r % 4 = 0 or r = last) → `finalize` |
 | `generate-report` | `report/generate.requested` | `[{ limit: 2 }, { limit: 1, key: "event.data.reportId" }]` | — | 3 | `evidence-pack` → `section-{sectionId}` (parallel) → `summary-and-predictions` → `assemble` |
 | `run-panel` | `interview/panel.requested` | `[{ limit: 2 }, { limit: 1, key: "event.data.interviewId" }]` | — | 3 | `batch-{i}` (≤ 20 agents; answers then mapping) → `aggregate` |
 
 - **Retry policy**: Inngest retries each failed step 3 times with its exponential backoff. Validation-type errors (missing rows, invalid state) throw `NonRetriableError`. After the last attempt the function's `onFailure` handler sets the aggregate `failed` with `ErrorInfo` and writes an `error` job event; for runs it also calls `recomputeGroupStatus` and the dispatcher.
-- **Cancel**: `cancelOn` stops scheduling further steps; independently, every step begins with `assertNotCancelled(runId)` (reads `cancel_requested`) so the inline driver behaves identically. A cancelled run is marked by the step that observes the flag (or by `cancelRunGroup` itself when the run never started).
+- **Cancel** (optimistic): `cancelRunGroup` immediately marks every unfinished replica `cancelled` and sets `cancel_requested`; `cancelOn` stops scheduling further steps; independently, every step checks the flag at its boundary with `assertNotCancelled(runId)` (reads `cancel_requested`) so the inline driver behaves identically. A step already in flight finishes harmlessly (progress writes require status `running`).
 - **Free plan note**: Inngest's free plan executes 5 steps concurrently account-wide; steps of one run are strictly sequential, so parallelism comes from replicas (≤ `MAX_CONCURRENT_RUNS` = 3) and from in-step model concurrency (≤ 16 calls).
 
 ### 6.3 Step naming and budgets
@@ -503,12 +503,12 @@ Client (`lib/jobs/inngest.ts`): `new Inngest({ id: "parallel-world-simulator", c
 Inngest concurrency limits executing **steps**, so on its own it would let every replica start and interleave. To make "at most `MAX_CONCURRENT_RUNS` replicas running; the rest show queued" true under both drivers, `dispatchQueuedRuns(db, driver)` (in `lib/jobs/dispatch.ts`) runs in step `dispatch` of `start-run-group` and after every terminal run transition and resume:
 1. In one transaction: `active = count(runs where status = 'running' or (status = 'queued' and dispatched_at is not null))`; `slots = MAX_CONCURRENT_RUNS − active`.
 2. If `slots > 0`: `update runs set dispatched_at = now() where id in (select id from runs where status = 'queued' and dispatched_at is null and cancel_requested = false order by created_at, replica_index limit :slots for update skip locked) returning id, run_group_id`.
-3. After commit, send `run/replica.requested` for each returned run.
+3. After commit, enqueue `run/replica.requested` for each returned run.
 
 The function-level Inngest concurrency (`limit: MAX_CONCURRENT_RUNS`) remains as defence in depth.
 
 ### 6.5 Inline driver (`JOB_DRIVER=inline`, `lib/jobs/drivers/inline.ts`)
-Implements the same `JobDriver` interface: `send(event)` appends to an in-process FIFO queue (deduped by event `id`); one worker drains it, executing each function's steps sequentially with the same step names, the same `assertNotCancelled` checks and a `step.run` shim that writes `step.*` job events. There are no retries beyond a single attempt (failures go straight to `onFailure`), and concurrency is 1, so runs are fully deterministic. Tests call `await inlineDriver.drain()` to wait for the queue to empty. Used for tests, CI, demos and zero-setup local development.
+Implements the same `JobDriver` interface: `enqueue(event)` appends to an in-process FIFO queue (deduped by event `id`); one worker drains it, executing each function's steps sequentially with the same step names, the same `assertNotCancelled` checks and a `step.run` shim that writes `step.*` job events. There are no retries beyond a single attempt (failures go straight to `onFailure`), and concurrency is 1, so runs are fully deterministic. Tests call `await inlineDriver.drain()` to wait for the queue to empty. Used for tests, CI, demos and zero-setup local development.
 
 ---
 
@@ -523,7 +523,7 @@ Implements the same `JobDriver` interface: `send(event)` appends to an in-proces
 | Chat | **Route handler** R26 | SSE streaming through the AI SDK UI message stream |
 | Inngest, health, export, access | **Route handlers** | Called by machines, crawlers or downloads, not forms |
 
-Both mechanisms call the same **commands** (`features/<area>/commands.ts`, server-only): Zod parse → guards → repository writes → job event → `JobDriver.send`. So the HTTP API stays complete for scripts and tests, and behaviour never diverges. Actions return `ApiResult<T>` (same envelope) and call `revalidatePath()` for the affected route.
+Both mechanisms call the same **commands** (`features/<area>/commands.ts`, server-only): Zod parse → guards → repository writes → job event → `JobDriver.enqueue`. So the HTTP API stays complete for scripts and tests, and behaviour never diverges. Actions return `ApiResult<T>` (same envelope) and call `revalidatePath()` for the affected route.
 
 ### 7.2 Action list (signatures)
 | Feature module | Actions |
@@ -578,12 +578,12 @@ This file is authoritative for the wire format; the classes keep their names and
 | `ValidationError` | `VALIDATION` · 400 | — (`issues[]`) |
 | `UnauthorizedError` / `ForbiddenOriginError` | `UNAUTHORIZED` · 401 / 403 | — / `forbidden_origin` |
 | `NotFoundError` | `NOT_FOUND` · 404 | — |
-| `InvalidStateError` | `CONFLICT` · 409 | per route (`scenario_not_ready`, `has_run_groups`, …) |
+| `ConflictError` (subclass `InvalidStateError`) | `CONFLICT` · 409 | per route (`scenario_not_ready`, `has_run_groups`, …) |
 | `PayloadTooLargeError` | `LIMIT_EXCEEDED` · 413 | `upload_too_large`, `body_too_large` |
 | `UnsupportedMediaError` / `ParseError` | `VALIDATION` · 400 | `unsupported_type` / `no_text`, `corrupt_file` |
 | `LimitExceededError` / `CostCapError` | `LIMIT_EXCEEDED` · 422 | `limit` names the `MAX_*` / `group_cost_cap` |
 | `UrlFetchError` | `VALIDATION` · 400 | `blocked_address`, `fetch_failed`, `fetch_timeout`, `unsupported_content_type` |
 | `RateLimitedError` | `LIMIT_EXCEEDED` · 429 | `rate_limited` (`retryAfterMs`) |
-| `LlmError` | `UPSTREAM_AI` · 503 / 502 | `provider_unavailable` / `output_invalid` |
+| `UpstreamAiError` | `UPSTREAM_AI` · 503 / 502 | `provider_unavailable` / `output_invalid` |
 | `JobEnqueueError` | `INTERNAL` · 503 | `job_enqueue_failed` (the new rows are marked failed; retry the action or Resume) |
 | `InternalError` | `INTERNAL` · 500 | — |

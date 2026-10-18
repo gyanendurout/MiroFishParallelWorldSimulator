@@ -89,7 +89,7 @@
 
 
 ## Arbitration log (spec conflicts)
-- Verdict enum = go | conditional_go | limited_release | no_go; synthetic-only (E4) capped at conditional_go; `go` needs human_evidence_attached (post-MVP). Dropped go_pending_validation.
+- Verdict enum = go | conditional_go | limited_release | no_go; synthetic-only (E4) capped at conditional_go; `go` needs human_evidence_attached (post-MVP). Exactly four values; no fifth "go" variant.
 - Numeric-only baseline = shadow_* columns on agent_states (not a replay run). Accepted.
 - UI_DESIGN_SYSTEM addendum requested (defaults 80, presets, day-part labels, replica switcher, bands, verdict banner, evidence grade, compliance gate, audit panel, Create variant, interview route, exports).
 - Interview route = /runs/[groupId]/interview (replica selector). Interviews never mutate state.
@@ -103,5 +103,5 @@
 - Inngest cancelOn uses `if: "async.data.runId == event.data.runId"` (match deprecated in 4.24). Optimistic cancel adopted.
 - Env names canonical: AI_MODEL_AGENT/ANALYST/WRITER, AI_MODEL_PRICES_JSON, LOG_LEVEL, MAX_REPLICA_COST_USD 2.00, MAX_RUN_GROUP_COST_USD 10.00, MAX_CONCURRENT_RUNS 3.
 - FOLDER_STRUCTURE.md wins over UI_DESIGN_SYSTEM s10.1 placement. API.md s9.1 wire codes win over CONVENTIONS s4.3.
-- Scaffold hardening backlog (T1.0): health route error shape + logger, engines.node "22.x", cacheComponents:false explicit, components.json hooks alias -> @/components/hooks, scripts per TESTING s3, coverage thresholds (enable in Phase 5), install @ai-sdk/react, server-only, @axe-core/playwright, @testing-library/react, happy-dom; env.ts renames + LOG_LEVEL + AI_MODEL_PRICES_JSON + guards (no PGlite in prod, inline on Vercel only with mock, ACCESS_CODE >= 12 chars).
+- Scaffold hardening backlog (T1.0): health route error shape + logger, engines.node ">=22.12.0 <25" (Node 22.x or 24.x), cacheComponents:false explicit, components.json hooks alias -> @/components/hooks, scripts per TESTING s3, coverage thresholds (enable in Phase 5), install @ai-sdk/react, server-only, @axe-core/playwright, @testing-library/react, happy-dom; env.ts renames + LOG_LEVEL + AI_MODEL_PRICES_JSON + guards (no PGlite in prod, inline on Vercel only with mock, ACCESS_CODE >= 12 chars).
 - Docs with CRLF -> normalize to LF (sweep).

@@ -46,7 +46,7 @@ flowchart TB
     html[Server-rendered pages]
     cc["Client components<br/>forms · SWR polling · charts · force graph · chat"]
   end
-  subgraph V["Vercel project · Fluid compute · Node 22"]
+  subgraph V["Vercel project · Fluid compute · Node 22 or 24"]
     proxy["proxy.ts<br/>CSP nonce + optional access gate"]
     rsc[RSC pages + server actions]
     rh["Route handlers /api/*"]
@@ -76,7 +76,7 @@ flowchart TB
 | Client components | interaction; poll route handlers; stream the interview chat | no DB or LLM access, no secrets: only props and `/api/*` |
 | RSC pages + server actions | initial render through feature queries; form mutations through feature commands | server action body 1 MB by default (verified 2026-10-18); every page is dynamic |
 | Route handlers `/api/*` | the HTTP API (envelope `{ ok, data }` / `{ ok, error }`, API.md §1), uploads, polling, streams | request and response bodies 4.5 MB; `maxDuration` 30 s unless a route states otherwise (API.md §2) |
-| `/api/inngest` | executes job steps for Inngest (scaffold) | `maxDuration = 300`; checkpoint `maxRuntime` 240 s (§7.6) |
+| `/api/inngest` | executes job steps for Inngest (scaffold) | `maxDuration = 300`; checkpoint `maxRuntime` 150 s (§7.6) |
 | `proxy.ts` | CSP nonce for documents; access gate when `ACCESS_CODE` is set | Next 16 Proxy, Node.js runtime only, static matcher; covers server actions on matched paths (verified 2026-10-18) |
 | Inngest | event bus, step memoization, retries, concurrency, cancellation | Free: 5 concurrent steps account-wide, 50k executions/month (runs slow down, they do not fail). Pro ($99/month): 100 concurrent steps |
 | Postgres | all state: inputs, checkpoints, outputs, telemetry | pooler connection limit depends on the Supabase compute size; no `LISTEN/NOTIFY` on the transaction pooler, so the UI polls |
@@ -130,7 +130,7 @@ Two rules from `UI_DESIGN_SYSTEM.md` §10.1 also apply: `components/*` never imp
 | Server action | form POST to the page route | 1 MB body | parse, call the feature command, `revalidatePath()`; return `ApiResult<T>` (API.md §7) |
 | Route handler | `fetch` from the client, scripts, tests | 4.5 MB body; 30 s (seeds 60 s) | `withRoute()` wrapper: envelope, `cache-control: no-store`, `x-request-id`, error mapping |
 | Streamed interview | `POST /api/interviews` | `maxDuration = 300`, `maxOutputTokens = 800` (API.md §4.1) | one LLM stream; the agent turn is persisted in `onEnd` |
-| Inngest invocation | Inngest → `POST /api/inngest` | `maxDuration = 300`, checkpoint `maxRuntime` 240 s | runs one or more steps; each step targets ≤ 60 s, planned ceiling 120 s |
+| Inngest invocation | Inngest → `POST /api/inngest` | `maxDuration = 300`, checkpoint `maxRuntime` 150 s | runs one or more steps; each step targets ≤ 60 s, planned ceiling 120 s |
 | Inline job | `InlineDriver.enqueue` | process lifetime | local, tests, CI, mock-mode demos only (§9.4) |
 
 Fluid compute lets concurrent invocations share one instance and its module state, and memory is billed while a function waits on the LLM. Module-level singletons are therefore allowed only for stateless or intentionally shared resources (DB handle cached on `globalThis` in `lib/db/client.ts`, provider registry, Inngest client); anything per run or per request (concurrency limiters, accumulators, caches) is created per step or per request **(doc decision)**.
@@ -259,7 +259,7 @@ sequenceDiagram
   API->>INN: dispatch sends run/replica.requested {resume true} with a new event id
   INN->>RS: new execution, init finds the last settled round and continues at the next one
 ```
-Cancel is optimistic **(doc decision)**: `cancelOn` stops Inngest from scheduling further steps, so a replica that is between steps would never reach a step that observes `cancel_requested`. `cancelRunGroup` therefore marks unfinished replicas `cancelled` itself (DM §8.3 allows `running → cancelled` on the cancel path), which also satisfies FR-RUN-14 ("all replicas show cancelled within one step"). The flag still stops the inline driver and any step that starts anyway. Resume never recomputes settled rounds (FR-RUN-15).
+Cancel is optimistic **(doc decision)**: `cancelOn` stops Inngest from scheduling further steps, so a replica that is between steps would never reach a step that observes `cancel_requested`. `cancelRunGroup` therefore marks unfinished replicas `cancelled` itself (DM §8.3 allows `running → cancelled` on the cancel path), which satisfies FR-RUN-14 (all unfinished replicas show cancelled at once). The flag still stops the inline driver and any step that starts anyway. Resume never recomputes settled rounds (FR-RUN-15).
 
 ### 6.5 Report generation
 ```mermaid
@@ -358,7 +358,7 @@ export type JobEvent<N extends JobEventName = JobEventName> = {
   readonly id: string;
 };
 
-/** Producer side, used by feature commands and the dispatcher. API.md §6 calls this method `send`. */
+/** Producer side, used by feature commands and the dispatcher. */
 export interface JobDriver {
   readonly kind: "inngest" | "inline";
   enqueue(events: JobEvent | readonly JobEvent[]): Promise<void>;
@@ -448,7 +448,7 @@ The other jobs follow API.md §6.2: `extract-knowledge` (`chunk`, `extract-batch
 ### 7.6 Inngest configuration (client and route are scaffold; options verified 2026-10-18 against `inngest` 4.24.0 typings)
 ```ts
 // lib/jobs/inngest.ts (scaffold)
-export const inngest = new Inngest({ id: "parallel-world-simulator", checkpointing: { maxRuntime: "240s" } });
+export const inngest = new Inngest({ id: "parallel-world-simulator", checkpointing: { maxRuntime: "150s" } });
 // app/api/inngest/route.ts (scaffold): maxDuration must be a literal, route config is statically analysed
 export const maxDuration = 300;
 export const { GET, POST, PUT } = serve({ client: inngest, functions });
@@ -459,13 +459,13 @@ export const { GET, POST, PUT } = serve({ client: inngest, functions });
   triggers: { event: "run/replica.requested" },               // v4: triggers live in the options object
   retries: 3,
   concurrency: [{ limit: env.MAX_CONCURRENT_RUNS }, { limit: 1, key: "event.data.runId" }],
-  cancelOn: [{ event: "run/cancel.requested", if: "async.data.runId == event.data.runId", timeout: "7d" }],
+  cancelOn: [{ event: "run/cancel.requested", if: "async.data.runId == event.data.runId" }],
   onFailure: /* run failed with ErrorInfo, error job event, recomputeGroupStatus, dispatch */,
 }
 ```
-`cancelOn.match` is marked `@deprecated Use if instead` in the 4.24 typings, so the adapter emits the `if` expression even though API.md §6.2 writes `match: "data.runId"` (same meaning). Function table (API.md §6.2): `extract-knowledge` and `build-world` with `{ limit: 1, key: <subject id> }`; `start-run-group` `{ limit: 1, key: runGroupId }`; `run-simulation` as above; `generate-report` and `run-panel` `[{ limit: 2 }, { limit: 1, key: <subject id> }]`; all with `retries: 3`.
+The `match` option of `cancelOn` is marked `@deprecated Use if instead` in the 4.24 typings, so this section and API.md §6.2 both use the `if` expression. Function table (API.md §6.2): `extract-knowledge` and `build-world` with `{ limit: 1, key: <subject id> }`; `start-run-group` `{ limit: 1, key: runGroupId }`; `run-simulation` as above; `generate-report` and `run-panel` `[{ limit: 2 }, { limit: 1, key: <subject id> }]`; all with `retries: 3`.
 
-Timing invariant **(doc decision)**: `maxRuntime` is "the maximum amount of time the function should be allowed to checkpoint before falling back to async execution" (SDK typings), so a step that starts just before 240 s can run past it. Keep `checkpoint maxRuntime + step target ≤ route maxDuration` (240 + 60 = 300); the constants live in `lib/config/limits.ts` and a unit test asserts the inequality. If `504 FUNCTION_INVOCATION_TIMEOUT` appears on `/api/inngest`, lower `maxRuntime` to 180 s or split the step; on Pro the route may go up to 800 s.
+Timing invariant **(doc decision)**: `maxRuntime` is "the maximum amount of time the function should be allowed to checkpoint before falling back to async execution" (SDK typings): it only stops new steps from starting, and a running step continues past it, so a step that starts just before the deadline must still finish inside the route cap. Keep `maxRuntime + step budget + safety margin ≤ route maxDuration`, i.e. `maxRuntime` = 300 − 120 − 30 = 150 s. The constants live in `lib/config/limits.ts` (`CHECKPOINT_MAX_RUNTIME_S` is derived from the other three, never typed in) and `limits.test.ts` asserts the inequality and that the route's literal `maxDuration` matches. If `504 FUNCTION_INVOCATION_TIMEOUT` appears on `/api/inngest`, split the step or lower the step budget (and with it `maxRuntime`); on Pro the route may go up to 800 s.
 
 ### 7.7 Step naming (API.md §6.3)
 - Lowercase, hyphenated, numbers 1-based and zero-padded to two digits: `init`, `round-07-events`, `round-07-batch-02`, `round-07-settle`, `round-08-narratives`, `finalize`, `dispatch`, `chunk`, `extract-batch-03`, `merge-entities`, `population-spec`, `agents-batch-04`, `social-graph`, `seed-posts`, `evidence-pack`, `section-verdict`, `summary-and-predictions`, `assemble`, `batch-01`, `aggregate`. The same names appear in `llm_calls.step_id` and `job_events.step_id`.
@@ -476,7 +476,7 @@ Timing invariant **(doc decision)**: `maxRuntime` is "the maximum amount of time
 ### 7.8 Status machines, group status, dispatch
 - Statuses (DM §3, §8): scenario `draft → ingesting → ready | failed` (**Retry** re-emits extraction); world `queued → building → ready | failed`; replica `queued → running → completed | completed_partial | failed | cancelled`, with Resume moving `failed | cancelled → queued`; report `queued → generating → ready | partial | failed` (finished sections survive); interview chat `active`, panel `queued → running → completed | failed`.
 - Group status is never set directly: `recomputeGroupStatus(groupId)` derives it inside the transaction that changes any replica, after locking the group row (`select … for update`), so two replicas finishing together cannot both miss the final transition. When the group becomes terminal (`completed` or `completed_partial`) and auto-report is on, the same transaction inserts the report row and the event is emitted exactly once (DM §8.3).
-- Dispatch (API.md §6.4): `dispatchQueuedRuns` in `lib/jobs/dispatch.ts` hands free slots (`MAX_CONCURRENT_RUNS` minus running or dispatched replicas) to queued replicas in FIFO order (`for update skip locked`, `dispatched_at`), then sends `run/replica.requested` for each. It runs in the `dispatch` step of `start-run-group`, after every terminal replica transition and on resume, so "at most N running, the rest show queued" holds under both drivers (FR-REP-03). `MAX_QUEUED_RUNS` (28) caps queued plus running replicas globally (429, API.md §1.6).
+- Dispatch (API.md §6.4): `dispatchQueuedRuns` in `lib/jobs/dispatch.ts` hands free slots (`MAX_CONCURRENT_RUNS` minus running or dispatched replicas) to queued replicas in FIFO order (`for update skip locked`, `dispatched_at`), then enqueues `run/replica.requested` for each. It runs in the `dispatch` step of `start-run-group`, after every terminal replica transition and on resume, so "at most N running, the rest show queued" holds under both drivers (FR-REP-03). `MAX_QUEUED_RUNS` (28) caps queued plus running replicas globally (429, API.md §1.6).
 
 ## 8. Layering, import boundaries and rendering rules
 ### 8.1 Rules
@@ -533,6 +533,8 @@ Never fetch your own `/api/*` from a Server Component; call the query. The page 
 One Zod schema; `getEnv()` parses `process.env` lazily on first use and caches a frozen object, so importing the module never throws and `next build` stays safe. Empty strings count as unset. Invalid values raise `EnvValidationError`, which lists variable names and expectations, never values. Cross-field rules: `DATABASE_URL` is required for the postgres driver; the key of the selected provider is required. `DATABASE_DRIVER` defaults to `postgres` when `DATABASE_URL` is set, else `pglite`; `AI_PROVIDER` is inferred from the first key present (Anthropic, OpenAI, OpenRouter), else `mock`.
 
 ### 9.2 Environment variables
+
+> Env-overridable tunables: the complete list is ENGINE.md §20 (its "Env" column); `lib/config/env.ts` parses every name there and `lib/config/limits.ts` holds the defaults and derived budgets. Tables in this document and DEPLOYMENT.md show the subset operators usually change.
 | Variable | Default | Required when | Purpose · what it selects |
 |---|---|---|---|
 | `DATABASE_DRIVER` | derived | — | `postgres` or `pglite` |
@@ -546,23 +548,23 @@ One Zod schema; `getEnv()` parses `process.env` lazily on first use and caches a
 | `INNGEST_SERVE_ORIGIN` | — | custom host or tunnel | origin Inngest should call; read by the SDK only |
 | `AI_PROVIDER` | inferred | — | `anthropic`, `openai`, `openrouter` or `mock` |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY` | — | matching provider | credentials; never logged or shown (Settings and health report only "configured") |
-| `MODEL_AGENT` | `claude-haiku-5-5` | — | agent turns, personas, single interviews, panel free text |
-| `MODEL_ANALYST` | `claude-sonnet-5-5` | — | extraction, population spec, narratives, panel mapping |
-| `MODEL_WRITER` | `claude-sonnet-5-5` | — | report sections and summary |
-| `MODEL_PRICES_JSON` | — | non-Anthropic models | price table for other providers' models (ENGINE §16.2); unknown models are costed at the most expensive known price |
+| `AI_MODEL_AGENT` | `claude-haiku-5-5` | — | agent turns, personas, single interviews, panel free text |
+| `AI_MODEL_ANALYST` | `claude-sonnet-5-5` | — | extraction, population spec, narratives, panel mapping |
+| `AI_MODEL_WRITER` | `claude-sonnet-5-5` | — | report sections and summary |
+| `AI_MODEL_PRICES_JSON` | — | non-Anthropic models | price table for other providers' models (ENGINE §16.2); unknown models are costed at the most expensive known price |
 | `AI_CONCURRENCY` | `12` | — | concurrent LLM calls per step; adaptive on 429; hard maximum 16 |
-| `MAX_REPLICA_COST_USD` | `2.00` (ADR-0024) | — | per-replica cap and ceiling of `config.maxCostUsd`; `env.ts` still calls it `MAX_RUN_COST_USD` with default `10` |
+| `MAX_REPLICA_COST_USD` | `2.00` (ADR-0024) | — | per-replica cap and ceiling of `config.maxCostUsd` |
 | `MAX_RUN_GROUP_COST_USD` | `10.00` (ADR-0024) | — | per-group cap and ceiling of `config.maxGroupCostUsd`; creation is refused when the group estimate exceeds it |
-| `MAX_CONCURRENT_RUNS` | `3` (ADR-0024, API.md §1.6; the scaffold default is `2`) | — | replicas running at once (dispatcher + Inngest concurrency) |
+| `MAX_CONCURRENT_RUNS` | `3` (ADR-0024, API.md §1.6) | — | replicas running at once (dispatcher + Inngest concurrency) |
 | `MAX_AGENTS`, `MAX_ROUNDS`, `MAX_REPLICAS` | `300`, `30`, `7` | — | hard limits enforced by commands (FR-COST-05) |
 | `ACCESS_CODE` | unset | — | non-empty turns on the access gate (§10.5) |
 | `LOG_PROMPTS` | `false` | — | `true` stores prompt and completion text in `llm_calls` (DB only) |
-| `LOG_LEVEL` | `info` | — | `debug` also writes debug job events (API.md §5.2); not yet in `env.ts` |
+| `LOG_LEVEL` | `info` | — | `debug` also writes debug job events (API.md §5.2) |
 | `NEXT_PUBLIC_APP_NAME` | `Parallel World Simulator` | — | display-name override, inlined at build time |
 | `VERCEL`, `VERCEL_ENV`, `VERCEL_GIT_COMMIT_SHA` | platform | — | read-only: production guards, commit in `/api/health` |
 
 ### 9.3 Code-level configuration (not env)
-Naming: ENGINE §0.2 and §20 call the model variables `AI_MODEL_*`, while `env.ts` (scaffold) and this file use `MODEL_*`; ADR-0024 names the cost caps as above, while `env.ts`, REQUIREMENTS and GLOSSARY still say `MAX_RUN_COST_USD`. Reconcile in one place before T1.4.
+Naming is settled (arbitration log in `findings.md`): the model variables are `AI_MODEL_AGENT`, `AI_MODEL_ANALYST`, `AI_MODEL_WRITER` and `AI_MODEL_PRICES_JSON` (as in ENGINE §0.2, §16.2 and §20), and the cost caps are `MAX_REPLICA_COST_USD` and `MAX_RUN_GROUP_COST_USD` (ADR-0024). The `env.ts` scaffold and `.env.example` follow these names and add `LOG_LEVEL` and `AI_MODEL_PRICES_JSON` (scaffold hardening backlog).
 
 `lib/config/app.ts` (names); `lib/config/models.ts` (role → model id, `ALLOWED_MODELS` for run overrides, and the temperature, `maxOutputTokens` and effort per purpose from ENGINE §0.4; the limit is mandatory because the AI SDK otherwise sends 128,000: FR-COST-08); `lib/config/limits.ts` (API.md §1.6: `MAX_UPLOAD_BYTES` 4,194,304, `MAX_SEEDS` 20, `MAX_SEED_CHARS` 300,000, `MAX_EVENTS` 24, `MAX_QUEUED_RUNS` 28, URL fetch 5 MB / 10 s / 3 redirects; plus step budgets, batch sizes, poll interval 2,500 ms, checkpoint timing, stall threshold 5 min); `lib/ai/cost.ts` (the ENGINE §16.2 price table with its `priceTableVersion`, single source); `lib/db/client.ts` (`POSTGRES_POOL_MAX = 5` connections per instance).
 
@@ -582,7 +584,7 @@ Naming: ENGINE §0.2 and §20 call the model variables `AI_MODEL_*`, while `env.
 | Unwanted access to a public URL | optional access gate (§10.5) plus Vercel Deployment Protection on previews |
 | XSS | React escaping; no `dangerouslySetInnerHTML`; Markdown rendered without raw HTML; nonce CSP (§10.6) |
 | CSRF | the access cookie is `SameSite=Lax`, so cross-site requests carry no cookie when the gate is on; server actions also check `Origin` natively; the API is same-origin with no CORS |
-| Runaway spend | pre-flight estimates, per-batch cap, dispatcher, concurrency limits (§10.7) |
+| Runaway spend | pre-flight estimates, per-replica and per-group caps checked before every batch, dispatcher, concurrency limits (§10.7) |
 | Secret leakage | env only, redacting logger, no prompts in logs (§10.8) |
 | Open job endpoint | `serve()` verifies the Inngest signature; `/api/inngest` is outside the gate |
 
@@ -672,7 +674,7 @@ Secrets live only in env (Vercel "Sensitive" variables in production); `.env.exa
 | Determinism | byte-identical only in mock mode | live mode repeats seeded draws, not model text |
 
 ## 14. Doc decisions (index)
-Runtime and orchestration: per-run objects are never module singletons (§5); driver-neutral `JobDefinition` and `StepContext` (§7.1–7.2); inline driver on Vercel only inside `after()` with mock, plus the `failOnce()` test hook (§7.5); timing invariant 240 + 60 ≤ 300 with a unit test (§7.6); optimistic cancel by `cancelRunGroup` (§6.4); enqueue failure handling (§12); stall threshold 5 min (§11).
+Runtime and orchestration: per-run objects are never module singletons (§5); driver-neutral `JobDefinition` and `StepContext` (§7.1–7.2); inline driver on Vercel only inside `after()` with mock, plus the `failOnce()` test hook (§7.5); timing rule `maxRuntime` = 300 − 120 − 30 = 150 s with a unit test (§7.6); optimistic cancel by `cancelRunGroup` (§6.4); enqueue failure handling (§12); stall threshold 5 min (§11).
 Boundaries and config: ESLint plan (§8.2); `server-only` only in Next-facing modules (§8.3); no client env beyond `NEXT_PUBLIC_APP_NAME` (§8.3); new `env.ts` guards (§9.4).
 Security: extra blocked hosts and ranges, no downgrade on redirect, decompressed-size cap (§10.2); DOCX size check (§10.3); `withRoute()` cookie re-check (§10.5); CSP and headers (§10.6); report and panel estimates capped (§10.7); prompt-text truncation (§10.8).
-Open alignment items for the spec owners: `JobDriver.enqueue` here versus `send` in API.md §6; `cancelOn.match` (deprecated) versus `if`; the cancel gap described in §6.4; cost-cap names (`MAX_REPLICA_COST_USD` and `MAX_RUN_GROUP_COST_USD` per ADR-0024 versus `MAX_RUN_COST_USD` in `env.ts`, REQUIREMENTS and GLOSSARY) and the `MAX_CONCURRENT_RUNS` default (3 versus 2 in `env.ts`); model variable names (`MODEL_*` in `env.ts` versus `AI_MODEL_*` in ENGINE); `LOG_LEVEL` and `MODEL_PRICES_JSON` missing from `env.ts`.
+Alignment items closed by the arbitration recorded in `findings.md`: the driver method is `JobDriver.enqueue` (API.md §6 uses it); `cancelOn` uses the `if` form; cancel is optimistic (§6.4); the cost caps are `MAX_REPLICA_COST_USD` and `MAX_RUN_GROUP_COST_USD`; `MAX_CONCURRENT_RUNS` defaults to 3; the model variables are `AI_MODEL_*` with `AI_MODEL_PRICES_JSON`; `LOG_LEVEL` is part of the environment set. The `env.ts` scaffold and `.env.example` follow these names.

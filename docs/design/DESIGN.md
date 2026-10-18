@@ -11,8 +11,8 @@ Derived documents (REQUIREMENTS, ARCHITECTURE, DATA_MODEL, API, ENGINE, UI_DESIG
 - **What**: an internal web app on Vercel. A teammate types a question (e.g. "How will the pickleball community react to our new paddle at $219?") and adds seed material (PDF/DOCX/TXT/MD, URLs, pasted text). The app extracts a knowledge graph, generates a synthetic population of persona agents with a social graph, runs a multi-round simulation on two simulated platforms (short-post **Feed** and threaded **Forum**) with scheduled interventions, then writes a cited report with charts, supports interviewing agents or panels, and compares variant worlds side by side (e.g. three price points).
 - **Why**: cheap, fast, directional forecasts for launches, pricing, messaging and PR scenarios before spending real money.
 - **Who**: internal team (JOOLA context), a handful of users, occasional runs, non-engineers.
-- **Constraints**: Vercel-deployable; original UI; zero MiroFish name/logo/code/interface; built by Opus/Sonnet subagents from MD specs; harness ecosystem for future work; docs sufficient without re-reading code.
-- **Non-goals**: public multi-tenant SaaS; posting to real networks; replica of MiroFish; guaranteed prediction accuracy.
+- **Constraints**: Vercel-deployable; original UI; zero reference-project name/logo/code/interface; built by Opus/Sonnet subagents from MD specs; harness ecosystem for future work; docs sufficient without re-reading code.
+- **Non-goals**: public multi-tenant SaaS; posting to real networks; replica of the reference project; guaranteed prediction accuracy.
 
 ### Confirmed decisions
 | ID | Decision |
@@ -151,7 +151,7 @@ flowchart LR
 ├── docs/                          all specifications (this file, REQUIREMENTS, ARCHITECTURE, DATA_MODEL, API, ENGINE, UI_DESIGN_SYSTEM, …)
 ├── .claude/                       agents/, skills/, settings.json (harness)
 ├── scripts/                       db-migrate.ts, seed-examples.ts, smoke-live.ts
-└── config files                   next.config.ts, drizzle.config.ts, vitest.config.ts, playwright.config.ts, tsconfig.json, eslint.config.mjs, vercel.json, .env.example, CLAUDE.md, AGENTS.md, README.md
+└── config files                   next.config.ts, drizzle.config.ts, vitest.config.mts, playwright.config.ts, tsconfig.json, eslint.config.mjs, vercel.json, .env.example, CLAUDE.md, AGENTS.md, README.md
 ```
 
 ### 2.6 Database drivers
@@ -169,7 +169,7 @@ flowchart LR
 
 ## 3. Orchestration (Inngest) — the hard constraint on Vercel
 
-Vercel functions (Fluid compute) cap each invocation (300 s default on all plans; 800 s max on Pro). Inngest calls our `/api/inngest` endpoint once **per step**, so every step must finish well within the cap. Design rules: **no step may exceed ~120 s of planned work**; LLM fan-out inside a step is bounded (≤ 16 concurrent calls, ≤ 25 calls per step); the route exports `maxDuration = 300` and the Inngest client sets `checkpointing.maxRuntime` ≈ 240 s. Inngest's free plan allows 5 concurrent steps account-wide, so steps inside one run execute **sequentially**; parallelism comes from replicas (separate function invocations) and from in-step LLM concurrency. Vercel Workflows (GA since 2026-04) remains a drop-in alternative behind the same driver interface.
+Vercel functions (Fluid compute) cap each invocation (300 s default on all plans; 800 s max on Pro). Inngest calls our `/api/inngest` endpoint once **per step**, so every step must finish well within the cap. Design rules: **no step may exceed ~120 s of planned work**; LLM fan-out inside a step is bounded (≤ 16 concurrent calls, ≤ 25 calls per step); the route exports `maxDuration = 300` and the Inngest client sets `checkpointing.maxRuntime` to 150 s (route `maxDuration` 300 − 120 s step budget − 30 s margin, derived in `lib/config/limits.ts`, because a running step continues past `maxRuntime`). Inngest's free plan allows 5 concurrent steps account-wide, so steps inside one run execute **sequentially**; parallelism comes from replicas (separate function invocations) and from in-step LLM concurrency. Vercel Workflows (GA since 2026-04) remains a drop-in alternative behind the same driver interface.
 
 ### 3.1 Functions and events
 | Event | Function | Steps |
@@ -180,13 +180,14 @@ Vercel functions (Fluid compute) cap each invocation (300 s default on all plans
 | `run/replica.requested {runId}` | `runSimulation` | `init` → for r in rounds: `round-{r}-events` → `round-{r}-batch-{b}` (≤ 20 LLM-active agents each) → `round-{r}-settle` (numeric exposure updates for all agents + metrics) → every 4 rounds and at end `round-{r}-narratives` → `finalize`; when all replicas of the group finish → emits `report/generate.requested` if `autoReport` |
 | `report/generate.requested {reportId}` | `generateReport` | `evidence-pack` → `section-{id}` (parallel, writer model) → `summary-and-predictions` → `assemble` |
 | `interview/panel.requested {interviewId}` | `runPanel` | `batch-{i}` (≤ 20 agents) → `aggregate` (incl. PSM math) |
-| `run/cancel.requested {runId}` | (cancelOn for `runSimulation`) | also sets `runs.cancel_requested` checked at every step boundary |
+| `run/cancel.requested {runId}` | (cancelOn for `runSimulation`) | emitted by `cancelRunGroup` after it has marked unfinished replicas `cancelled` and set `runs.cancel_requested` (also checked at every step boundary; see Cancellation in §3.2) |
 
 ### 3.2 Semantics
 - **Idempotency**: each step reads its inputs from DB and writes results keyed by `(runId, round, batch)`; re-execution overwrites the same rows (upsert) — safe under Inngest retries.
 - **Progress**: every step updates `runs.progress` (phase, round, batch, done/total, eta, cost_so_far) and appends to `job_events` (level, message, data) → UI live log.
-- **Cost caps**: engine checks `cost_so_far + projected_batch_cost ≤ run.config.maxCostUsd` before each batch; exceeding → run `completed_partial` with a reason.
+- **Cost caps**: before each batch the engine checks `cost_so_far + projected_batch_cost` against the per-replica cap `run.config.maxCostUsd` (≤ `MAX_REPLICA_COST_USD`) and the run-group cap `maxGroupCostUsd` (≤ `MAX_RUN_GROUP_COST_USD`); exceeding either → run `completed_partial` with a reason (`cost_cap` or `group_cost_cap`).
 - **Concurrency**: Inngest `concurrency: { limit: MAX_CONCURRENT_RUNS }` keyed on function; per-run LLM concurrency from `AI_CONCURRENCY` (default 12) with 429-aware backoff.
+- **Cancellation** (optimistic): `cancelRunGroup` immediately marks every unfinished replica `cancelled` and sets `runs.cancel_requested`; every step also checks the flag at its boundary; the Inngest `cancelOn` (`if: "async.data.runId == event.data.runId"`) stops scheduling further steps. A step already in flight finishes harmlessly and replicas keep their partial data.
 - **Failure**: step retries (Inngest default 3 with backoff); after exhaustion the run is `failed` with the error captured; UI offers "Resume" (re-emits event; engine resumes from last completed round because state is in DB).
 - **Local dev**: `npx inngest-cli@latest dev` + `pnpm dev`. Tests/CI/demos: `JOB_DRIVER=inline` runs the same step functions sequentially in-process.
 
@@ -247,7 +248,7 @@ AgentTurn { innerThought: string;  // 1 sentence
 6. **Apply actions**: insert posts (length caps: feed 280 chars, forum 800), update engagement counters, follows; store the agent's self-tagged sentiment/topics on each post.
 7. **Metrics** (`run_rounds.metrics`): awareness rate, sentiment mean/hist (5 bins), intent mean/hist, per-segment versions, share of voice (subject vs competitors by topic tags), posts/replies/reposts counts, virality (reposts per post), top 5 posts, cascade size/depth of top threads, **polarization** (E-I index over segment-crossing interactions), **attention concentration** (Gini of engagement across authors), stance diversity (std) and Δ from baseline.
 8. **Narratives** every 4 rounds and at the end (analyst model): ≤ 5 narratives `{title, summary, stance, segmentsDriving[], representativePostIds[], momentum}` + emerging risks.
-9. Checks: cancel flag, cost cap, round budget.
+9. Checks: cancel flag, cost caps (replica and group), round budget.
 
 Defaults: N=80 (20–300), schedule `launch-week` (16 rounds), replicas=3, maxActivePerRound=40, agent model Haiku 5.5 (temperature 0.9, one agent per call, prefix-cached persona), analyst/writer Sonnet 5.5 (temperature 0.4), concurrency 12 (adaptive on 429). Expected ≈ 450 agent calls per replica ≈ 1.6k in (mostly cached) / 250 out tokens each.
 
@@ -300,7 +301,7 @@ Conventions: UUID v7 ids, `created_at`/`updated_at` timestamptz, JSONB for flexi
 - `POST /api/scenarios/:id/seeds` (multipart upload | `{url}` | `{text}`) · `DELETE /api/seeds/:id`
 - `POST /api/scenarios/:id/extract` → event · `GET /api/scenarios/:id/graph`
 - `POST /api/scenarios/:id/worlds` → build event · `GET /api/worlds/:id` (spec, segments, agents page) · `PATCH /api/worlds/:id/spec` (edit segments then rebuild)
-- `POST /api/run-groups` `{worldId, variant, config{schedule, replicas, maxActivePerRound, models, maxCostUsd}, events[]}` → event · `GET /api/run-groups/:id` (aggregate status, median/band metrics) · `GET /api/runs/:id` (replica status+progress+latest metrics) · `GET /api/runs/:id/rounds` · `GET /api/runs/:id/posts?round&platform&segment&cursor` · `POST /api/run-groups/:id/cancel` · `POST /api/run-groups/:id/resume`
+- `POST /api/run-groups` `{worldId, variant, config{schedule, replicas, maxActivePerRound, models, maxCostUsd, maxGroupCostUsd}, events[]}` → event · `GET /api/run-groups/:id` (aggregate status, median/band metrics) · `GET /api/runs/:id` (replica status+progress+latest metrics) · `GET /api/runs/:id/rounds` · `GET /api/runs/:id/posts?round&platform&segment&cursor` · `POST /api/run-groups/:id/cancel` · `POST /api/run-groups/:id/resume`
 - `POST /api/reports` `{runGroupIds[], template}` → event · `GET /api/reports/:id` · `GET /api/reports/:id/export?format=md`
 - `POST /api/interviews` (single: streamed response) · `POST /api/interviews/panel` → event · `GET /api/interviews/:id`
 - `GET /api/health` (db, inngest, provider) · `GET/POST/PUT /api/inngest`
@@ -329,7 +330,7 @@ Visual direction (owner gave free rein): **"editorial research lab"** — warm p
 - Uploads: 4 MB cap, MIME + magic-byte check, text extracted server-side, raw bytes not stored (MVP).
 - Prompt-injection hygiene: seed text is data, delimited; agents never execute instructions found in seeds; report writer cites only pack evidence.
 - Secrets only in env; `.env.example` documented; no secrets in logs; `llm_calls` stores token counts, never prompts (configurable `LOG_PROMPTS=false`).
-- Spend controls: `MAX_RUN_COST_USD`, `MAX_CONCURRENT_RUNS`, `MAX_AGENTS`, `MAX_ROUNDS`.
+- Spend controls: `MAX_REPLICA_COST_USD` (per replica) and `MAX_RUN_GROUP_COST_USD` (per run group), `MAX_CONCURRENT_RUNS`, `MAX_AGENTS`, `MAX_ROUNDS`.
 
 ---
 
@@ -342,10 +343,11 @@ Visual direction (owner gave free rein): **"editorial research lab"** — warm p
 ---
 
 ## 11. Deployment
-- Vercel **Pro** project (commercial use; Node 22 runtime; Fluid compute on), env vars from `.env.example`; `vercel.json` sets `buildCommand: pnpm db:migrate && pnpm build` (migrations against `DIRECT_URL`).
+- Vercel **Pro** project (commercial use; Node 22 or 24 runtime; Fluid compute on), env vars from `.env.example`; `vercel.json` sets `buildCommand: pnpm db:migrate && pnpm build` (migrations against `DIRECT_URL`).
 - Supabase: `DATABASE_URL` (transaction pooler, port 6543, `prepare: false`), `DIRECT_URL` (5432) for migrations.
 - Inngest: Vercel marketplace integration sets `INNGEST_EVENT_KEY`/`INNGEST_SIGNING_KEY`; app serves `/api/inngest` with `maxDuration = 300`.
-- Provider: `AI_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`, model ids per role.
+- Provider: `AI_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`, model ids per role (`AI_MODEL_AGENT`, `AI_MODEL_ANALYST`, `AI_MODEL_WRITER`; price override `AI_MODEL_PRICES_JSON`).
+- Limits and logging: `MAX_REPLICA_COST_USD` (2.00), `MAX_RUN_GROUP_COST_USD` (10.00), `MAX_CONCURRENT_RUNS` (3), `LOG_LEVEL` (`info`); the full variable list is `ARCHITECTURE.md` §9.2.
 Full runbook: `docs/DEPLOYMENT.md`.
 
 ---
@@ -368,7 +370,7 @@ Full runbook: `docs/DEPLOYMENT.md`.
 | Provider rate limits (429) | adaptive concurrency, exponential backoff, small batches, cost/latency telemetry |
 | Homogeneous or sycophantic agents | attributes-first sampling, contrarian segment, temperature 0.9, hybrid numeric stance, diversity metrics surfaced in World tab |
 | Hallucinated evidence in reports | citation validation against evidence pack; unverifiable quotes dropped |
-| Runaway cost | per-run cap, global concurrent-run cap, live cost display, mock mode |
+| Runaway cost | per-replica and per-group cost caps, global concurrent-replica cap, live cost display, mock mode |
 | Supabase pooler quirks | `prepare:false`, short transactions, `DIRECT_URL` for migrations |
 | Team unfamiliar with Inngest | `JOB_DRIVER=inline` for local; runbook; health endpoint |
 
@@ -398,7 +400,7 @@ Full runbook: `docs/DEPLOYMENT.md`.
 | 19 | Pin Drizzle stable 0.45/0.31, `typescript ^5`, `cacheComponents: false`, no `src/` | Drizzle 1.0 RC, TS 7, Cache Components | avoid churn and incompatibilities during the build |
 | 20 | Decision-memo report with explicit verdict and risk framing, plus audit panel | prose-only report | decision-readiness for a brand team |
 | 21 | PGlite as the zero-setup local/test database driver behind the same Drizzle schema | Docker Postgres; Supabase dev project | fresh clone runs with no accounts; deterministic tests |
-| 23 | Four-value verdict enum with E1–E5 evidence grades; synthetic-only reports capped at `conditional_go` | fifth value `go_pending_validation` | honest framing; simpler UI; `go` unlocks when human evidence can be attached |
+| 23 | Four-value verdict enum with E1–E5 evidence grades; synthetic-only reports capped at `conditional_go` | a fifth, softer "go" value for synthetic-only reports | honest framing; simpler UI; `go` unlocks when human evidence can be attached |
 | 24 | Run presets quick/standard/thorough with per-replica and per-group cost caps | single default | matches research (150/5/20) without making it the default cost |
 | 25 | Worlds are versioned; rebuilding after runs creates a copy | mutate in place | runs stay reproducible and comparable |
 | 22 | Unit tests colocated (`*.test.ts`), integration and e2e under `tests/` | all under tests/ | agents find tests next to code; integration needs shared fixtures |

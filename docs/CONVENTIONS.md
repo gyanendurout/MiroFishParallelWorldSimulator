@@ -49,14 +49,16 @@ Never swallow an error. Every `catch` does one of three things: rethrows; conver
 Call `redirect()` and `notFound()` outside `try` blocks: they work by throwing.
 
 ### 4.3 AppError hierarchy and envelope codes
-`lib/utils/errors.ts` defines `AppError` (`code`, safe `message`, `status`, `retryable`, optional `details`, standard `cause`) and one subclass per row. The codes and `details` shapes are API.md §1.2, which is authoritative for the wire format; the classes are this file's mapping onto them **(doc decision)**. Background-job failures never become HTTP errors: they set the aggregate to `failed` with `ErrorInfo` and write an `error` job event.
+
+> Canonical base classes: `ValidationError`, `NotFoundError`, `ConflictError` (with subclass `InvalidStateError`), `LimitExceededError`, `UpstreamAiError`, `UpstreamDbError`, `UnauthorizedError`, `InternalError` — one per wire code in API.md §9.1. `lib/utils/errors.ts` defines exactly these names.
+`lib/utils/errors.ts` defines `AppError` (`code`, safe `message`, `status`, `retryable`, optional `details`, standard `cause`) and one subclass per row. The codes and `details` shapes are API.md §1.2, which is authoritative for the wire format; the classes are this file's mapping onto them **(doc decision)**. Finer internal `AppError` subclasses (for example `PayloadTooLargeError`, `UrlFetchError`, `RateLimitedError`, `CostCapError`) map onto the eight wire codes in API.md §9.1, which wins wherever the two tables differ. Background-job failures never become HTTP errors: they set the aggregate to `failed` with `ErrorInfo` and write an `error` job event.
 
 | Class | Code | HTTP | Retryable | Raised when (`details`) |
 |---|---|---|---|---|
 | `ValidationError` | `VALIDATION` | 400 | no | Zod rejects a body, params, query or form; unsupported file type; blocked or unfetchable URL; event outside the schedule; bad cursor (`{ issues: { path, message, code }[] }` or `{ reason }`) |
 | `NotFoundError` | `NOT_FOUND` | 404 | no | the id does not exist or belongs to another scenario |
 | `ConflictError` | `CONFLICT` | 409 | no | transition not allowed in the current state, duplicate seed, delete while jobs are active (`{ reason, status? }`) |
-| `LimitExceededError` | `LIMIT_EXCEEDED` | 413 · 422 · 429 | no | byte caps · domain limits including the cost cap · run queue full (`{ limit, max, actual? }`) |
+| `LimitExceededError` | `LIMIT_EXCEEDED` | 413 · 422 · 429 | no | byte caps · domain limits including the cost caps · run queue full (`{ limit, max, actual? }`) |
 | `UpstreamAiError` | `UPSTREAM_AI` | 502 · 503 | yes | provider error on a synchronous call · provider not configured for a live start (`{ provider, reason }`) |
 | `UpstreamDbError` | `UPSTREAM_DB` | 503 | yes | database unreachable, pool timeout, serialisation failure after retry |
 | `UnauthorizedError` | `UNAUTHORIZED` | 401 | no | access gate on and the cookie is missing, expired or invalid; wrong access code |
@@ -185,7 +187,7 @@ A change is done when all of these hold:
 7. **Commit**: conventional message, no secrets, clean tree.
 
 ## 16. Model routing for AI-assisted work
-How to staff work on this repository with Claude models (the master plan §4 is the canonical table during the build). This is separate from the runtime model roles of the app (`MODEL_AGENT`, `MODEL_ANALYST`, `MODEL_WRITER`, ARCHITECTURE §9.2).
+How to staff work on this repository with Claude models (the master plan §4 is the canonical table during the build). This is separate from the runtime model roles of the app (`AI_MODEL_AGENT`, `AI_MODEL_ANALYST`, `AI_MODEL_WRITER`, ARCHITECTURE §9.2).
 
 | Work | Model tier | Notes |
 |---|---|---|

@@ -20,7 +20,7 @@ enhancements are done by the harness from a one-line requirement.
 | 2 | Understanding lock + key decisions (AskUserQuestion) | complete | decisions in findings.md |
 | 3 | Design approaches + design doc + decision log | complete (approved) | docs/design/DESIGN.md |
 | 4 | Specs (requirements, architecture, data model, API, engine, UI, folder structure) + implementation plan | in_progress | docs/*.md, docs/plans/*.md |
-| 5 | Scaffold (Next.js, deps, DB, config, CI) | in_progress | repo skeleton, build green |
+| 5 | Scaffold (Next.js, deps, DB, config, CI) | complete (all gates green; committed) | repo skeleton, build green |
 | 6 | Implementation via subagents (TDD + review per task) | pending | code + tests |
 | 7 | Verification (unit, integration, e2e w/ mock LLM, prod build) | pending | green suite |
 | 8 | Harness ecosystem (CLAUDE.md, AGENTS.md, .claude/agents, skills, hooks) + security-scan | pending | .claude/*, docs/HARNESS.md |

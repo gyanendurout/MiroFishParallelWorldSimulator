@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-Decisions behind Parallel World Simulator (PWS), one file per decision, mirroring DESIGN §14 (decisions 1–22). An ADR is never edited to change its decision; a new ADR supersedes it.
+Decisions behind Parallel World Simulator (PWS), one file per decision, mirroring DESIGN §14 (decisions 1–25). An ADR is never edited to change its decision; a new ADR supersedes it.
 Research labels: R1–R5 are the research notes in `research_notes/`, digested in `findings.md` (R1 and R2 study the reference project, which is named only in ADR-0014; R3 platform and stack; R4 LLM social-simulation methods; R5 market-research methods and the paddle market). The synthesis is `reports/Parallel world simulator build research.md`.
 
 | ADR | Decision | Status | Related |

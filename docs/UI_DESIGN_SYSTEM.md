@@ -582,7 +582,7 @@ Tailwind's `sm` (640 px) is unused.
 **PanelResults**. Per question: prompt (serif), base n, chart by type: scale → horizontal DistributionChart by segment; yes/no → two-part bar per segment (yes `world`, no `viz-other`, labels inside); choice → sorted horizontal bars in `world` (one series); open → top themes as bars + 3 QuoteCards each; price sensitivity → PriceSensitivityChart + table of OPP, IPP, PMC, PME. Toggle All agents · By segment; Export CSV.
 
 ### 5.8 Feedback and utility (`components/`)
-- **CostBadge**: readout pill "$0.84" (runs add "/ $5.00" and a 40 px meter): below 80% of cap ink; 80–99% warning-ink + triangle-alert; ≥ 100% destructive + "Cap reached". Tooltip breakdown (agent turns, analysis, report; tokens in/out). Variants: today (masthead), scenario total, live run. `aria-label` spells amounts out.
+- **CostBadge**: readout pill "$0.84" (runs add "/ $10.00" and a 40 px meter): below 80% of cap ink; 80–99% warning-ink + triangle-alert; ≥ 100% destructive + "Cap reached". Tooltip breakdown (agent turns, analysis, report; tokens in/out). Variants: today (masthead), scenario total, live run. `aria-label` spells amounts out.
 - **StatusPill**: h-6, `rounded-full`, px-2, text-xs 500, icon + label on a wash. draft (circle-dashed, muted, "Draft") · reading seeds / mapping knowledge / building world (spinning loader, world, the verb) · ready (circle-dot, world, "World ready") · queued (clock, muted) · running (beacon dot, world-glow, "Running") · paused (pause, warning) · complete (check, ink, "Complete") · partial (circle-half, warning, "Partial") · failed (x, destructive) · cancelled (ban, muted).
 - **EmptyState**: optional icon 32 (stroke 1.25, muted), one serif line (`display-sm`), one sans sentence (muted), one primary action + optional link; observatory variant sits on the graticule. Copy formula in §8.5.
 - **ErrorState**: inline (region) or page. Icon (circle-x, destructive), title (what happened), body (why, and what to do), actions (Retry; "View log" or "Back to scenario"), "Technical details" disclosure (readout, copyable, request id). No stack traces by default.
@@ -634,7 +634,7 @@ Wireframe conventions: `┌┐` paper, `╭╮` observatory glass, `═` masthea
 │ │ │ How will the pickleball      │ │ │ pickleball…       │ │  │ ┆ Drop PDF · DOCX · TXT  ┆ │
 │ │ │ community react to our new   │ │ │ Launch & pricing  │ │  │ ┆ MD · 4 MB · Browse     ┆ │
 │ │ │ paddle at $219?              │ │ │ Seeds   —         │ │  │ ╰┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄╯ │
-│ │ └──────────────────────────────┘ │ │ Agents  60 · 12 d │ │  │ ▤ paddle-spec.pdf ✓ 2,340w │
+│ │ └──────────────────────────────┘ │ │ Agents  80 · 8 d  │ │  │ ▤ paddle-spec.pdf ✓ 2,340w │
 │ │ Try: “Which tagline lands…”      │ │ ≈ $2.40 · ~9 min  │ │  │ ⊕ example.com/launch   ◌   │
 │ │ TEMPLATE                         │ │ Saved · 12:41     │ │  │ ✎ Pasted note      ✓ 412w  │
 │ │ (●) Launch & pricing             │ └───────────────────┘ │  │                            │
@@ -646,7 +646,7 @@ Wireframe conventions: `┌┐` paper, `╭╮` observatory glass, `═` masthea
 ```
 - Step 1, Question & template: serif question field (`text-lead`, 20–300 characters, required), example chips, 7 template radio cards (a template pre-fills default events and report emphasis, shown in the summary).
 - Step 2, Seeds: SeedDropzone + SeedList. Optional; with no seeds the summary shows a warning note "No seeds: the world will rely on general knowledge."
-- Step 3, Population: Agents 20–300 (default 60, step 10), Days 4–30 (default 12); Segments "Let the simulator propose segments (recommended)" or "Define my own" (name, share, description; editable SegmentBar; must total 100%); Advanced (collapsed): activity level, random seed. Live estimate "≈ $2.40 · ~9 min · cap $5.00"; over the cap → warning and Create disabled with the reason.
+- Step 3, Population: Agents 20–300 (default 80, step 10), First run preset (`standard` preselected, §11.1); Segments "Let the simulator propose segments (recommended)" or "Define my own" (name, share, description; editable SegmentBar; must total 100%); Advanced (collapsed): activity level, random seed. Live estimate "≈ $2.40 · ~9 min · group cap $10.00"; over the cap → warning and Create disabled with the reason.
 - Create → hub, toast "Scenario created. Reading 3 seeds…". Draft restore: "Restored your draft from 12:41 · Start over". Errors stay inline per field; a failed create shows ErrorState in the footer and keeps the form.
 
 ### 6.3 `/scenarios/[id]` scenario hub
@@ -714,9 +714,9 @@ Mobile: Overview · Knowledge (list-first) · World:
 - Tabs are URL state (`?tab=knowledge`) so they deep-link and restore scroll. The PageHeader primary action follows the pipeline: Add seeds → Extract knowledge → Build world → Start run → Read latest report.
 - **Overview** 8/4: latest report (or the next-step card) + pipeline checklist; SegmentBar; recent runs. **Knowledge** 9/3: graph window + EntityDetail; EntityList table below. **World**: SegmentBar + 3-up segment cards (share, description, baseline awareness/sentiment/intent) + diversity stat row (age span, regions, influence tiers, contrarian share) + AgentTable; "Edit segments" opens a sheet → Rebuild world with ConfirmInline "Rebuilding replaces all 60 agents. Existing runs keep their own copies." **Runs**: table (variant, StatusPill, days, agents, cost, started, duration) + New run → run-setup sheet (variant label, days, cost cap, EventTimeline editor, Start run). **Reports**: report cards + Compare runs (pick 2–4 completed runs → Write comparison report). **Interviews**: chats and panels with run, agent or n, date.
 - Loading: PageHeader skeleton and tab strip at once; graph shows graticule + "Mapping…"; tables 8 skeleton rows.
-- Empty per tab: Knowledge (EntityGraph empty copy); World "No world yet. Build one from your seeds: about 60 agents in 4–8 segments, ready in about 2 minutes." + Build world; Runs "No runs yet. A run lets the world talk for 12 days and measures what changes." + Start run; Reports "Reports appear after a run completes."; Interviews "Ask one agent why, or survey a panel." + Interview agents.
+- Empty per tab: Knowledge (EntityGraph empty copy); World "No world yet. Build one from your seeds: about 80 agents in 4–8 segments, ready in about 2 minutes." + Build world; Runs "No runs yet. A run lets the world talk for 8 days and measures what changes." + Start run; Reports "Reports appear after a run completes."; Interviews "Ask one agent why, or survey a panel." + Interview agents.
 
-### 6.4 `/runs/[id]` live run monitor
+### 6.4 `/runs/[groupId]` live run monitor
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────────────────────┐
 │ ◎ Parallel World Simulator   Scenarios › Paddle at $219 › Run 3   Today $2.14   ◐   Settings │
@@ -838,7 +838,7 @@ Mobile:
 - Export: Markdown (same structure, figures as tables, quotes with post IDs); Print/PDF via the print stylesheet (A4, TOC and actions hidden, figures never split, citations printed as `[post 3f2a]`).
 - Loading: header renders from run data at once; sections stream in as written (h2 bar + 4 prose lines each) with "Writing §6 Narratives…" under the TOC. Failure: ErrorState "Retry writing", finished sections kept.
 
-### 6.6 `/runs/[id]/interview` chat and panel survey
+### 6.6 `/runs/[groupId]/interview` chat and panel survey
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────────────────────┐
 │ ◎ Parallel World Simulator   … › Run 3 › Interviews               Today $2.14   ◐   Settings │
@@ -900,12 +900,12 @@ Mobile: picker → chat:
 │ Read-only. Change these in the deployment environment.     │  │ ┌────────────────────────┐ │
 │ ┌───────────────────────────┐ ┌──────────────────────────┐ │  │ │ PROVIDER  ✓ Connected  │ │
 │ │ PROVIDER  ✓ Connected     │ │ COST CAPS                │ │  │ │ Agents   haiku…        │ │
-│ │ Agents   claude-haiku…    │ │ Per run      $5.00       │ │  │ └────────────────────────┘ │
-│ │ Analysis claude-sonnet…   │ │ Concurrent   2 runs      │ │  │ ┌────────────────────────┐ │
-│ │ env AI_PROVIDER           │ │ env MAX_RUN_COST_USD     │ │  │ │ COST CAPS              │ │
-│ └───────────────────────────┘ └──────────────────────────┘ │  │ │ Per run  $5.00         │ │
+│ │ Agents   claude-haiku…    │ │ Replica $2 · Group $10   │ │  │ └────────────────────────┘ │
+│ │ Analysis claude-sonnet…   │ │ Concurrent   3 replicas  │ │  │ ┌────────────────────────┐ │
+│ │ env AI_PROVIDER           │ │ env MAX_*_COST_USD       │ │  │ │ COST CAPS              │ │
+│ └───────────────────────────┘ └──────────────────────────┘ │  │ │ Replica $2 · Group $10 │ │
 │ ┌───────────────────────────┐ ┌──────────────────────────┐ │  │ └────────────────────────┘ │
-│ │ DEFAULTS 60 agents · 12 d │ │ HEALTH ✓ DB ✓ Jobs ✓ AI  │ │  │ ┌────────────────────────┐ │
+│ │ DEFAULTS 80 · 3× · 16 rd  │ │ HEALTH ✓ DB ✓ Jobs ✓ AI  │ │  │ ┌────────────────────────┐ │
 │ └───────────────────────────┘ └──────────────────────────┘ │  │ │ HEALTH  ✓ ✓ ✓          │ │
 └────────────────────────────────────────────────────────────┘  │ └────────────────────────┘ │
                                                                 └────────────────────────────┘
@@ -1027,7 +1027,7 @@ Two scales, never mixed. **Likelihood** (probability that an outcome happens in 
 **Confidence** (how much to trust an estimate; value 0–1 supplied by the report engine with its basis): High ≥ 0.75 · Moderate 0.50–0.74 · Low < 0.50, the last with a warning icon and "Treat as directional". Writing rules: the word always travels with the number ("likely, 72%"), estimates always carry a range ("27%, 23–31%"), and "will" is replaced by "is likely to" with the scope stated ("In this world, intent is likely to land at 23–31%").
 
 ### 8.5 Copy formulas
-Empty: what this area will show + what makes it fill + one action ("No runs yet. A run lets the world talk for 12 days and measures what changes. [Start run]"). Error: what happened + why, if known + what to do ("Couldn't fetch example.com/launch. The site didn't answer within 10 seconds. Try again, or paste the text instead."). Confirm: verb + object question, a consequence sentence with numbers, buttons named by outcome. Toast: past tense, ≤ 8 words ("World built: 60 agents in 6 segments.").
+Empty: what this area will show + what makes it fill + one action ("No runs yet. A run lets the world talk for 8 days and measures what changes. [Start run]"). Error: what happened + why, if known + what to do ("Couldn't fetch example.com/launch. The site didn't answer within 10 seconds. Try again, or paste the text instead."). Confirm: verb + object question, a consequence sentence with numbers, buttons named by outcome. Toast: past tense, ≤ 8 words ("World built: 60 agents in 6 segments.").
 
 ---
 ## 9. Accessibility and motion policy
@@ -1054,6 +1054,7 @@ Durations come only from the tokens in §3.8; reduced motion collapses them to o
 ---
 ## 10. Implementation notes
 ### 10.1 Placement
+Placement rules are defined by `docs/FOLDER_STRUCTURE.md`; where this section differs, FOLDER_STRUCTURE.md wins.
 ```text
 app/globals.css · app/fonts.ts  tokens (§3.10) · next/font config (§3.7); app/layout.tsx = ThemeProvider + AppShell
 components/ui/                  shadcn primitives, re-themed per §5.0; no product knowledge
@@ -1105,9 +1106,9 @@ Brings this spec in line with `docs/design/DESIGN.md` v0.4 (§1.3, §3, §4.5, �
 ### 11.0 Superseded statements
 | Where above | Was | Now |
 |---|---|---|
-| §6.2, §6.3 (run setup) | 60 agents; "Days 4–30" | 80 agents (20–300); run preset + round schedule + replicas (§11.1) |
+| §6.2, §6.3 (run setup) | an older default population size and a "Days 4–30" field | 80 agents (20–300); run preset + round schedule + replicas (§11.1) |
 | §3.8, §5.4, §6.4, §7.3, §8.2–8.3 | one round = one day; "Day 7 of 12"; x axis "Day 1…Day 12" | rounds of 1–48 simulated hours; `R07/16` + "Day 3 · afternoon"; line charts on simulated time (§11.2) |
-| §4–§6 routes | `/runs/[id]`, `/runs/[id]/interview` | `/runs/[groupId]`, `/runs/[groupId]/interview` |
+| §4–§6 routes | run routes keyed by the single-run id | `/runs/[groupId]`, `/runs/[groupId]/interview` (headings in §6.4 and §6.6 now use these) |
 | §5.4 RunProgressHeader | Pause control | No pause in the API: **Cancel** (the group, inline confirm) and **Resume** (failed or cancelled replicas) |
 | §5.4 MetricTile, §5.5 charts | single-run values | median + 10–90% band across replicas, n stated; no band when n < 2 |
 | §5.6 PredictionTable, ComparisonTable | estimate + likelihood; absolute values per variant | §11.4 columns; relative lift vs baseline with bands |
@@ -1133,7 +1134,7 @@ Brings this spec in line with `docs/design/DESIGN.md` v0.4 (§1.3, §3, §4.5, �
 | `standard` (default) | 80 | 3 | `launch-week`, 16 rounds | ≈ $0.5–0.9 incl. analysis |
 | `thorough` | 150 | 5 | `launch-week-extended`, 20 rounds | ≈ $2.5–4 |
 
-Cap env names come from `lib/config/env` (Settings shows them). Note: DESIGN §4.5 names the per-replica cap `MAX_REPLICA_COST_USD` while API/ARCHITECTURE use `MAX_RUN_COST_USD`; the UI reads the registry, so only the config needs reconciling.
+Cap env names come from `lib/config/env` (Settings shows them): `MAX_REPLICA_COST_USD` (per replica, default $2.00), `MAX_RUN_GROUP_COST_USD` (per run group, default $10.00) and `MAX_CONCURRENT_RUNS` (default 3, counts replicas); the UI reads the registry.
 ```text
 ┌─ NEW RUN ───────────────────────────────────────────────────┐ ┌─ CUSTOM · 18 rd · 240 h ─────┐
 │ Variant label  [ B · $219                         ]         │ │ #  Hours Start    Label      │

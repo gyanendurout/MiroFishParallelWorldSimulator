@@ -9,7 +9,7 @@ Audience: whoever deploys or operates PWS (the release manager or the `pws-relea
 ## 1. Topology
 | Part | Service and plan | Notes |
 |---|---|---|
-| App | Vercel **Pro** project, Fluid compute, Node.js 22.x | one Next.js deployment; `/api/inngest` runs job steps |
+| App | Vercel **Pro** project, Fluid compute, Node.js 22.x or 24.x | one Next.js deployment; `/api/inngest` runs job steps |
 | Database | Supabase Postgres (Pro recommended) | app uses the transaction pooler (6543); migrations use the session pooler (5432) |
 | Jobs | Inngest through the Vercel Marketplace | Free to start; Pro when several run groups run at once |
 | LLM | Anthropic API (dedicated workspace with a spend limit) | models per role from env |
@@ -22,7 +22,7 @@ Put the Vercel function region next to the Supabase region (for example Vercel `
 - **Supabase** project. Free projects pause after one week of inactivity and are limited to 500 MB, so use Pro ($25/month) for the team.
 - **Inngest** via the Vercel Marketplace. Free: 50k executions per month and 5 concurrent steps account-wide; runs slow down rather than fail when the limit is reached, and execution pauses at the monthly quota. Pro ($99/month): 100 concurrent steps and 1M executions (re-check pricing before budgeting).
 - **Anthropic** API key from a workspace with a monthly spend limit.
-- Local tooling: Node ≥ 22.12 (Node 24 also works), pnpm 9.15 (pinned in `packageManager`), Git; the Vercel CLI is optional (`pnpm dlx vercel@latest`).
+- Local tooling: Node 22.x or 24.x (`engines.node` is `>=22.12.0 <25`), pnpm 9.15 (pinned in `packageManager`), Git; the Vercel CLI is optional (`pnpm dlx vercel@latest`).
 - Owner confirmations before the first production deploy: the caps of ADR-0024 (`MAX_REPLICA_COST_USD` 2.00, `MAX_RUN_GROUP_COST_USD` 10.00, `MAX_CONCURRENT_RUNS` 3; REQUIREMENTS Q2) and the access code to share with the team.
 
 ## 3. Environment variables by Vercel environment
@@ -36,11 +36,11 @@ Full semantics and defaults: ARCHITECTURE §9.2. Environment-variable changes ta
 | `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY` | set by the integration | set by the integration | not needed (`INNGEST_DEV=1` instead) | yes |
 | `AI_PROVIDER` | `anthropic` (set it explicitly) | `mock` by default **(doc decision)** | inferred from keys, else mock | no |
 | `ANTHROPIC_API_KEY` | production key | separate low-limit key, only if previews go live | your own key, optional | yes |
-| `MODEL_AGENT`, `MODEL_ANALYST`, `MODEL_WRITER` (names as in `env.ts`; ENGINE writes `AI_MODEL_*`) | defaults (`claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-sonnet-5-5`) | defaults | defaults | no |
+| `AI_MODEL_AGENT`, `AI_MODEL_ANALYST`, `AI_MODEL_WRITER` | defaults (`claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-sonnet-5-5`) | defaults | defaults | no |
 | `AI_CONCURRENCY` | `12` | `8` | `12` | no |
-| `MAX_REPLICA_COST_USD` | `2.00` (ADR-0024; `env.ts` still calls it `MAX_RUN_COST_USD`, default 10) | `0.50` | default | no |
+| `MAX_REPLICA_COST_USD` | `2.00` (ADR-0024) | `0.50` | default | no |
 | `MAX_RUN_GROUP_COST_USD` | `10.00` (ADR-0024) | `2.00` | default | no |
-| `MAX_CONCURRENT_RUNS` | `3` (ADR-0024; keep ≤ 3 on Inngest Free; scaffold default `2`) | `1` | default | no |
+| `MAX_CONCURRENT_RUNS` | `3` (ADR-0024; keep ≤ 3 on Inngest Free) | `1` | default | no |
 | `MAX_AGENTS`, `MAX_ROUNDS`, `MAX_REPLICAS` | `300`, `30`, `7` | lower if you like | defaults | no |
 | `ACCESS_CODE` | set: ≥ 12 random characters, shared out of band | set | unset | yes |
 | `LOG_PROMPTS` | `false` | `false` | optional `true` | no |
@@ -52,7 +52,7 @@ Full semantics and defaults: ARCHITECTURE §9.2. Environment-variable changes ta
    - **Transaction pooler** (`aws-<n>-<region>.pooler.supabase.com:6543`, user `postgres.<project-ref>`) → `DATABASE_URL`. The app connects with `prepare: false` because this mode has no prepared statements, no `LISTEN/NOTIFY` and no session state (the UI polls instead).
    - **Session pooler** (same host, port **5432**, IPv4 on every plan) → `DIRECT_URL`, used only by migrations. Do not use the direct host `db.<ref>.supabase.co`: it is IPv6-only without the paid IPv4 add-on, and Vercel builds connect over IPv4.
    URL-encode special characters in the password and append `?sslmode=require` to both strings (postgres.js reads `sslmode` from the URL; confirm on the first connection). PWS never uses the Supabase client or the anon key, so in **Settings → API** remove `public` from the exposed schemas or disable the Data API; as defence in depth the migrations enable row-level security with no policies on every table (the app's `postgres` role owns the tables and is unaffected) **(doc decision; coordinate with DATA_MODEL.md)**.
-2. **Vercel project.** Import the GitHub repository; the framework preset is Next.js; root directory `/`. In **Settings → General** choose Node.js **22.x**. `engines.node` in `package.json` overrides the dashboard, and the scaffold's `">=22.12.0"` lets Vercel pick the newest supported major, so pin it to `"22.x"` to match DESIGN §11 **(doc decision)**. Fluid compute is on by default for new projects; keep it on.
+2. **Vercel project.** Import the GitHub repository; the framework preset is Next.js; root directory `/`. In **Settings → General** choose Node.js **22.x** or **24.x** (Vercel runtime 22 or 24). `engines.node` in `package.json` overrides the dashboard; it is `">=22.12.0 <25"`, so Vercel picks the newest supported major within that range **(doc decision)**. Fluid compute is on by default for new projects; keep it on.
 3. **`vercel.json`** (repository root):
    ```json
    {
@@ -63,7 +63,7 @@ Full semantics and defaults: ARCHITECTURE §9.2. Environment-variable changes ta
      "regions": ["iad1"]
    }
    ```
-   `maxDuration` is set in code per route (`/api/inngest` and `/api/interviews` 300 s, the seeds route 60 s, everything else 30 s; API.md §2), which takes precedence over `vercel.json` and travels with the route. `pnpm db:migrate` applies the committed migrations over `DIRECT_URL`, refuses a port-6543 URL, and fails the build when `DIRECT_URL` is missing on Vercel **(doc decision)**, so a deployment never goes live against an unmigrated database.
+   `maxDuration` is set in code per route (`/api/inngest` and `/api/interviews` 300 s, the seeds route 60 s, everything else 30 s; API.md §2), which takes precedence over `vercel.json` and travels with the route. `pnpm db:migrate` applies the committed migrations over `DIRECT_URL`, always refuses a port-6543 URL, and on Vercel fails the build when PGlite is selected or `DIRECT_URL` is missing **(doc decision)**, so a deployment never goes live against an unmigrated database. Under `DATABASE_DRIVER=pglite` it is a logged no-op, because the PGlite client migrates its directory on first use.
 4. **Inngest.** Vercel → **Marketplace → Inngest → Install**, choose the plan, connect the project for Production and Preview. The integration sets `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` and re-syncs the app on every deploy. If Deployment Protection is on, open **Settings → Deployment Protection → Protection Bypass for Automation**, create the secret and paste it into the Inngest integration settings. For a custom host, set `INNGEST_SERVE_ORIGIN`.
 5. **Anthropic.** In the Console create a PWS workspace with a monthly spend limit, create a key and store it as `ANTHROPIC_API_KEY` (Sensitive, Production).
 6. **Remaining variables** from §3; mark every secret as Sensitive.
@@ -112,12 +112,14 @@ select model, status, error_code, count(*) from llm_calls where created_at > now
 ```
 
 ## 8. Cost controls
+
+> The complete list of env-overridable tunables is ENGINE.md §20; this table shows the subset operators usually change.
 | Control | Where | Recommended production setting |
 |---|---|---|
 | `MAX_REPLICA_COST_USD`: per-replica cap and ceiling of the run's `maxCostUsd` | env | $2.00 (ADR-0024) |
 | `MAX_RUN_GROUP_COST_USD`: per-group cap and ceiling of `maxGroupCostUsd` | env | $10.00 (ADR-0024) |
 | `maxCostUsd` and `maxGroupCostUsd` per run group | **New run** sheet | default to the env caps; users may lower them |
-| Pre-flight estimate | run, report and panel creation | refuses a start whose estimate exceeds the cap |
+| Pre-flight estimate | run, report and panel creation | refuses a start whose estimate exceeds its cap (group cap for run groups, replica cap for reports and panels) |
 | `MAX_CONCURRENT_RUNS` | env | 3 on Inngest Free (5 concurrent steps account-wide) |
 | `MAX_QUEUED_RUNS` (28) | `lib/config/limits.ts` | caps queued plus running replicas (429 `LIMIT_EXCEEDED`) |
 | `MAX_AGENTS`, `MAX_ROUNDS`, `MAX_REPLICAS` | env | 300 / 30 / 7, lower to shrink the blast radius |
@@ -142,9 +144,9 @@ Reference costs (DESIGN §0): a default run (80 agents × 16 rounds × 3 replica
 |---|---|---|
 | `prepared statement "…" already exists` or `does not exist` | prepared statements on the transaction pooler | keep `prepare: false` (`lib/db/client.ts`); make sure `DATABASE_URL` is the 6543 pooler and nothing else creates a client |
 | `pnpm db:migrate` fails in the build with `ENETUNREACH`, `ENOTFOUND` or a timeout | `DIRECT_URL` is the IPv6-only direct host | use the **session pooler** string (port 5432, `pooler.supabase.com` host) |
-| `pnpm db:migrate` refuses to run | `DIRECT_URL` is missing or points at port 6543 | set the session pooler string for that environment |
+| `pnpm db:migrate` refuses to run | `DIRECT_URL` is missing or points at port 6543, or PGlite is selected on Vercel | set the session pooler string and `DATABASE_DRIVER=postgres` for that environment |
 | `password authentication failed` | pooler user must be `postgres.<project-ref>`, or the password has unencoded characters | copy the string from **Connect**; URL-encode the password |
-| `504 FUNCTION_INVOCATION_TIMEOUT` on `/api/inngest`, steps retried | a step ran past 300 s | read step durations in `job_events`; split the step or lower `maxRuntime` to 180 s (`lib/config/limits.ts`); confirm `maxDuration = 300` in the route |
+| `504 FUNCTION_INVOCATION_TIMEOUT` on `/api/inngest`, steps retried | a step ran past 300 s | read step durations in `job_events`; split the step or lower the step budget and with it the derived `maxRuntime` (150 s = 300 − 120 − 30, `lib/config/limits.ts`); confirm `maxDuration = 300` in the route |
 | Replicas stay `queued` | the dispatcher is waiting for a free slot (`MAX_CONCURRENT_RUNS` replicas already running), or Inngest is not calling the app (not synced, Deployment Protection, missing keys) | look for other running groups; **Resync** in Inngest; configure the protection bypass; check the keys |
 | Inngest reports signature errors (401) | signing key mismatch after a rotation | set `INNGEST_SIGNING_KEY_FALLBACK` during the rotation, update the key, redeploy |
 | Many 429 warnings and slow rounds | provider rate limit | lower `AI_CONCURRENCY` and concurrent runs; check the Anthropic usage tier; runs continue with backoff |
@@ -196,8 +198,8 @@ Then `pnpm db:migrate`; in one terminal `pnpm inngest:dev` (`npx inngest-cli@lat
 - **Inputs and outputs**: Zod validation on every route and action; SSRF guard for URL seeds; size, MIME and magic-byte checks for uploads; raw files are not stored; seed text is delimited as untrusted data in prompts; every model output is schema-validated and report quotes are checked against stored posts.
 - **Transport and headers**: HTTPS with HSTS, a per-request nonce CSP, `nosniff`, a strict referrer policy, `frame-ancestors 'none'`, no CORS.
 - **Data**: everything lives in the team's Supabase project in the chosen region; seed text leaves only to the configured LLM provider; prompt logging is off; deleting a scenario cascades to its derived data; the Supabase Data API is not exposed.
-- **Spend**: per-replica cap, pre-flight estimates, the dispatcher and concurrency limits, plus provider, Vercel and Inngest limits.
+- **Spend**: per-replica and per-group cost caps, pre-flight estimates, the dispatcher and concurrency limits, plus provider, Vercel and Inngest limits.
 - **Abuse**: Vercel Firewall rate-limit rules, for example 10 requests per minute per IP on `/api/access` and 60 per minute on mutating `/api/*` routes, tuned for a team behind one office IP **(doc decision)**.
 - **Reviews**: a security-review pass on ingest, API, access gate and headers before each release; `/security-scan` whenever harness settings, hooks, agents, skills or secret handling change.
 
-Doc decisions in this file: region pairing (§1); Preview mock default and staging project (§3, §5); `engines.node` pinned to `22.x` (§4); `db:migrate` guards (§4); Supabase Data API and RLS stance (§4); Inngest resync after rollback (§6); Firewall rate-limit values (§12).
+Doc decisions in this file: region pairing (§1); Preview mock default and staging project (§3, §5); `engines.node` `>=22.12.0 <25` (§4); `db:migrate` guards (§4); Supabase Data API and RLS stance (§4); Inngest resync after rollback (§6); Firewall rate-limit values (§12).

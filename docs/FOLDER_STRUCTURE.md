@@ -189,7 +189,7 @@ lib/
 │   ├── interview/          chat · panel · psm · gabor-granger · maxdiff (ENGINE §18)
 │   └── examples/           load (idempotent by example key, FR-EX-05)                                   (doc decision)
 ├── jobs/
-│   ├── inngest.ts          Inngest client: id parallel-world-simulator, checkpointing.maxRuntime 240s   [S]
+│   ├── inngest.ts          Inngest client: id parallel-world-simulator, checkpointing.maxRuntime 150s   [S]
 │   ├── driver.ts           JobDriver, StepContext, JobDefinition contract + getJobDriver()
 │   ├── events.ts           event payload schemas and deterministic event ids (API.md §6.1)
 │   ├── dispatch.ts         dispatchQueuedRuns: FIFO slots up to MAX_CONCURRENT_RUNS (API.md §6.4)
@@ -248,7 +248,7 @@ tests/
 ## 8. `scripts/`
 | File | Command | Purpose |
 |---|---|---|
-| `db-migrate.ts` | `pnpm db:migrate` | apply committed migrations: Postgres over `DIRECT_URL` (refuses a :6543 URL), or the local PGlite directory |
+| `db-migrate.ts` | `pnpm db:migrate` | apply committed migrations to Postgres over `DIRECT_URL` (always refuses a :6543 URL; on Vercel it fails when PGlite is selected or `DIRECT_URL` is missing); under `DATABASE_DRIVER=pglite` it is a logged no-op, because the PGlite client auto-migrates on first use |
 | `db-reset.ts` | `pnpm db:reset` | delete `.data/pglite` (local only; refuses any Postgres URL) **(doc decision)** |
 | `seed-examples.ts` | `pnpm seed:examples` | load the three example scenarios (same code as **Load examples**) |
 | `smoke-live.ts` | `pnpm smoke:live` | tiny live pipeline with a real key (TESTING §14) |

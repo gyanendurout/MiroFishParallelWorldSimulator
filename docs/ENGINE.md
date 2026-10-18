@@ -622,7 +622,7 @@ Wire schema `NarrativeSetLLMSchema` = the same fields without bounds or counts; 
 | `claude-sonnet-5-5` (analyst, writer) | 2.00 | 10.00 | 0.10 | 2.50 | 4.00 |
 | `claude-opus-5-5` (optional) | 4.00 | 20.00 | 0.20 | 5.00 | 8.00 |
 
-`cost = (input·p_in + cacheRead·p_cr + cacheWrite·p_cw + output·p_out) / 10^6`. Haiku's long-prompt tier (> 100k input tokens) never applies (turns are ≤ 2k). Other providers' prices come from `MODEL_PRICES_JSON`; an unknown model is costed at the most expensive known price with a `warn` event (conservative). Mock calls cost 0.
+`cost = (input·p_in + cacheRead·p_cr + cacheWrite·p_cw + output·p_out) / 10^6`. Haiku's long-prompt tier (> 100k input tokens) never applies (turns are ≤ 2k). Other providers' prices come from `AI_MODEL_PRICES_JSON`; an unknown model is costed at the most expensive known price with a `warn` event (conservative). Mock calls cost 0.
 
 ### 16.3 Estimate (`estimateRunGroup`, API R15)
 ```text
@@ -650,6 +650,7 @@ On stop: the remaining batches of the round give their agents the `none` turn wi
 - Mock calls bypass the semaphore and backoff.
 - Step guard: before each round the run recomputes `stepsPlanned` (API §6.3); if it would exceed 900 the run ends `completed_partial` (`step_budget`) after the current round.
 - Steps never exceed ≤ 25 calls: 20 turns + ≤ 5 summaries.
+- Cancel gate: every step starts with `assertNotCancelled(runId)` (API §6.2), and a batch step's gates (cancel, cost caps, step budget; ARCHITECTURE §7.4) read `runs.cancel_requested` again before its first model call. Cancel is optimistic: `cancelRunGroup` has already marked the replica `cancelled` and set the flag, and Inngest `cancelOn` stops scheduling further steps; a step already in flight finishes harmlessly, the engine returns `CANCELLED` at the next gate (no further model calls start) and the rounds settled so far are kept.
 
 ---
 
@@ -885,6 +886,7 @@ Code constants live in `lib/config/limits.ts` (limits) and `lib/engine/constants
 | Minimum validated quotes | 10 | — | — | 17.6 |
 | PSM grid / bootstrap / minimum n | $1 / 200 / 30 | — | — | 18.4 |
 | Prompt logging | false | — | `LOG_PROMPTS` | 0.2 |
+| Log level (`debug` also writes debug job events) | info | debug–error | `LOG_LEVEL` | API 5.2 |
 
 ---
 
@@ -935,3 +937,5 @@ Invariants:
 9. Panel (mock fixture): PSM points ordered PMC ≤ OPP ≤ PME and PMC ≤ IPP ≤ PME; Gabor-Granger D non-increasing; per-segment n sums to 12.
 10. Interviews never change `agent_states` or `posts` (row counts and digest unchanged after the panel and one chat turn).
 11. Wall-clock < 60 s in CI (NFR-05).
+
+Companion check (`tests/integration/runs/resume.test.ts`, TESTING §7): `cancelRunGroup` during round 2 marks every unfinished replica `cancelled` and sets `cancel_requested` at once (optimistic cancel), no further step starts, the in-flight step's writes are harmless, and Resume completes with the digest of invariant 6.

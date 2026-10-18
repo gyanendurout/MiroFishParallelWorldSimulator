@@ -7,7 +7,7 @@ Accepted, 2026-10-18
 A default run group takes several minutes and about 1,500 model calls. Vercel functions stop after 300 s by default, and `after()` / `waitUntil` are bounded by the same limit and are not durable (R3). Runs need retries, checkpoints, cancellation, concurrency limits and visible progress. The owner chose Supabase plus Inngest (decision D1).
 
 ## Decision
-The engine is a set of plain async TypeScript functions that read and write Postgres and never import Inngest. Inngest functions (SDK 4.24.x) orchestrate them as steps through `/api/inngest` (route `maxDuration = 300`, client `checkpointing.maxRuntime` ≈ 240 s): `extractKnowledge`, `buildWorld`, `startRunGroup`, `runSimulation`, `generateReport` and `runPanel`. Cancellation uses `cancelOn` plus a `runs.cancel_requested` flag checked at every step boundary. A `JobDriver` interface has two implementations, Inngest and inline (ADR-0012), that use identical step names.
+The engine is a set of plain async TypeScript functions that read and write Postgres and never import Inngest. Inngest functions (SDK 4.24.x) orchestrate them as steps through `/api/inngest` (route `maxDuration = 300`, client `checkpointing.maxRuntime` 150 s): `extractKnowledge`, `buildWorld`, `startRunGroup`, `runSimulation`, `generateReport` and `runPanel`. Cancellation uses `cancelOn` plus a `runs.cancel_requested` flag checked at every step boundary. A `JobDriver` interface has two implementations, Inngest and inline (ADR-0012), that use identical step names.
 
 ## Alternatives considered
 | Option | Why not chosen |

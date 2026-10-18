@@ -276,7 +276,7 @@ Membership is stored on the agent (`agents.attributes.communities: string[]` of 
 | world_id | uuid | | | FK → worlds (cascade) |
 | label | text | | | Variant label, 1–40 chars, required ("$219", "Response A") |
 | variant | jsonb | | | `VariantSchema` (label, description, world-variable overrides) |
-| config | jsonb | | | `RunConfigSchema` (schedule, replicas, maxActivePerRound, models, maxCostUsd) |
+| config | jsonb | | | `RunConfigSchema` (schedule, replicas, maxActivePerRound, models, maxCostUsd, maxGroupCostUsd) |
 | base_seed | integer | | | Default `scenarios.seed` (variants paired by default); 0 ≤ base_seed < 2^31 − 8; replica i uses `base_seed + i` |
 | replicas | smallint | | | 1–7 |
 | status | `run_status` | | `'queued'` | §8.3 (group rules) |
@@ -302,12 +302,12 @@ Keys and indexes: `run_groups_scenario_idx (scenario_id, created_at desc)`; `run
 | replica_index | smallint | | | 0..replicas−1 |
 | seed | integer | | | `base_seed + replica_index` |
 | status | `run_status` | | `'queued'` | §8.3 |
-| partial_reason | `partial_reason` | ✓ | | `cost_cap` or `step_budget` |
+| partial_reason | `partial_reason` | ✓ | | `cost_cap`, `group_cost_cap` or `step_budget` |
 | config | jsonb | | | Copy of the group config with the per-replica `maxCostUsd` |
 | world_vars | jsonb | | `'{}'` | Current world variables (variant overrides + applied events), `Record<string, string \| number \| boolean>` |
 | current_round | smallint | | `0` | Last fully settled round (resume point) |
 | total_rounds | smallint | | | Length of the schedule |
-| cancel_requested | boolean | | `false` | Checked at every step boundary |
+| cancel_requested | boolean | | `false` | Set by `cancelRunGroup`, which also marks the run `cancelled` at once (optimistic cancel); checked at every step boundary |
 | dispatched_at | timestamptz | ✓ | | Set when the dispatcher emitted `run/replica.requested` (concurrency gate, API §6.4); reset to null on resume |
 | progress | jsonb | | | `RunProgressSchema` (API §5) |
 | cost_usd | numeric(12,6) | | `0` | Σ this run's `llm_calls.cost_usd` |
@@ -802,7 +802,7 @@ stateDiagram-v2
   running --> completed: finalize (last round)
   running --> completed_partial: cost cap / step budget
   running --> failed: onFailure
-  running --> cancelled: cancel flag / cancelOn
+  running --> cancelled: cancelRunGroup (optimistic cancel)
   queued --> cancelled: cancelRunGroup
   failed --> queued: resumeRunGroup
   cancelled --> queued: resumeRunGroup
@@ -829,7 +829,7 @@ The transaction that moves the group to a terminal status (`completed`, `complet
 | queued → queued (dispatched) | `dispatchQueuedRuns` (API §6.4) sets `dispatched_at` and emits `run/replica.requested`; called by `startRunGroup`, every terminal run transition and `resumeRunGroup` |
 | running → completed_partial | step boundary check: projected replica cost > `config.maxCostUsd` (`cost_cap`), projected group cost > `config.maxGroupCostUsd` (`group_cost_cap`), or the step budget guard (`step_budget`, ENGINE §16.5) |
 | running → failed | Inngest `onFailure` handler / inline driver catch, after 3 retries |
-| running/queued → cancelled | `cancelRunGroup` sets `cancel_requested`; the next step boundary (or Inngest `cancelOn`) marks the run `cancelled`; a queued run is cancelled immediately |
+| running/queued → cancelled | `cancelRunGroup` (optimistic cancel) sets `cancel_requested` and immediately marks every unfinished (queued or running) run `cancelled`, then recomputes the group status; steps also check the flag at each boundary and Inngest `cancelOn` stops scheduling further steps; a step already in flight finishes harmlessly (progress writes require status `running`) |
 | failed/cancelled → queued | `resumeRunGroup` (`POST /api/run-groups/:id/resume`): clears `cancel_requested` and `error`, keeps `current_round`, re-emits `run/replica.requested` |
 
 Round machine (`run_rounds.status`): `pending` (row inserted by `init` for every round) → `running` (step `round-{r}-events`) → `settled` (step `round-{r}-settle`). Resume restarts at round `current_round + 1`; partially processed rounds are recomputed from their start because every write in a round is an upsert keyed by `(run, round, …)`.
