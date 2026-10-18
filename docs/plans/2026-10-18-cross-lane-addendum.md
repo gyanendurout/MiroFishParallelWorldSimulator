@@ -48,3 +48,16 @@ Source: gaps G1–G14 raised by the Phase 4 (UI) plan against the Phase 3 (API) 
 10. `structuredOutputMode: "outputFormat"` is unverified against the live API for the 5.5 models; the live smoke test checks it; `"jsonTool"` is the fallback.
 11. `@/lib/utils` and `@/lib/ai` are module groups, not barrels: import `@/lib/utils/rng`, `@/lib/ai/structured`, `@/lib/ai/mock`, etc.
 12. Known follow-ups for T1.7: `rng.ts` `weighted`/`bernoulli` untested; `exampleByKey`, `mockRng`, `LLM_ERROR_CODES` unexercised; plain `Error` guards in `lib/ai`/`lib/utils` → `InternalError` (except `lib/templates`, which may not import errors); `segment()` in the mock world generator takes 5 params; ENGINE §0.2 and CONVENTIONS §5 still say `LlmError`.
+
+## Lane B hand-off notes (jobs + ingest as implemented, branch worktree-agent-ac1d75e1a296f6094)
+Rulings (applied in Lane B's follow-up commit): exactly one `error` job event per failed job, written by the driver layer in both drivers (`JobDefinition.onFailure` never writes it); event payloads follow API.md §5.2 (`step.retry` → `{ attempt, error }`, `error` → `{ step, attempt, message }`); invalid Inngest payloads throw `NonRetriableError`; inline driver never leaks unhandled rejections.
+For Phase 2 (T2.11 JobDefinitions):
+- `createEngine()` runs on every Inngest re-entry: keep it cheap (reuse cached db/env) and never throw from it.
+- Import cycle: `lib/jobs/driver.ts` re-exports `getJobDriver` from `runtime.ts`, which imports `functions/index.ts`; definition modules call `getJobDriver()` inside steps, never at module top level.
+- Dispatcher: call `dispatchQueuedRuns(driver, { db?, maxConcurrentRuns? })` AFTER the transaction that transitions a replica and recomputes group status; `recomputeGroupStatus` must run inside `repos.transaction`.
+- Hand-off signatures are authoritative over API.md prose: `assertNotCancelled(db, runId)`, `dispatchQueuedRuns(driver, { db?, maxConcurrentRuns? })`.
+For Phase 3 (routes):
+- No barrels: import `@/lib/ingest/upload` (`validateUpload`), `@/lib/ingest/parse` (`parseDocument`), `@/lib/ingest/url-fetch` (`fetchUrlSafely`), `@/lib/ingest/chunk`, `@/lib/jobs/driver` (`getJobDriver`, `resetJobDriver` for tests), `@/lib/jobs/dispatch`.
+- Error reasons: `ValidationError` reasons `unsupported_type | no_text | corrupt_file | blocked_address | fetch_failed | fetch_timeout | unsupported_content_type`; `LimitExceededError` (413) `upload_too_large` (limit `MAX_UPLOAD_BYTES`), `response_too_large` (limit `URL_FETCH_MAX_BYTES`); malformed URL → `fetch_failed` with message "Enter a full http:// or https:// address."
+- The route rejects bodies over 4.4 MB before buffering (ARCHITECTURE §10.3); `validateUpload` only checks bytes already read. `MAX_QUEUED_RUNS` is checked by the start-run-group command via `runs.countActive()`.
+- Expected stderr noise in tests: Inngest SDK logs "Inngest function error ZodError" in the invalid-payload test; pdf.js logs "Indexing all PDF objects".
