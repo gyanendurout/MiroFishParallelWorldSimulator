@@ -23,6 +23,11 @@ import * as schema from "./schema";
 export type Schema = typeof schema;
 /** Driver-agnostic Drizzle database: both drivers share the pg-core query builder. */
 export type Database = PgDatabase<PgQueryResultHKT, Schema>;
+/** A transaction handle; it is also a `Database`, so repository functions accept either. */
+export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+/** Shared by both drivers and lib/db/test-db.ts: snake_case columns from camelCase properties. */
+export const DRIZZLE_OPTIONS = { schema, casing: "snake_case" } as const;
 
 export type DatabaseConfig =
   | { readonly driver: "pglite"; readonly dataDir: string }
@@ -52,7 +57,7 @@ async function createPgliteDatabase(dataDir: string): Promise<DatabaseHandle> {
   // PGlite.create resolves once the WASM instance is ready; closing a still-booting instance can hang,
   // and a migration can fail before its first query (for example, a missing meta/_journal.json).
   const client = await PGlite.create(dataDir);
-  const db = drizzlePglite({ client, schema });
+  const db = drizzlePglite({ client, ...DRIZZLE_OPTIONS });
   try {
     await migratePglite(db, { migrationsFolder: MIGRATIONS_FOLDER });
   } catch (error) {
@@ -65,7 +70,7 @@ async function createPgliteDatabase(dataDir: string): Promise<DatabaseHandle> {
 function createPostgresDatabase(url: string): DatabaseHandle {
   // The transaction pooler does not support prepared statements. postgres.js connects lazily.
   const client = postgres(url, { prepare: false, max: POSTGRES_POOL_MAX });
-  const db = drizzlePostgres({ client, schema });
+  const db = drizzlePostgres({ client, ...DRIZZLE_OPTIONS });
   return { driver: "postgres", db, close: () => client.end() };
 }
 

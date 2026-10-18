@@ -309,6 +309,7 @@ Keys and indexes: `run_groups_scenario_idx (scenario_id, created_at desc)`; `run
 | total_rounds | smallint | | | Length of the schedule |
 | cancel_requested | boolean | | `false` | Set by `cancelRunGroup`, which also marks the run `cancelled` at once (optimistic cancel); checked at every step boundary |
 | dispatched_at | timestamptz | ✓ | | Set when the dispatcher emitted `run/replica.requested` (concurrency gate, API §6.4); reset to null on resume |
+| dispatch_count | smallint | | `0` | Times the dispatcher claimed this replica; the event id `run-replica:<runId>:<count>` makes re-announcements idempotent and `count > 1` marks a resume (API §6.4) |
 | progress | jsonb | | | `RunProgressSchema` (API §5) |
 | cost_usd | numeric(12,6) | | `0` | Σ this run's `llm_calls.cost_usd` |
 | llm_call_count | integer | | `0` | |
@@ -359,6 +360,7 @@ Keys and indexes: unique `run_events_uq (run_group_id, ordinal)`; `run_events_ro
 | parent_post_id | uuid | ✓ | | FK → posts (cascade); reply target |
 | root_post_id | uuid | ✓ | | FK → posts (cascade); thread root (null when the post is a root) |
 | quoted_post_id | uuid | ✓ | | FK → posts (cascade); repost / quote target |
+| title | text | ✓ | | Forum thread roots only (`platform = forum`, no parent), ≤ 120 chars (cross-lane addendum G12) |
 | content | text | | | ≤ 280 (feed) / ≤ 800 (forum) chars; empty string allowed only for `repost` |
 | sentiment | double precision | | | Self-tagged, −1..1 toward the subject |
 | topics | text[] | | `'{}'` | ≤ 5 lowercase slugs |
@@ -369,7 +371,7 @@ Keys and indexes: unique `run_events_uq (run_group_id, ordinal)`; `run_events_ro
 | engagement | double precision | | `0` | E = likes + 2·replies + 3·reposts + 3·quotes, refreshed at settle |
 | hot_score | double precision | ✓ | | Forum roots only, refreshed at settle |
 
-Keys and indexes: unique `posts_seq_uq (world_id, run_id, seq) nulls not distinct`; **hot** `posts_run_round_platform_idx (run_id, round, platform)`; `posts_run_seq_idx (run_id, seq desc)` (browser pagination); `posts_run_segment_idx (run_id, author_segment_id, round)`; `posts_root_idx (root_post_id)`; `posts_parent_idx (parent_post_id)`; `posts_quoted_idx (quoted_post_id)`; partial unique `posts_event_uq (run_id, run_event_id) where run_event_id is not null` (an event is applied once per run); partial `posts_seed_idx (world_id) where run_id is null`.
+Keys and indexes: unique `posts_seq_uq (world_id, run_id, seq) nulls not distinct`; **hot** `posts_run_round_platform_idx (run_id, round, platform)`; `posts_run_seq_idx (run_id, seq desc)` (browser pagination); `posts_run_segment_idx (run_id, author_segment_id, round)`; `posts_root_idx (root_post_id)`; `posts_parent_idx (parent_post_id)`; `posts_quoted_idx (quoted_post_id)`; partial unique `posts_event_uq (run_id, run_event_id) where run_event_id is not null` (an event is applied once per run); partial `posts_seed_idx (world_id) where run_id is null`; check posts_title_ck (title only on forum thread roots, ≤ 120 chars).
 
 ### 4.14 `reactions` — likes (Feed) and upvotes (Forum) (`posts.ts`)
 | Column | Type | N | Default | Notes |
@@ -475,6 +477,7 @@ Keys: unique `narratives_uq (run_id, round, kind, ordinal)`; `narratives_run_rou
 | evidence_hash | text | ✓ | | SHA-256 of the canonical pack |
 | audit | jsonb | ✓ | | `ReportAuditSchema` ("How this report was built") |
 | markdown | text | ✓ | | Cached Markdown export, invalidated on any section change |
+| progress | jsonb | ✓ | | `JobProgressSchema` — generation phase and sections done/total (API §5.1) |
 | is_mock | boolean | | | True when any call used the mock provider |
 | human_evidence_attached | boolean | | `false` | True only when human (E1–E3) evidence is attached; always false in the MVP, so verdicts are capped at `conditional_go` |
 | model_ids | jsonb | | `'{}'` | `{ writer, analyst }` |
@@ -503,7 +506,7 @@ Keys and indexes: `reports_scenario_idx (scenario_id, created_at desc)`; `report
 | transcript | jsonb | | `'[]'` | `ChatTurn[]` (chat) |
 | answers | jsonb | | `'[]'` | `PanelAnswerRecord[]` (panel; text + mapped value per agent × question) |
 | results | jsonb | ✓ | | `PanelResultsSchema` (aggregates, PSM, Gabor-Granger, MaxDiff) |
-| progress | jsonb | ✓ | | `{ answered, total }` |
+| progress | jsonb | ✓ | | `JobProgressSchema` (`done` answers of `total`) |
 | model_ids | jsonb | | `'{}'` | `{ agent, analyst }` |
 | prompt_version | text | | | |
 | seed | integer | | | Run seed (mock determinism, Gabor-Granger start prices) |

@@ -17,6 +17,7 @@ const shared = {
   schema: "./lib/db/schema/index.ts",
   out: "./lib/db/migrations",
   dialect: "postgresql",
+  casing: "snake_case",
   strict: true,
   verbose: true,
 } as const;

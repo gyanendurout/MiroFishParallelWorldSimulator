@@ -10,6 +10,32 @@ import { createTestDb, type TestDatabase } from "@/lib/db/test-db";
 
 type Journal = { entries: unknown[] };
 
+const DATA_MODEL_TABLES = [
+  "agent_follows",
+  "agent_states",
+  "agents",
+  "app_meta",
+  "communities",
+  "entities",
+  "exposures",
+  "facts",
+  "interviews",
+  "job_events",
+  "llm_calls",
+  "narratives",
+  "posts",
+  "reactions",
+  "relations",
+  "reports",
+  "run_events",
+  "run_groups",
+  "run_rounds",
+  "runs",
+  "scenarios",
+  "seed_documents",
+  "worlds",
+];
+
 function committedMigrationCount(): number {
   const journalPath = path.join(MIGRATIONS_FOLDER, "meta", "_journal.json");
   return (JSON.parse(readFileSync(journalPath, "utf8")) as Journal).entries.length;
@@ -34,6 +60,15 @@ describe("test database (in-memory PGlite + committed migrations)", () => {
 
     // Assert
     expect(result.rows[0]?.count).toBe(committedMigrationCount());
+  });
+
+  it("creates every table of DATA_MODEL.md section 4 with row level security enabled", async () => {
+    const result = (await testDb.db.execute(
+      sql`select relname as name, relrowsecurity as rls from pg_class where relkind = 'r' and relnamespace = 'public'::regnamespace order by relname`,
+    )) as unknown as { rows: Array<{ name: string; rls: boolean }> };
+
+    expect(result.rows.map((row) => row.name)).toEqual(DATA_MODEL_TABLES);
+    expect(result.rows.every((row) => row.rls)).toBe(true);
   });
 
   it("inserts and selects app_meta rows with jsonb values and timestamps", async () => {
