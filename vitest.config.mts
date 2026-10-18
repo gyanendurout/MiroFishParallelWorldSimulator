@@ -4,7 +4,11 @@ import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
   resolve: {
-    alias: { "@": fileURLToPath(new URL("./", import.meta.url)) },
+    // `server-only` throws outside a React Server Components build; tests import server modules directly.
+    alias: {
+      "@": fileURLToPath(new URL("./", import.meta.url)),
+      "server-only": fileURLToPath(new URL("./tests/stubs/server-only.ts", import.meta.url)),
+    },
   },
   test: {
     environment: "node",
@@ -21,10 +25,10 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: ["lib/**/*.ts"],
-      exclude: ["lib/**/*.test.ts", "lib/db/migrations/**"],
+      exclude: ["lib/**/*.test.ts", "lib/db/migrations/**", "lib/**/types.ts"],
       reporter: ["text", "html", "lcov"],
-      // TODO(coverage): enforce the 80% target on lib/** (DESIGN.md section 10) once the engine lands.
-      // thresholds: { lines: 80, functions: 80, branches: 80, statements: 80 },
+      // TESTING.md section 11: 80% on lib/**, enforced from the Phase 1 exit (plan decision).
+      thresholds: { lines: 80, functions: 80, branches: 80, statements: 80 },
     },
   },
 });

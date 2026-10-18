@@ -55,7 +55,7 @@ The scaffold defines `dev`, `build`, `start`, `lint`, `db:generate`, `db:studio`
 
 ## 4. Configuration
 ### 4.1 Vitest (`vitest.config.mts`)
-The scaffold runs unit and integration globs in one project with coverage thresholds commented out. Target configuration:
+The repository runs the unit and integration globs in one project (the scripts select tests by path); since the Phase 1 exit (T1.7) it resolves `server-only` to the stub, excludes `lib/**/types.ts` from coverage and enforces the thresholds below. Target configuration:
 ```ts
 const root = fileURLToPath(new URL("./", import.meta.url));
 export default defineConfig({
@@ -180,8 +180,8 @@ The web server runs with in-memory PGlite, the inline driver and the mock provid
 Waits are deterministic: `await expect(page.getByRole("status")).toHaveText(/Completed/, { timeout: 90_000 })`. Never `waitForTimeout`.
 
 ## 11. Coverage
-- 80% lines, functions, branches and statements on `lib/**` (DESIGN §10), measured over unit and integration tests together (`pnpm test:coverage`) and enforced by the Vitest thresholds in CI (enable the commented-out thresholds when the engine lands).
-- Excluded: tests, migrations, pure type files.
+- 80% lines, functions, branches and statements on `lib/**` (DESIGN §10), measured over unit and integration tests together (`pnpm test:coverage`) and enforced by the Vitest thresholds in `vitest.config.mts` since the Phase 1 exit (T1.7, earlier than the engine): below 80%, `pnpm test:coverage` exits 1.
+- Excluded: tests, migrations, type files (`lib/**/types.ts`).
 - `app/`, `components/` and `features/` are covered by e2e, visual and accessibility checks; logic-heavy hooks also get unit tests.
 - Coverage without assertions does not count; reviewers check that tests assert behaviour.
 
