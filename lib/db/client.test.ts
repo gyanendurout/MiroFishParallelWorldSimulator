@@ -51,6 +51,24 @@ describe("createDatabase", () => {
     }
   });
 
+  it("creates the missing parents of a fresh file:// data directory, like a plain path", async () => {
+    // Arrange
+    const root = await mkdtemp(path.join(os.tmpdir(), "pws-pglite-"));
+    const dataDir = `file://${path.join(root, "missing-parent", "db")}`;
+
+    try {
+      // Act
+      const handle = await createDatabase({ driver: "pglite", dataDir });
+      const rows = await handle.db.select().from(appMeta);
+      await handle.close();
+
+      // Assert
+      expect(rows).toEqual([]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("creates a postgres client lazily, without connecting until the first query", async () => {
     const handle = await createDatabase({
       driver: "postgres",

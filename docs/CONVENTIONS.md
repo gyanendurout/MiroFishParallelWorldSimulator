@@ -144,13 +144,14 @@ Zod 4 helpers: map `error.issues` to `details.issues` (`path` joined with dots, 
 ## 12. Logging
 - Use `logger` (or `createLogger(scope)`) from `@/lib/utils/logger`; `console.*` is banned elsewhere (`no-console`, allowed only in `lib/utils/logger.ts` and `scripts/**`).
 - One JSON line per event with the fields in ARCHITECTURE §11; log at boundaries (request end, step end), never inside per-agent loops.
+- Reserved head names: every line starts with `ts`, `level`, `scope`, `msg`, `env` and `version`; a field with one of those names is written as `field_<name>`.
 - Levels: `error` (needs action), `warn` (degraded, handled), `info` (lifecycle), `debug` (development detail, off in production).
 - Never log secrets, env values, cookies, request bodies, seed text, prompts, completions or URLs with query strings; the logger redacts sensitive keys anyway.
 - Errors: `logger.error(message, { err, code, subject })` with the serialised cause chain.
 - Messages users should see go to `job_events` through `progress.log` in plain words; logs are for operators.
 
 ## 13. Feature flags via environment
-- A flag is an env var declared in `lib/config/env.ts` with a safe default (off) and read only through `env`/`getEnv()`. Reading `process.env` elsewhere fails lint (`no-restricted-properties` on `process.env`, allowed only in `lib/config/**`, root config files and `scripts/**`) **(doc decision)**.
+- A flag is an env var declared in `lib/config/env.ts` with a safe default (off) and read only through `env`/`getEnv()`. Reading `process.env` elsewhere fails lint (`no-restricted-properties` on `process.env`, allowed only in `lib/config/**`, root config files, `scripts/**` and the test setup files `tests/setup/**` and `tests/integration/setup.ts`) **(doc decision)**.
 - Current switches: `ACCESS_CODE` (gate), `LOG_PROMPTS`, `AI_PROVIDER=mock` (mock mode with a visible banner), and the temporary `USE_FIXTURES` (UI lane only, removed in T4.7).
 - Every flag is listed in ARCHITECTURE §9.2, `.env.example` and the Settings page; a temporary flag names its removal task; tests cover both states.
 - No client-side flags.

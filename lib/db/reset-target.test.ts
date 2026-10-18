@@ -45,6 +45,13 @@ describe("resolveResetTarget", () => {
     expect(targetFor(pgliteDir)).toMatchObject({ kind: "refuse" });
   });
 
+  it("explains that PGLITE_DIR must be a subdirectory of .data when it is .data itself", () => {
+    expect(targetFor(".data")).toEqual({
+      kind: "refuse",
+      reason: expect.stringContaining(`must be a subdirectory of ${path.join(ROOT, ".data")}`),
+    });
+  });
+
   it("refuses when the app runs on Postgres, without echoing the URL", () => {
     const target = resolveResetTarget(parseEnv({ DATABASE_URL }), ROOT);
 

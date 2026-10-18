@@ -9,7 +9,7 @@ import postgres from "postgres";
 
 import { getEnv, type Env } from "@/lib/config/env";
 
-import { MIGRATIONS_FOLDER } from "./paths";
+import { MIGRATIONS_FOLDER, onDiskPath } from "./paths";
 import * as schema from "./schema";
 
 /**
@@ -44,8 +44,10 @@ export function databaseConfigFromEnv(env: Env): DatabaseConfig {
 }
 
 async function createPgliteDatabase(dataDir: string): Promise<DatabaseHandle> {
-  // memory:// (and other scheme-prefixed data dirs) are not filesystem paths.
-  if (!dataDir.includes("://")) await mkdir(dataDir, { recursive: true });
+  // PGlite creates only the last folder of an on-disk directory (plain or file://), so create the
+  // parents here; memory:// and other stores are not filesystem paths.
+  const diskPath = onDiskPath(dataDir);
+  if (diskPath) await mkdir(diskPath, { recursive: true });
 
   // PGlite.create resolves once the WASM instance is ready; closing a still-booting instance can hang,
   // and a migration can fail before its first query (for example, a missing meta/_journal.json).

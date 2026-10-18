@@ -104,7 +104,7 @@ const RawEnvSchema = z.object({
 });
 
 type RawEnv = z.output<typeof RawEnvSchema>;
-type EnvKey = keyof RawEnv;
+export type EnvKey = keyof RawEnv;
 
 /** `DATABASE_URL` is guaranteed whenever the postgres driver is selected. */
 type DatabaseEnv =
@@ -132,7 +132,10 @@ export class EnvValidationError extends Error {
   }
 }
 
-const ENV_KEYS = Object.keys(RawEnvSchema.shape) as EnvKey[];
+/** Every variable the schema parses, in schema order (docs and test-isolation guards use it). */
+export const ENV_KEYS: readonly EnvKey[] = Object.freeze(
+  Object.keys(RawEnvSchema.shape) as EnvKey[],
+);
 
 /** Picks only known keys and treats empty or whitespace-only values as unset. */
 function cleanSource(source: EnvSource): Partial<Record<EnvKey, string>> {

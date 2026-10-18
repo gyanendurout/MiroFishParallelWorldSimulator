@@ -5,3 +5,15 @@ import path from "node:path";
  * which is the repository root for pnpm scripts, Vitest, `next dev` and `next start`.
  */
 export const MIGRATIONS_FOLDER = path.join(process.cwd(), "lib", "db", "migrations");
+
+/** PGlite treats `file://<path>` as the on-disk path after the prefix (no URL decoding). */
+const FILE_SCHEME = "file://";
+
+/**
+ * The filesystem path behind a PGLITE_DIR value: a plain path as is, `file://<path>` without its
+ * prefix, and null for stores that are not on disk (memory://, idb://, opfs-ahp://).
+ */
+export function onDiskPath(pgliteDir: string): string | null {
+  if (pgliteDir.startsWith(FILE_SCHEME)) return pgliteDir.slice(FILE_SCHEME.length);
+  return pgliteDir.includes("://") ? null : pgliteDir;
+}

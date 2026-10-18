@@ -3,7 +3,17 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { EnvValidationError, clearEnvCache, env, getEnv, parseEnv, readLogLevel } from "./env";
+import { TEST_ENV } from "@/tests/setup/env";
+
+import {
+  ENV_KEYS,
+  EnvValidationError,
+  clearEnvCache,
+  env,
+  getEnv,
+  parseEnv,
+  readLogLevel,
+} from "./env";
 import { DEFAULT_MODELS, DEFAULT_PGLITE_DIR, ENV_TUNABLES } from "./limits";
 
 type Source = Readonly<Record<string, string>>;
@@ -372,22 +382,28 @@ describe(".env.example", () => {
   );
 
   it("documents every variable that lib/config/env.ts parses", () => {
-    const parsed = [
-      ...["DATABASE_DRIVER", "DATABASE_URL", "DIRECT_URL", "PGLITE_DIR"],
-      ...["JOB_DRIVER", "INNGEST_EVENT_KEY", "INNGEST_SIGNING_KEY"],
-      ...["AI_PROVIDER", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"],
-      ...["AI_MODEL_AGENT", "AI_MODEL_ANALYST", "AI_MODEL_WRITER", "AI_MODEL_PRICES_JSON"],
-      ...["LOG_LEVEL", "LOG_PROMPTS", "ACCESS_CODE"],
-      ...Object.keys(ENV_TUNABLES),
-    ];
-
-    expect(parsed.filter((name) => !documented.has(name))).toEqual([]);
+    expect(ENV_KEYS.filter((name) => !documented.has(name))).toEqual([]);
   });
 
   it("uses only the canonical names", () => {
     const retired = [...documented].filter((name) => /^MODEL_|^MAX_RUN_COST_USD$/.test(name));
 
     expect(retired).toEqual([]);
+  });
+});
+
+describe("test environment (tests/setup/env.ts)", () => {
+  /** Read by lib/config besides the schema: the Vercel guards, runtime.ts and app.ts. */
+  const PLATFORM_NAMES = ["NODE_ENV", "VERCEL", "VERCEL_ENV", "NEXT_PUBLIC_APP_NAME"];
+
+  it("blanks or pins every variable lib/config reads, so the shell never leaks into tests", () => {
+    const uncovered = [...ENV_KEYS, ...PLATFORM_NAMES].filter((name) => !(name in TEST_ENV));
+
+    expect(uncovered).toEqual([]);
+  });
+
+  it("checks the real schema keys, so the guard above is not vacuous", () => {
+    expect(ENV_KEYS).toEqual(expect.arrayContaining([...Object.keys(ENV_TUNABLES), "LOG_LEVEL"]));
   });
 });
 

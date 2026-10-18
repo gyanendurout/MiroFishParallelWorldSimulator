@@ -7,7 +7,8 @@ import { APP_VERSION } from "@/lib/config/version";
  * line per event, `{ ts, level, scope, msg, env, version, ...fields }`, filtered by LOG_LEVEL. debug
  * and info go to stdout (console.log), warn and error to stderr (console.error); this is the only
  * module that may use the console. Fields are copied the way JSON.stringify sees them, sensitive
- * values become "[redacted]", and logging never throws.
+ * values become "[redacted]", a field named like a head key is written as `field_<name>`, and
+ * logging never throws.
  */
 
 export type LogFields = Readonly<Record<string, unknown>>;
@@ -35,6 +36,8 @@ const MAX_DEPTH = 8;
 type JsonConvertible = { toJSON(): unknown };
 
 function isSensitive(key: string, value: unknown): boolean {
+  // Flags and absent values reveal nothing (health reports `keyConfigured: true`), so they stay.
+  if (typeof value === "boolean" || value === null || value === undefined) return false;
   if (SENSITIVE_KEY_PATTERN.test(key) || SENSITIVE_KEY_NAMES.has(key.toLowerCase())) return true;
   const isTokenCount = typeof value === "number" && TOKEN_COUNT_KEY_PATTERN.test(key);
   return TOKEN_KEY_PATTERN.test(key) && !isTokenCount;
@@ -98,9 +101,11 @@ export function redact(fields: LogFields): Record<string, unknown> {
 
 function toJsonLine(head: LogFields, fields: LogFields | undefined): string {
   try {
-    const extra = Object.entries(fields ? redact(fields) : {}).filter(
-      ([key]) => !HEAD_KEYS.has(key),
-    );
+    // A field named like a head key is kept as `field_<name>`, so it never overwrites the head.
+    const extra = Object.entries(fields ? redact(fields) : {}).map(([key, value]) => [
+      HEAD_KEYS.has(key) ? `field_${key}` : key,
+      value,
+    ]);
     return JSON.stringify({ ...head, ...Object.fromEntries(extra) });
   } catch {
     // A hostile value (throwing getter, revoked proxy, failing toJSON) must not lose the event.

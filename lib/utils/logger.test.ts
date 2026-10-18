@@ -111,7 +111,7 @@ describe("createLogger", () => {
     expect(linesOf(stdout).map((line) => line.msg)).toEqual(["shown"]);
   });
 
-  it("keeps the head when fields reuse its names", () => {
+  it("keeps fields that reuse a head name under field_<name>, leaving the head intact", () => {
     const { stdout } = captureConsole();
 
     createLogger("api").info("real", {
@@ -131,6 +131,12 @@ describe("createLogger", () => {
       msg: "real",
       env: "test",
       version: APP_VERSION,
+      field_ts: "x",
+      field_level: "error",
+      field_scope: "other",
+      field_msg: "fake",
+      field_env: "e",
+      field_version: "v",
       n: 1,
     });
     expect(line?.ts).not.toBe("x");
@@ -254,6 +260,24 @@ describe("redact", () => {
       maxTokens: "[redacted]",
       nextPageToken: "[redacted]",
       apiKeyTokens: "[redacted]",
+    });
+  });
+
+  it("keeps booleans, null and undefined under sensitive names (health reports keys as booleans)", () => {
+    const fields = {
+      keyConfigured: true,
+      signingKeyConfigured: false,
+      apiKey: null,
+      sessionToken: undefined,
+    };
+
+    const redacted = redact(fields);
+
+    expect(redacted).toStrictEqual({
+      keyConfigured: true,
+      signingKeyConfigured: false,
+      apiKey: null,
+      sessionToken: undefined,
     });
   });
 

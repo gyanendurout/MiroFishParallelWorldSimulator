@@ -54,11 +54,13 @@ const eslintConfig = defineConfig([
   },
   { files: ["lib/utils/logger.ts", "scripts/**"], rules: { "no-console": "off" } },
   {
-    // The integration setup (TESTING.md section 4.2) pins the test environment before clearEnvCache().
+    // Test setup files pin the test environment: tests/setup/env.ts (every test file) and the
+    // integration setup of TESTING.md section 4.2.
     files: [
       "lib/config/**",
       "scripts/**",
       "*.config.{js,mjs,cjs,ts,mts}",
+      "tests/setup/**",
       "tests/integration/setup.ts",
     ],
     rules: { "no-restricted-properties": "off" },

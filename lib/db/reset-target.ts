@@ -2,6 +2,8 @@ import path from "node:path";
 
 import type { Env } from "@/lib/config/env";
 
+import { onDiskPath } from "./paths";
+
 export type ResetTarget =
   | { readonly kind: "remove"; readonly dir: string }
   | { readonly kind: "skip"; readonly reason: string }
@@ -9,15 +11,7 @@ export type ResetTarget =
 
 /** Local databases live under `<project>/.data` (gitignored); nothing outside it is ever deleted. */
 const DATA_DIR = ".data";
-/** PGlite treats `file://<path>` as the on-disk path after the prefix (no URL decoding). */
-const FILE_SCHEME = "file://";
 const LOCK_ERROR_CODES: ReadonlySet<string> = new Set(["EBUSY", "EPERM"]);
-
-/** The filesystem path behind PGLITE_DIR, or null for in-memory and browser stores (memory://, idb://). */
-function onDiskPath(pgliteDir: string): string | null {
-  if (pgliteDir.startsWith(FILE_SCHEME)) return pgliteDir.slice(FILE_SCHEME.length);
-  return pgliteDir.includes("://") ? null : pgliteDir;
-}
 
 function isStrictlyInside(parent: string, child: string): boolean {
   const relative = path.relative(parent, child);
@@ -52,7 +46,7 @@ export function resolveResetTarget(env: Env, projectRoot: string): ResetTarget {
   if (!isStrictlyInside(dataRoot, dir)) {
     return {
       kind: "refuse",
-      reason: `PGLITE_DIR resolves to ${dir}, which is not inside ${dataRoot}; delete it by hand`,
+      reason: `PGLITE_DIR resolves to ${dir}; it must be a subdirectory of ${dataRoot} (delete anything else by hand)`,
     };
   }
   return { kind: "remove", dir };
