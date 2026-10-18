@@ -83,3 +83,6 @@ export interface JobRuntime<E = unknown> {
   createEngine(): Promise<E>;
   createProgress(subject: JobSubject): ProgressReporter;
 }
+
+/** The process-wide driver for JOB_DRIVER (implementation in ./runtime.ts, which needs the drivers). */
+export { getJobDriver, resetJobDriver } from "./runtime";
