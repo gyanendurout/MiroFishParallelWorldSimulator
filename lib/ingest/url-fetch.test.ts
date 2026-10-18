@@ -1,0 +1,188 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { gzipSync } from "node:zlib";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { isBlockedAddress } from "./ip-policy";
+import {
+  DEFAULT_FETCH_DEPS,
+  fetchUrl,
+  fetchUrlSafely,
+  redirectTarget,
+  type FetchDeps,
+} from "./url-fetch";
+
+const SIX_MB = 6 * 1024 * 1024;
+type Route = (req: IncomingMessage, res: ServerResponse) => void;
+
+const send =
+  (status: number, headers: Record<string, string>, body: string | Buffer = ""): Route =>
+  (_req, res) => {
+    res.writeHead(status, headers);
+    res.end(body);
+  };
+
+const ROUTES: Readonly<Record<string, Route>> = {
+  "/article": send(200, { "content-type": "text/html; charset=utf-8" }, "<p>Apex costs $249</p>"),
+  "/review": send(
+    200,
+    { "content-type": "application/xhtml+xml" },
+    "<html><head><title>Apex review</title></head><body><nav>Home</nav><article><h1>Apex review</h1><p>The Apex costs $249 and the grip runs thin.</p><p>Fieldhouse stocks it from March.</p></article></body></html>",
+  ),
+  "/notes.md": send(200, { "content-type": "text/markdown" }, "# Apex"),
+  "/image": send(200, { "content-type": "image/png" }, "png"),
+  "/to-article": send(302, { location: "/article" }),
+  "/to-internal": send(302, { location: "http://internal.test/admin" }),
+  "/to-metadata": send(301, { location: "http://169.254.169.254/latest/meta-data/" }),
+  "/loop": send(302, { location: "/loop" }),
+  "/declared-big": send(200, { "content-type": "text/plain", "content-length": String(SIX_MB) }),
+  "/gzip-bomb": send(
+    200,
+    { "content-type": "text/plain", "content-encoding": "gzip" },
+    gzipSync(Buffer.alloc(SIX_MB, "a")),
+  ),
+  "/streamed-big": (_req, res) => {
+    res.writeHead(200, { "content-type": "text/plain" });
+    const piece = "a".repeat(64 * 1024);
+    for (let sent = 0; sent < SIX_MB; sent += piece.length) res.write(piece);
+    res.end();
+  },
+  "/slow": () => undefined,
+};
+
+/** The loopback test server stands in for a public host; every other address keeps the real policy. */
+const HOSTS: Readonly<Record<string, string>> = {
+  "public.test": "127.0.0.1",
+  "internal.test": "10.0.0.5",
+};
+const testDeps: Partial<FetchDeps> = {
+  resolve: async (host) => {
+    const address = HOSTS[host];
+    return address ? [{ address, family: 4 }] : [];
+  },
+  isBlocked: (address) => address !== "127.0.0.1" && isBlockedAddress(address),
+  ports: "any",
+};
+
+let server: Server;
+let base = "";
+
+beforeAll(async () => {
+  server = createServer((req, res) => {
+    const route = ROUTES[new URL(req.url ?? "/", "http://x").pathname];
+    if (route) route(req, res);
+    else send(404, {})(req, res);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  base = `http://public.test:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(async () => {
+  server.closeAllConnections();
+  await new Promise((resolve) => server.close(resolve));
+});
+
+const refused = (reason: string) => ({ code: "VALIDATION", details: { reason } });
+
+describe("fetchUrl SSRF guard (FR-SEED-04, ARCHITECTURE.md section 10.2)", () => {
+  it.each(["http://127.0.0.1/", "http://10.0.0.5/", "http://169.254.169.254/", "http://[::1]/"])(
+    "refuses %s before connecting",
+    async (url) => {
+      await expect(fetchUrl(url)).rejects.toMatchObject(refused("blocked_address"));
+    },
+  );
+
+  it("refuses a public URL that redirects to a blocked address", async () => {
+    await expect(fetchUrl(`${base}/to-metadata`, testDeps)).rejects.toMatchObject(
+      refused("blocked_address"),
+    );
+    await expect(fetchUrl(`${base}/to-internal`, testDeps)).rejects.toMatchObject(
+      refused("blocked_address"),
+    );
+  });
+
+  it.each([
+    "ftp://example.com/file.txt",
+    "file:///etc/passwd",
+    "http://user:secret@example.com/",
+    "http://example.com:22/",
+    "http://localhost/",
+    "http://metadata.google.internal/",
+  ])("refuses %s by scheme, credentials, port or host name", async (url) => {
+    await expect(fetchUrl(url)).rejects.toMatchObject(refused("blocked_address"));
+  });
+
+  it("never follows a redirect from https down to http", () => {
+    const from = new URL("https://news.example.com/a");
+
+    expect(() => redirectTarget(from, "http://news.example.com/b", { ports: "any" })).toThrow(
+      "This address can't be fetched.",
+    );
+    expect(redirectTarget(from, "/b", { ports: "any" }).toString()).toBe(
+      "https://news.example.com/b",
+    );
+  });
+});
+
+describe("fetchUrl transport limits", () => {
+  it("uses the documented defaults: 10 s, 5 MB, 3 redirects, ports 80/443/8080/8443", () => {
+    expect(DEFAULT_FETCH_DEPS).toMatchObject({
+      timeoutMs: 10_000,
+      maxBytes: 5_242_880,
+      maxRedirects: 3,
+      ports: [80, 443, 8080, 8443],
+    });
+  });
+
+  it("follows a redirect and returns the final URL with the decoded text", async () => {
+    const page = await fetchUrl(`${base}/to-article`, testDeps);
+
+    expect(page).toMatchObject({
+      finalUrl: `${base}/article`,
+      contentType: "text/html",
+      text: "<p>Apex costs $249</p>",
+      redirects: 1,
+    });
+  });
+
+  it("gives up after 3 redirects", async () => {
+    await expect(fetchUrl(`${base}/loop`, testDeps)).rejects.toMatchObject(refused("fetch_failed"));
+  });
+
+  it("times out a server that never answers", async () => {
+    await expect(fetchUrl(`${base}/slow`, { ...testDeps, timeoutMs: 300 })).rejects.toMatchObject(
+      refused("fetch_timeout"),
+    );
+  });
+
+  it.each(["/declared-big", "/streamed-big", "/gzip-bomb"])(
+    "caps %s at 5 MB with 413 LIMIT_EXCEEDED",
+    async (path) => {
+      await expect(fetchUrl(`${base}${path}`, testDeps)).rejects.toMatchObject({
+        code: "LIMIT_EXCEEDED",
+        status: 413,
+        details: { reason: "response_too_large", max: 5_242_880 },
+      });
+    },
+  );
+
+  it("returns readable article text for a URL seed", async () => {
+    const seed = await fetchUrlSafely(`${base}/review`, testDeps);
+
+    expect(seed).toMatchObject({ title: "Apex review", contentType: "application/xhtml+xml" });
+    expect(seed.text).toContain("The Apex costs $249 and the grip runs thin.");
+    expect(seed.text).not.toContain("Home");
+    expect(seed.fetchedAt).toBeInstanceOf(Date);
+  });
+
+  it("accepts only HTML, XHTML, plain text and Markdown responses", async () => {
+    await expect(fetchUrl(`${base}/image`, testDeps)).rejects.toMatchObject(
+      refused("unsupported_content_type"),
+    );
+    await expect(fetchUrl(`${base}/notes.md`, testDeps)).resolves.toMatchObject({
+      contentType: "text/markdown",
+      text: "# Apex",
+    });
+  });
+});
