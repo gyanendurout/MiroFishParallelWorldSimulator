@@ -138,3 +138,11 @@ Minor (do in the same task): M1 clear cached rejected `refs` in progress reporte
 - Phase 3: merge settings with an `undefined`-dropping helper and parse R1/R4 bodies with `ScenarioSettingsPatchSchema.strict()`.
 - Gates: `pnpm check` now runs `test:coverage`; CLAUDE.md gate list updated. Per-folder thresholds for `lib/db/**` and `lib/jobs/**` are a Phase 5 item.
 - Doc nits: `acceptsSampling` uses substring matching like the SDK; `MAX_PROVIDER_RETRY_AFTER_S` lives in `lib/jobs/drivers/inngest.ts`.
+
+## Rulings after Phase 2 G1 (T2.0, T2.1a–c landed: 2815902, 1ef10f0, e0086b7, c7f8b9d, ba16f11)
+- `llm.ledger_write_failed`: the ledger sink retries the insert once (short backoff); if it still fails, the per-step AI client's warning handler (T2.11c per-step context, which knows the run/group/world ids) writes a `warn` job event `{ costUsd, model, attempt, errorMessage }` AND charges the cost to the step's run/group/world. DATA_MODEL §4.21 invariant becomes `cost_usd >= sum(llm_calls)`; any difference is explained by `llm.ledger_write_failed` events (update DATA_MODEL in T2.11c, docs-first).
+- Knowledge pipeline: `merge-entities` writes the merged graph (plan D4); `finalize` only transitions status and writes the summary event. T2.2e updates ENGINE §2.3 step 8 first.
+- Step names stay kebab-case without `_` or `%` (`llmCalls.sumByRef` matches prefixes with SQL `LIKE`).
+- Registry is 112 keys + `transaction` after T2.1c (11 engine gap-fill methods). Migration 0002 (`kg_chunk_extractions`) is additive; no local reset needed.
+- ESLint: `process.env` ban preserved via `PROCESS_ENV_RESTRICTION`; `lib/engine/**` and `lib/ai/mock/**` also forbid `Math.random`, `Date.now`, `new Date()` (clock/rng injected).
+- G2 (T2.2a–e) also owns the `lib/ai/structured.ts` hygiene items from the T1.7 review and a formatting-only commit for `tests/integration/contracts/phase1.test.ts` and `lib/engine/random.test.ts`.
