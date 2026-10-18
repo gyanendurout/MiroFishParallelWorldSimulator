@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest";
+
+import { LLM_PURPOSES } from "@/lib/engine/schemas/enums";
+
+import { parseEnv } from "./env";
+import {
+  ALLOWED_MODELS,
+  PURPOSE_SETTINGS,
+  allowedModels,
+  modelForRole,
+  temperatureFor,
+} from "./models";
+
+describe("purpose settings (ENGINE.md section 0.4)", () => {
+  it.each(LLM_PURPOSES)("%s has an explicit, positive maxOutputTokens (FR-COST-08)", (purpose) => {
+    expect(PURPOSE_SETTINGS[purpose].maxOutputTokens).toBeGreaterThan(0);
+    expect(PURPOSE_SETTINGS[purpose].maxOutputTokens).toBeLessThanOrEqual(6_000);
+  });
+
+  it("uses low effort for every agent-model purpose and medium otherwise", () => {
+    for (const settings of Object.values(PURPOSE_SETTINGS)) {
+      expect(settings.effort).toBe(settings.role === "agent" ? "low" : "medium");
+    }
+  });
+
+  it("maps roles to the configured model ids", () => {
+    const env = parseEnv({ AI_MODEL_AGENT: "claude-opus-5-5" });
+
+    expect(modelForRole(env, "agent")).toBe("claude-opus-5-5");
+    expect(modelForRole(env, "writer")).toBe("claude-sonnet-5-5");
+    expect(ALLOWED_MODELS).toContain("claude-haiku-5-5");
+    expect(allowedModels(parseEnv({ AI_MODEL_AGENT: "gpt-5-mini" }))).toContain("gpt-5-mini");
+  });
+
+  it("applies role temperatures only to purposes that use the role default", () => {
+    const env = parseEnv({ AGENT_TEMPERATURE: "0.5", ANALYST_TEMPERATURE: "0.2" });
+
+    expect(temperatureFor(env, "agent_turn")).toBe(0.5);
+    expect(temperatureFor(env, "memory_summary")).toBe(0.3);
+    expect(temperatureFor(env, "interview_chat")).toBe(0.8);
+    expect(temperatureFor(env, "narratives")).toBe(0.2);
+    expect(temperatureFor(env, "kg_extract")).toBe(0);
+  });
+});
