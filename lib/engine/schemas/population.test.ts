@@ -367,6 +367,11 @@ describe("normalizePopulationSpec caps and keys", () => {
 });
 
 describe("normalizePopulationSpec with library and user segments", () => {
+  const WEST: RawSegment["demographics"] = {
+    ageRange: { min: 30, max: 40 },
+    regions: ["US-West"],
+    incomeBand: "high",
+  };
   const SHARES = [0.3, 0.2, 0.2, 0.15, 0.15];
   const userSegments: FixedSegment[] = ["A", "B", "C", "D", "E"].map((letter, i) => ({
     name: `Seg ${letter}`,
@@ -400,11 +405,8 @@ describe("normalizePopulationSpec with library and user segments", () => {
 
   it("completes a user segment from the model segment with the same name", () => {
     const segments = [
-      rawSegment("AA"),
-      rawSegment("BB", {
-        name: "seg a",
-        demographics: { ageRange: { min: 30, max: 40 }, regions: ["US-West"], incomeBand: "high" },
-      }),
+      rawSegment("AA", { name: "seg b", demographics: { ...WEST, incomeBand: "low" } }),
+      rawSegment("BB", { name: "seg a", demographics: WEST }),
       rawSegment("CC"),
       rawSegment("DD"),
       rawSegment("EE"),
@@ -421,7 +423,31 @@ describe("normalizePopulationSpec with library and user segments", () => {
       name: "Seg A",
       demographics: { ageRange: [30, 40], regions: ["US-West"], incomeBand: "high" },
     });
+    expect(spec.segments[1]).toMatchObject({ id: "SEG_B", demographics: { incomeBand: "low" } });
     expect(repairs).not.toContain("segment_filled_from_source");
+  });
+
+  it("never hands a model segment matched by name to another segment by position", () => {
+    // Arrange: the model segment at position 1 is named like user segment 0.
+    const segments = ["AA", "BB", "CC", "DD", "EE"].map((id, i) =>
+      rawSegment(id, i === 1 ? { name: "seg a", demographics: WEST } : {}),
+    );
+
+    // Act
+    const { spec, repairs } = normalizePopulationSpec(rawSpec({ segments }), {
+      ...seeds,
+      source: "user",
+      fixedSegments: userSegments,
+    });
+
+    // Assert: segment B finds no free model segment, so it is completed from its own fields.
+    expect(spec.segments[0]?.demographics.regions).toEqual(["US-West"]);
+    expect(spec.segments[1]).toMatchObject({
+      id: "SEG_B",
+      demographics: { ageRange: [18, 75], regions: ["US"], incomeBand: "middle" },
+    });
+    expect(spec.segments[2]?.demographics.regions).toEqual(["US-South"]);
+    expect(repairs).toContain("segment_filled_from_source");
   });
 
   it("completes library segments even when the model wrote none", () => {
@@ -445,6 +471,7 @@ describe("normalizePopulationSpec with library and user segments", () => {
       ["VALUE", 0.2, 0.1],
     ]);
     expect(spec.segments.filter((s) => s.isSkeptic).map((s) => s.id)).toEqual(["NEW"]);
-    expect(repairs).toContain("segment_filled_from_source");
+    // Library segments are complete by design: the normal library path logs no fill repair.
+    expect(repairs).not.toContain("segment_filled_from_source");
   });
 });

@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, max, notInArray, sql } from "drizzle-orm";
+import { and, count, eq, inArray, max, sql } from "drizzle-orm";
 
 import type { Database } from "../client";
 import { llmCalls } from "../schema";
@@ -25,11 +25,15 @@ export async function sumRunCost(
   return { costUsd: row?.costUsd ?? 0, calls: row?.calls ?? 0 };
 }
 
-/** Latest successful and failed real-provider calls, for the health report (API.md section 4.2). */
+/**
+ * Latest successful and failed real-provider calls, for the health report (API.md section 4.2). The
+ * provider filter is written like the predicate of `llm_calls_real_created_idx`, so each lookup is a
+ * short scan of that partial index even when every row is a mock call.
+ */
 export async function lastCallOutcomes(
   db: Database,
 ): Promise<{ lastSuccessAt: Date | null; lastErrorAt: Date | null }> {
-  const real = notInArray(llmCalls.provider, ["mock"]);
+  const real = sql`${llmCalls.provider} <> 'mock'`;
   const [ok] = await db
     .select({ at: max(llmCalls.createdAt) })
     .from(llmCalls)

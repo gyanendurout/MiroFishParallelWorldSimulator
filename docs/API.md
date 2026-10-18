@@ -147,7 +147,7 @@ CreateScenarioBody = z.object({
   title: z.string().trim().min(1).max(120).optional(), // default: question truncated to 80 chars
   description: z.string().max(2000).optional(),
   subjectHint: z.string().max(80).optional(),
-  settings: ScenarioSettingsBaseSchema.partial().optional() // defaults from the template (EN §3.3); the merged settings must pass ScenarioSettingsSchema (DM §5)
+  settings: ScenarioSettingsPatchSchema.optional() // no defaults; { ...scenarioTemplateDefaults(template), ...settings } (EN §3.3) must pass ScenarioSettingsSchema (DM §5)
 })
 ```
 Response 201 `{ scenario: ScenarioDto }` (200 with `replayed: true` on a repeated `requestId`). Side effects: row in `scenarios` (`draft`), job event `scenario.created`. Errors: `VALIDATION`.
@@ -158,7 +158,7 @@ Response 201 `{ scenario: ScenarioDto }` (200 with `replayed: true` on a repeate
 // response
 { "ok": true, "data": { "scenario": { "id": "0192f1c4-…", "title": "How will the pickleball community react to our new foam paddle…",
   "status": "draft", "template": "launch_pricing", "settings": { "populationSize": 80, "segmentSource": "seeds",
-  "defaultReportTemplate": "launch_pricing_memo", "defaultSchedule": { "kind": "preset", "preset": "launch-week" } },
+  "defaultReportTemplate": "launch_pricing_memo", "defaultPreset": "standard" },
   "knowledgeStale": false, "counts": { "seeds": 0, "worlds": 0, "runGroups": 0, "reports": 0, "interviews": 0 }, "costUsd": 0 } } }
 ```
 
@@ -169,7 +169,7 @@ Response `{ items: ScenarioSummaryDto[]; nextCursor }`, ordered by `updated_at d
 Response `{ scenario: ScenarioDto; seeds: SeedDto[]; worlds: WorldSummaryDto[]; runGroups: RunGroupSummaryDto[]; reports: ReportSummaryDto[]; interviews: InterviewSummaryDto[] }`. `ScenarioDto` includes `progress` (extraction chunks done/total) and `error`. `SeedDto = { id, kind, title, filename, sourceUrl, finalUrl, fetchedAt, byteSize, charCount, wordCount, parseWarnings, extractedAt, createdAt }` (never `content_text`; a 500-char `preview` is included).
 
 ### R4 `PATCH /api/scenarios/:id`
-Body: any of `title`, `description`, `subjectHint`, `settings` (partial, deep-merged) and — only while the scenario has no world — `question`, `template`. Response `{ scenario }`. Errors: `CONFLICT` (`reason: "locked_after_world"`) when question/template change after a world exists; `VALIDATION`.
+Body: any of `title`, `description`, `subjectHint`, `settings` (`ScenarioSettingsPatchSchema`: no defaults, merged over the stored settings as `{ ...stored, ...settings }`, so unsent fields keep their stored values; the result must pass `ScenarioSettingsSchema`) and — only while the scenario has no world — `question`, `template`. Response `{ scenario }`. Errors: `CONFLICT` (`reason: "locked_after_world"`) when question/template change after a world exists; `VALIDATION`.
 
 ### R5 `DELETE /api/scenarios/:id`
 Response `{ deleted: { id: string; rows: Record<string, number> } }` (row counts per table, from a pre-delete count query). Errors: `CONFLICT` (`reason: "jobs_active"`) while any run is queued/running, a world is building, a report is generating or a panel is running (DM §11). Not idempotent by design: a second call returns `NOT_FOUND`.

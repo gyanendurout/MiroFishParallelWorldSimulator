@@ -82,6 +82,7 @@ const REGISTRY = {
   runs: {
     insertMany: runs.insertRuns,
     findById: runs.getRun,
+    findHeader: runs.getRunHeader,
     listByGroup: runs.listRuns,
     update: runs.updateRun,
     transition: runs.transitionRun,
@@ -121,6 +122,8 @@ const REGISTRY = {
     listRecentExposures: posts.listRecentExposures,
     recountCounters: posts.recountPostCounters,
     setHotScores: posts.setHotScores,
+    listTemplates: posts.listSeedTemplates,
+    materializeSeeds: posts.materializeSeedPosts,
   },
   reports: {
     insert: reports.createReport,
@@ -129,6 +132,7 @@ const REGISTRY = {
     findByRequestId: reports.findReportByRequestId,
     listByScenario: reports.listReports,
     update: reports.updateReport,
+    setProgress: reports.setReportProgress,
     upsertSection: reports.upsertReportSection,
     transition: reports.transitionReport,
   },
@@ -141,6 +145,7 @@ const REGISTRY = {
     listByRunGroup: interviews.listInterviewsByRunGroup,
     appendTurns: interviews.appendChatTurns,
     update: interviews.updateInterview,
+    setProgress: interviews.setInterviewProgress,
     transition: interviews.transitionInterview,
   },
   llmCalls: {

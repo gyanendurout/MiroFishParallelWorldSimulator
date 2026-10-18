@@ -138,6 +138,8 @@ export type Band = z.infer<typeof BandSchema>;
  */
 export const ScalarBandsSchema = z.record(ScalarMetricKeyEnum, BandSchema);
 export const SegmentBandsSchema = z.record(SegmentMetricKeyEnum, BandSchema);
+export type ScalarBands = z.infer<typeof ScalarBandsSchema>;
+export type SegmentBands = z.infer<typeof SegmentBandsSchema>;
 
 /** `run_groups.aggregate` (DATA_MODEL.md section 5). */
 export const GroupAggregateSchema = z.object({

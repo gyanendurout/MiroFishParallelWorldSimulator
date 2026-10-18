@@ -6,6 +6,7 @@ import { RunConfigSchema } from "./run";
 import {
   LibrarySharesSchema,
   ScenarioSettingsBaseSchema,
+  ScenarioSettingsPatchSchema,
   ScenarioSettingsSchema,
   UserSegmentsSchema,
 } from "./scenario";
@@ -68,11 +69,31 @@ describe("stored documents", () => {
     ).toBe(true);
   });
 
-  it("offers an unrefined base schema for partial bodies", () => {
-    const partial = ScenarioSettingsBaseSchema.partial();
+  it("parses request settings without defaults, so a merged patch keeps the stored choices", () => {
+    // Arrange
+    const stored = ScenarioSettingsSchema.parse({
+      segmentSource: "library",
+      libraryShares: QUARTERS,
+      defaultPreset: "thorough",
+    });
 
-    expect(partial.safeParse({ populationSize: 120 }).success).toBe(true);
-    expect(partial.safeParse({ populationSize: 5 }).success).toBe(false);
+    // Act
+    const patch = ScenarioSettingsPatchSchema.parse({ populationSize: 120 });
+    const merged = ScenarioSettingsSchema.parse({ ...stored, ...patch });
+
+    // Assert
+    expect(ScenarioSettingsPatchSchema.parse({})).toEqual({});
+    expect(patch).toEqual({ populationSize: 120 });
+    expect(merged).toEqual({ ...stored, populationSize: 120 });
+    expect(merged).toMatchObject({ segmentSource: "library", defaultPreset: "thorough" });
+  });
+
+  it("bounds patched fields like stored ones and keeps the defaults on the base schema", () => {
+    expect(ScenarioSettingsPatchSchema.safeParse({ populationSize: 5 }).success).toBe(false);
+    expect(
+      ScenarioSettingsPatchSchema.safeParse({ libraryShares: { NEW: 50, REG: 50 } }).success,
+    ).toBe(false);
+    expect(ScenarioSettingsBaseSchema.parse({})).toEqual(ScenarioSettingsSchema.parse({}));
   });
 
   it("starts every replica with a valid queued progress", () => {

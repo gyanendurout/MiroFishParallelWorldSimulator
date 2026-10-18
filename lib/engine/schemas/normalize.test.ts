@@ -97,6 +97,19 @@ describe("text scrubbing", () => {
     expect(textList(["\u200B", "real"], 5, 20)).toEqual(["real"]);
   });
 
+  it("strips invisible characters before NFC, so cleaning twice changes nothing", () => {
+    // Arrange: an invisible character between "e" and a combining acute accent.
+    const inputs = ["e\u200B\u0301", "e\u0007\u0301", "Cafe\u2060\u0301 \uFEFF\u0301"];
+
+    // Act
+    const once = inputs.map((input) => cleanText(input));
+
+    // Assert
+    expect(once).toEqual(["\u00E9", "\u00E9", "Caf\u00E9 \u0301"]);
+    expect(once.map((text) => cleanText(text))).toEqual(once);
+    expect(cleanMarkdown(cleanMarkdown("e\u200B\u0301"))).toBe(cleanMarkdown("e\u200B\u0301"));
+  });
+
   it("measures and pads in code points", () => {
     expect(codePointLength("\u{1F600}a")).toBe(2);
     expect(padToCodePoints("\u{1F600}", 2, ".")).toBe("\u{1F600}.");

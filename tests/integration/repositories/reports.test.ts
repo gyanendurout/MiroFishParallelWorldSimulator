@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { createRepositories, type Repositories } from "@/lib/db/repositories";
 import { createTestDb, type TestDatabase } from "@/lib/db/test-db";
+import { ValidationError } from "@/lib/utils/errors";
 import { newId } from "@/lib/utils/ids";
 
 import { NOW, makeRunFixture } from "../helpers/factories";
@@ -320,6 +321,48 @@ describe("report, interview and cascade behaviour", () => {
     });
     expect(await repos.reports.findHeader(newId())).toBeNull();
     expect(await repos.interviews.findHeader(newId())).toBeNull();
+  });
+
+  it("writes job progress in one conditional update, only in the allowed statuses", async () => {
+    // Arrange
+    const { scenario, group, runs } = await makeRunFixture(t.db);
+    const runId = runs[0]?.id ?? "";
+    const report = await repos.reports.insert(newReport(scenario.id, group.id));
+    const panel = await repos.interviews.insert({
+      scenarioId: scenario.id,
+      runGroupId: group.id,
+      runId,
+      kind: "panel",
+      status: "queued",
+      title: "Price panel",
+      promptVersion: "panel-answer@1",
+      seed: 1000,
+    });
+    const progress = { phase: "writing", done: 2, total: 6, updatedAt: NOW.toISOString() };
+
+    // Act
+    const written = await repos.reports.setProgress(report.id, progress, ["queued", "generating"]);
+    const skipped = await repos.reports.setProgress(report.id, { ...progress, done: 3 }, [
+      "generating",
+    ]);
+    const answered = await repos.interviews.setProgress(panel.id, progress, ["queued", "running"]);
+
+    // Assert
+    expect(written).toEqual({ id: report.id, scenarioId: scenario.id, status: "queued", progress });
+    expect(skipped).toBeNull();
+    expect((await repos.reports.findHeader(report.id))?.progress).toEqual(progress);
+    expect(answered).toEqual({
+      id: panel.id,
+      scenarioId: scenario.id,
+      runId,
+      status: "queued",
+      progress,
+    });
+    expect(await repos.reports.setProgress(newId(), progress, ["queued"])).toBeNull();
+    expect(await repos.interviews.setProgress(newId(), progress, ["queued"])).toBeNull();
+    await expect(
+      repos.interviews.setProgress(panel.id, { ...progress, done: -1 }, ["queued"]),
+    ).rejects.toBeInstanceOf(ValidationError);
   });
 
   it("deletes the rows of all 22 domain tables a scenario owns in one statement", async () => {

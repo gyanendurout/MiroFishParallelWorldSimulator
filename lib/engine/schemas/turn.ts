@@ -42,6 +42,7 @@ export const AgentActionSchema = z.union([
 ]);
 export type ContentAction = z.infer<typeof ContentActionSchema>;
 export type SocialAction = z.infer<typeof SocialActionSchema>;
+export type NoneAction = z.infer<typeof NoneActionSchema>;
 export type AgentAction = z.infer<typeof AgentActionSchema>;
 
 export const TurnStateSchema = z.object({

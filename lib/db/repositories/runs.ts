@@ -9,7 +9,7 @@ import { NotFoundError } from "@/lib/utils/errors";
 import type { Database } from "../client";
 import { appMeta, runs } from "../schema";
 import { RUN_TRANSITIONS, TERMINAL_RUN_STATUSES, assertTransition } from "../transitions";
-import { assertSpend, firstOrThrow, parseForWrite } from "./helpers";
+import { assertCount, assertSpend, firstOrThrow, parseForWrite } from "./helpers";
 import { appendStatusChange } from "./job-events";
 
 export type RunRecord = typeof runs.$inferSelect;
@@ -51,6 +51,21 @@ export async function updateRun(db: Database, id: string, patch: RunPatch): Prom
 
 export async function getRun(db: Database, id: string): Promise<RunRecord | null> {
   const [row] = await db.select().from(runs).where(eq(runs.id, id));
+  return row ?? null;
+}
+
+export interface RunHeader {
+  readonly id: string;
+  readonly status: RunStatus;
+  readonly cancelRequested: boolean;
+}
+
+/** Id, status and the cancel flag only: the step guard never reads config, progress or vars. */
+export async function getRunHeader(db: Database, id: string): Promise<RunHeader | null> {
+  const [row] = await db
+    .select({ id: runs.id, status: runs.status, cancelRequested: runs.cancelRequested })
+    .from(runs)
+    .where(eq(runs.id, id));
   return row ?? null;
 }
 
@@ -151,7 +166,7 @@ export async function addRunCost(
   delta: { readonly costUsd: number; readonly llmCalls: number },
 ): Promise<void> {
   assertSpend(delta.costUsd, "run cost");
-  assertSpend(delta.llmCalls, "call count");
+  assertCount(delta.llmCalls, "call count");
   await db
     .update(runs)
     .set({
@@ -174,8 +189,9 @@ const DISPATCH_LOCK_KEY = "dispatch-lock";
 
 /**
  * API.md section 6.4 step 1-2: hands free slots (maxConcurrentRuns minus running or dispatched
- * replicas) to queued replicas in FIFO order. A row lock on app_meta("dispatch-lock") serialises
- * concurrent dispatchers (the transaction pooler allows row locks, not advisory locks).
+ * replicas) to queued replicas in FIFO order (created_at, replica index, then id, so replicas created
+ * in one transaction are ordered deterministically). A row lock on app_meta("dispatch-lock")
+ * serialises concurrent dispatchers (the transaction pooler allows row locks, not advisory locks).
  */
 export async function claimDispatchSlots(
   db: Database,
@@ -205,7 +221,7 @@ export async function claimDispatchSlots(
       .where(
         and(eq(runs.status, "queued"), isNull(runs.dispatchedAt), eq(runs.cancelRequested, false)),
       )
-      .orderBy(asc(runs.createdAt), asc(runs.replicaIndex))
+      .orderBy(asc(runs.createdAt), asc(runs.replicaIndex), asc(runs.id))
       .limit(slots)
       .for("update", { skipLocked: true });
     if (waiting.length === 0) return [];

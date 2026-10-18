@@ -83,3 +83,12 @@ export function assertSpend(value: number, what: string): void {
     field: what,
   });
 }
+
+/** A count delta (calls, rows) is a non-negative whole number: integer columns refuse fractions. */
+export function assertCount(value: number, what: string): void {
+  if (Number.isInteger(value) && value >= 0) return;
+  throw new ValidationError(`The ${what} must be a non-negative whole number.`, {
+    reason: "invalid_amount",
+    field: what,
+  });
+}

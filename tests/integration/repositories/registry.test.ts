@@ -14,8 +14,9 @@ import {
 } from "../helpers/factories";
 
 /**
- * Every registry method (the Phase 1 hand-off plus the T1.1 review's `findHeader` projections), the
- * keys commands and jobs call; each must be a bound function and nothing else may be registered.
+ * Every registry method (the Phase 1 hand-off, the T1.1 review's `findHeader` projections and the
+ * T1.7 closeout's seed copies, progress writes and run header), the keys commands and jobs call;
+ * each must be a bound function and nothing else may be registered.
  */
 const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
   scenarios: [
@@ -54,6 +55,7 @@ const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
   runs: [
     "insertMany",
     "findById",
+    "findHeader",
     "listByGroup",
     "update",
     "transition",
@@ -79,6 +81,8 @@ const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
     "listRecentExposures",
     "recountCounters",
     "setHotScores",
+    "listTemplates",
+    "materializeSeeds",
   ],
   reports: [
     "insert",
@@ -87,6 +91,7 @@ const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
     "findByRequestId",
     "listByScenario",
     "update",
+    "setProgress",
     "upsertSection",
     "transition",
   ],
@@ -99,12 +104,13 @@ const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
     "listByRunGroup",
     "appendTurns",
     "update",
+    "setProgress",
     "transition",
   ],
   llmCalls: ["insertMany", "sumByRun", "lastOutcomes"],
   jobEvents: ["append", "appendStatus", "list", "listByRun"],
 };
-const REGISTRY_METHOD_COUNT = 96;
+const REGISTRY_METHOD_COUNT = 101;
 
 describe("repository registry (ARCHITECTURE.md section 7.3)", () => {
   let t: TestDatabase;

@@ -59,6 +59,8 @@ export const posts = pgTable(
     brandMentions: textList(),
     authorIntent: doublePrecision(),
     likeCount: integer().notNull().default(0),
+    /** A seed post's synthetic initial likes (ENGINE.md section 5.4); the recount adds reactions. */
+    baseLikeCount: smallint().notNull().default(0),
     replyCount: integer().notNull().default(0),
     repostCount: integer().notNull().default(0),
     quoteCount: integer().notNull().default(0),
@@ -82,12 +84,19 @@ export const posts = pgTable(
     uniqueIndex("posts_event_uq")
       .on(t.runId, t.runEventId)
       .where(sql`${t.runEventId} is not null`),
+    index("posts_run_event_idx")
+      .on(t.runEventId)
+      .where(sql`${t.runEventId} is not null`),
     index("posts_seed_idx")
       .on(t.worldId)
       .where(sql`${t.runId} is null`),
     check(
       "posts_title_ck",
       sql`${t.title} is null or (${t.platform} = 'forum' and ${t.parentPostId} is null and char_length(${t.title}) <= 120)`,
+    ),
+    check(
+      "posts_origin_ck",
+      sql`${t.originPostId} is null or (${t.runId} is not null and ${t.kind} = 'seed')`,
     ),
   ],
 ).enableRLS();

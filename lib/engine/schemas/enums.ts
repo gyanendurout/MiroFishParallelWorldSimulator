@@ -3,10 +3,11 @@ import { z } from "zod";
 /**
  * One list per enum (DATA_MODEL.md section 3). lib/db/schema/enums.ts builds the Postgres enums from
  * these arrays, so the database, the API and the engine share a single source. Values are only ever
- * appended (a new migration), never renamed or removed.
+ * appended (a new migration), never renamed or removed. Template and preset lists end in `_IDS`:
+ * `@/lib/templates` exports their definitions as SCENARIO_TEMPLATES, REPORT_TEMPLATES, RUN_PRESETS.
  */
 export const SCENARIO_STATUSES = ["draft", "ingesting", "ready", "failed"] as const;
-export const SCENARIO_TEMPLATES = [
+export const SCENARIO_TEMPLATE_IDS = [
   "launch_pricing",
   "message_test",
   "pr_crisis",
@@ -72,7 +73,7 @@ export const FOLLOW_ORIGINS = ["initial", "simulated"] as const;
 export const NARRATIVE_KINDS = ["narrative", "risk"] as const;
 export const NARRATIVE_STANCES = ["positive", "negative", "mixed", "neutral"] as const;
 export const NARRATIVE_MOMENTA = ["rising", "steady", "fading"] as const;
-export const REPORT_TEMPLATES = [
+export const REPORT_TEMPLATE_IDS = [
   "launch_pricing_memo",
   "price_sensitivity",
   "concept_claims",
@@ -129,7 +130,7 @@ export const PANEL_QUESTION_TYPES = [
   "price_psm",
   "price_gg",
 ] as const;
-export const RUN_PRESETS = ["quick", "standard", "thorough"] as const;
+export const RUN_PRESET_IDS = ["quick", "standard", "thorough"] as const;
 export const SCHEDULE_PRESETS = ["launch-week", "launch-week-extended", "uniform-12h"] as const;
 export const INCOME_BANDS = ["low", "lower_middle", "middle", "upper_middle", "high"] as const;
 export const EXPERIENCE_LEVELS = ["newcomer", "intermediate", "experienced", "expert"] as const;
@@ -146,7 +147,7 @@ export const SUBJECT_KINDS = [
 export const VARIANT_LETTERS = ["A", "B", "C", "D"] as const;
 
 export const ScenarioStatusEnum = z.enum(SCENARIO_STATUSES);
-export const ScenarioTemplateEnum = z.enum(SCENARIO_TEMPLATES);
+export const ScenarioTemplateEnum = z.enum(SCENARIO_TEMPLATE_IDS);
 export const SeedKindEnum = z.enum(SEED_KINDS);
 export const EntityTypeEnum = z.enum(ENTITY_TYPES);
 export const WorldStatusEnum = z.enum(WORLD_STATUSES);
@@ -163,7 +164,7 @@ export const PostKindEnum = z.enum(POST_KINDS);
 export const NarrativeKindEnum = z.enum(NARRATIVE_KINDS);
 export const NarrativeStanceEnum = z.enum(NARRATIVE_STANCES);
 export const NarrativeMomentumEnum = z.enum(NARRATIVE_MOMENTA);
-export const ReportTemplateEnum = z.enum(REPORT_TEMPLATES);
+export const ReportTemplateEnum = z.enum(REPORT_TEMPLATE_IDS);
 export const ReportStatusEnum = z.enum(REPORT_STATUSES);
 export const InterviewKindEnum = z.enum(INTERVIEW_KINDS);
 export const InterviewStatusEnum = z.enum(INTERVIEW_STATUSES);
@@ -176,7 +177,7 @@ export const VerdictValueEnum = z.enum(VERDICTS);
 export const EvidenceGradeEnum = z.enum(EVIDENCE_GRADES);
 export const ChartTypeEnum = z.enum(CHART_TYPES);
 export const PanelQuestionTypeEnum = z.enum(PANEL_QUESTION_TYPES);
-export const RunPresetEnum = z.enum(RUN_PRESETS);
+export const RunPresetEnum = z.enum(RUN_PRESET_IDS);
 export const SchedulePresetEnum = z.enum(SCHEDULE_PRESETS);
 export const IncomeBandEnum = z.enum(INCOME_BANDS);
 export const ExperienceLevelEnum = z.enum(EXPERIENCE_LEVELS);

@@ -22,11 +22,11 @@ import {
   POST_KINDS,
   REACTION_KINDS,
   REPORT_STATUSES,
-  REPORT_TEMPLATES,
+  REPORT_TEMPLATE_IDS,
   ROUND_STATUSES,
   RUN_STATUSES,
   SCENARIO_STATUSES,
-  SCENARIO_TEMPLATES,
+  SCENARIO_TEMPLATE_IDS,
   SEED_KINDS,
   WORLD_SPEC_SOURCES,
   WORLD_STATUSES,
@@ -34,7 +34,7 @@ import {
 
 /** Postgres enums built from the shared arrays (DATA_MODEL.md section 3). */
 export const scenarioStatus = pgEnum("scenario_status", SCENARIO_STATUSES);
-export const scenarioTemplate = pgEnum("scenario_template", SCENARIO_TEMPLATES);
+export const scenarioTemplate = pgEnum("scenario_template", SCENARIO_TEMPLATE_IDS);
 export const seedKind = pgEnum("seed_kind", SEED_KINDS);
 export const entityType = pgEnum("entity_type", ENTITY_TYPES);
 export const worldStatus = pgEnum("world_status", WORLD_STATUSES);
@@ -53,7 +53,7 @@ export const followOrigin = pgEnum("follow_origin", FOLLOW_ORIGINS);
 export const narrativeKind = pgEnum("narrative_kind", NARRATIVE_KINDS);
 export const narrativeStance = pgEnum("narrative_stance", NARRATIVE_STANCES);
 export const narrativeMomentum = pgEnum("narrative_momentum", NARRATIVE_MOMENTA);
-export const reportTemplate = pgEnum("report_template", REPORT_TEMPLATES);
+export const reportTemplate = pgEnum("report_template", REPORT_TEMPLATE_IDS);
 export const reportStatus = pgEnum("report_status", REPORT_STATUSES);
 export const interviewKind = pgEnum("interview_kind", INTERVIEW_KINDS);
 export const interviewStatus = pgEnum("interview_status", INTERVIEW_STATUSES);

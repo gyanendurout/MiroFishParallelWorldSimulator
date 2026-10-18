@@ -5,6 +5,7 @@ import { JOB_LIMITS } from "@/lib/config/limits";
 import { getDb, type Database } from "@/lib/db/client";
 import { createRepositories, type Repositories } from "@/lib/db/repositories";
 import { JobProgressSchema, type JobProgress } from "@/lib/engine/schemas/common";
+import type { InterviewStatus, ReportStatus } from "@/lib/engine/schemas/enums";
 import type { RunProgress } from "@/lib/engine/schemas/progress";
 import { ConflictError, NotFoundError } from "@/lib/utils/errors";
 
@@ -60,6 +61,10 @@ const merged = (current: JobProgress | null, patch: Record<string, Json>, now: D
     updatedAt: now.toISOString(),
   });
 
+/** Report and interview states that accept progress; the conditional UPDATE re-checks them. */
+const REPORT_WORKING: readonly ReportStatus[] = ["queued", "generating"];
+const INTERVIEW_WORKING: readonly InterviewStatus[] = ["queued", "running"];
+
 /** JobProgress writes for non-run subjects; skipped once the subject left its working states. */
 async function updateJobProgress(
   repos: Repositories,
@@ -86,18 +91,22 @@ async function updateJobProgress(
     }
     case "report": {
       const report = await repos.reports.findHeader(subject.id);
-      if (report && (report.status === "queued" || report.status === "generating"))
-        await repos.reports.update(subject.id, {
-          progress: merged(report.progress, patch, now),
-        });
+      if (report && REPORT_WORKING.includes(report.status))
+        await repos.reports.setProgress(
+          subject.id,
+          merged(report.progress, patch, now),
+          REPORT_WORKING,
+        );
       return;
     }
     case "interview": {
       const interview = await repos.interviews.findHeader(subject.id);
-      if (interview && (interview.status === "queued" || interview.status === "running"))
-        await repos.interviews.update(subject.id, {
-          progress: merged(interview.progress, patch, now),
-        });
+      if (interview && INTERVIEW_WORKING.includes(interview.status))
+        await repos.interviews.setProgress(
+          subject.id,
+          merged(interview.progress, patch, now),
+          INTERVIEW_WORKING,
+        );
       return;
     }
     case "run":
@@ -162,9 +171,12 @@ export class JobCancelledError extends ConflictError {
   }
 }
 
-/** Every run step starts with this (API.md section 6.2), so both drivers stop at the same boundary. */
+/**
+ * Every run step starts with this (API.md section 6.2), so both drivers stop at the same boundary.
+ * It reads the run header only (id, status, cancel flag), never config or progress.
+ */
 export async function assertNotCancelled(db: Database, runId: string): Promise<void> {
-  const run = await createRepositories(db).runs.findById(runId);
+  const run = await createRepositories(db).runs.findHeader(runId);
   if (!run) throw new NotFoundError("Run");
   if (run.cancelRequested || run.status === "cancelled") throw new JobCancelledError(runId);
 }

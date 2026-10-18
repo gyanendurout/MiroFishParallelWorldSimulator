@@ -61,6 +61,8 @@ export const interviews = pgTable(
   (t) => [
     index("interviews_group_idx").on(t.runGroupId, t.createdAt.desc().nullsFirst()),
     index("interviews_run_idx").on(t.runId),
+    index("interviews_scenario_idx").on(t.scenarioId),
+    index("interviews_agent_idx").on(t.agentId),
     uniqueIndex("interviews_request_uq")
       .on(t.requestId)
       .where(sql`${t.requestId} is not null`),

@@ -1,6 +1,9 @@
+import { drizzle } from "drizzle-orm/pglite";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { createRepositories, type Repositories } from "@/lib/db/repositories";
+import { DRIZZLE_OPTIONS } from "@/lib/db/client";
+import { createRepositories, type NewLlmCall, type Repositories } from "@/lib/db/repositories";
+import { lastCallOutcomes } from "@/lib/db/repositories/llm-calls";
 import { seedTextStats } from "@/lib/db/repositories/seed-documents";
 import { createTestDb, type TestDatabase } from "@/lib/db/test-db";
 import { newId } from "@/lib/utils/ids";
@@ -10,6 +13,25 @@ import { NOW, makeRunFixture, makeScenario } from "../helpers/factories";
 const LIMITS = { maxSeeds: 20, maxSeedChars: 300_000 };
 /** Idempotency keys are client-generated UUIDs (API.md section 1.5). */
 const REQUEST = { world: newId(), report: newId(), panel: newId() };
+/** Mock-only traffic large enough for the planner to prefer an index over a scan. */
+const MOCK_CALLS = 200;
+
+const llmCall = (
+  scenarioId: string,
+  runId: string,
+  provider: string,
+  status: "ok" | "failed",
+): NewLlmCall => ({
+  scenarioId,
+  refType: "run",
+  refId: runId,
+  role: "agent",
+  purpose: "agent_turn",
+  provider,
+  model: "claude-haiku-5-5",
+  promptVersion: "agent-turn@1",
+  status,
+});
 
 describe("repository lookups, lists and patches", () => {
   let t: TestDatabase;
@@ -173,17 +195,8 @@ describe("repository lookups, lists and patches", () => {
 
   it("reports the latest real-provider success and failure, ignoring mock calls", async () => {
     const { scenario, runs } = await makeRunFixture(t.db);
-    const call = (provider: string, status: "ok" | "failed") => ({
-      scenarioId: scenario.id,
-      refType: "run" as const,
-      refId: runs[0]?.id ?? "",
-      role: "agent" as const,
-      purpose: "agent_turn" as const,
-      provider,
-      model: "claude-haiku-5-5",
-      promptVersion: "agent-turn@1",
-      status,
-    });
+    const call = (provider: string, status: "ok" | "failed") =>
+      llmCall(scenario.id, runs[0]?.id ?? "", provider, status);
 
     expect(await repos.llmCalls.lastOutcomes()).toEqual({
       lastSuccessAt: null,
@@ -194,6 +207,37 @@ describe("repository lookups, lists and patches", () => {
 
     expect(outcome.lastSuccessAt).toBeNull();
     expect(outcome.lastErrorAt).toBeInstanceOf(Date);
+  });
+
+  it("reads the latest real-provider outcomes through the partial index among mock calls", async () => {
+    // Arrange: mock-only traffic, and every statement lastOutcomes sends.
+    const { scenario, runs } = await makeRunFixture(t.db);
+    const mock = llmCall(scenario.id, runs[0]?.id ?? "", "mock", "ok");
+    await repos.llmCalls.insertMany(Array.from({ length: MOCK_CALLS }, () => mock));
+    await t.client.exec("analyze llm_calls");
+    const sent: { sql: string; params: unknown[] }[] = [];
+    const logger = {
+      logQuery: (sql: string, params: unknown[]) => void sent.push({ sql, params }),
+    };
+    await lastCallOutcomes(drizzle({ client: t.client, ...DRIZZLE_OPTIONS, logger }));
+
+    // Act: plan each statement with sequential scans ruled out, so only index choices compete.
+    const plans = await t.client.transaction(async (tx) => {
+      await tx.exec("set local enable_seqscan = off");
+      const texts: string[] = [];
+      for (const statement of sent) {
+        const { rows } = await tx.query<{ "QUERY PLAN": string }>(
+          `explain ${statement.sql}`,
+          statement.params,
+        );
+        texts.push(rows.map((row) => row["QUERY PLAN"]).join("\n"));
+      }
+      return texts;
+    });
+
+    // Assert
+    expect(plans).toHaveLength(2);
+    expect(plans.filter((plan) => !plan.includes("llm_calls_real_created_idx"))).toEqual([]);
   });
 
   it("lists round ranges, an agent's state history (latest first) and stores hot scores", async () => {

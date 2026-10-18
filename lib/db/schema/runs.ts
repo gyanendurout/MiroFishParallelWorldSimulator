@@ -134,6 +134,7 @@ export const runs = pgTable(
       .on(t.status, t.dispatchedAt)
       .where(sql`${t.status} in ('queued', 'running')`),
     index("runs_world_idx").on(t.worldId),
+    index("runs_scenario_idx").on(t.scenarioId),
     costCheck("runs", t.costUsd),
   ],
 ).enableRLS();

@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 
 import {
   ErrorInfoSchema,
@@ -131,6 +131,26 @@ export async function getReportHeader(db: Database, id: string): Promise<ReportH
     .where(eq(reports.id, id));
   if (!row) return null;
   return { ...row, progress: parseOptional(JobProgressSchema, row.progress, "reports.progress") };
+}
+
+/**
+ * Job progress in one conditional UPDATE: written only while the report is in one of `statuses`, so
+ * a late progress write never lands after a terminal transition. Returns the header, or null when
+ * the report is missing or in another status; the documents are neither read nor parsed.
+ */
+export async function setReportProgress(
+  db: Database,
+  id: string,
+  progress: JobProgress,
+  statuses: readonly ReportStatus[],
+): Promise<ReportHeader | null> {
+  const checked = parseForWrite(JobProgressSchema, progress);
+  const [row] = await db
+    .update(reports)
+    .set({ progress: checked })
+    .where(and(eq(reports.id, id), inArray(reports.status, [...statuses])))
+    .returning({ id: reports.id, scenarioId: reports.scenarioId, status: reports.status });
+  return row ? { ...row, progress: checked } : null;
 }
 
 export async function findReportByRequestId(

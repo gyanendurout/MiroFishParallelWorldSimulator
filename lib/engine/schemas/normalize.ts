@@ -35,13 +35,17 @@ const CONTROL_CHARACTERS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F
 /** Zero-width space, non-joiner and joiner, word joiner and the byte-order mark. */
 const ZERO_WIDTH_CHARACTERS = /[\u200B-\u200D\u2060\uFEFF]/g;
 
-/** Well-formed (a lone surrogate becomes U+FFFD), NFC, without control or zero-width characters. */
+/**
+ * Well-formed (a lone surrogate becomes U+FFFD), without control or zero-width characters, then NFC.
+ * Stripping first lets NFC compose across a removed character ("e", U+200B, U+0301 becomes "é"),
+ * so scrubbing is idempotent.
+ */
 function scrub(text: string): string {
   return text
     .toWellFormed()
-    .normalize("NFC")
     .replace(CONTROL_CHARACTERS, "")
-    .replace(ZERO_WIDTH_CHARACTERS, "");
+    .replace(ZERO_WIDTH_CHARACTERS, "")
+    .normalize("NFC");
 }
 
 /** Scrubbed (see `scrub`), every whitespace run collapsed to one space, trimmed. */

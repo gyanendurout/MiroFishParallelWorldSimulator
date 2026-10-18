@@ -49,6 +49,20 @@ export const llmCalls = pgTable(
     index("llm_calls_ref_idx").on(t.refType, t.refId),
     index("llm_calls_scenario_idx").on(t.scenarioId, t.createdAt),
     index("llm_calls_created_idx").on(t.createdAt.desc().nullsFirst()),
+    // The health report's latest real-provider outcomes: a short scan even when every row is mock.
+    index("llm_calls_real_created_idx")
+      .on(t.createdAt.desc().nullsFirst())
+      .where(sql`${t.provider} <> 'mock'`),
+    // Cascade lookups only; most rows leave these null, so the indexes skip them.
+    index("llm_calls_world_idx")
+      .on(t.worldId)
+      .where(sql`${t.worldId} is not null`),
+    index("llm_calls_report_idx")
+      .on(t.reportId)
+      .where(sql`${t.reportId} is not null`),
+    index("llm_calls_interview_idx")
+      .on(t.interviewId)
+      .where(sql`${t.interviewId} is not null`),
     costCheck("llm_calls", t.costUsd),
   ],
 ).enableRLS();
@@ -82,5 +96,6 @@ export const jobEvents = pgTable(
     index("job_events_run_idx")
       .on(t.runId, t.seq)
       .where(sql`${t.runId} is not null`),
+    index("job_events_scenario_idx").on(t.scenarioId),
   ],
 ).enableRLS();

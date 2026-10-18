@@ -57,19 +57,42 @@ export const UserSegmentsSchema = z
   );
 export type UserSegments = z.infer<typeof UserSegmentsSchema>;
 
+/** Population size N (FR-WLD-02): default 80, range 20-300. */
+const POPULATION_MIN = 20;
+const POPULATION_MAX = 300;
+const DEFAULT_POPULATION = 80;
+
+/** The plain field schemas, shared by the stored settings and the request patch. */
+const SETTINGS_FIELDS = {
+  populationSize: z.int().min(POPULATION_MIN).max(POPULATION_MAX),
+  segmentSource: z.enum(["seeds", "library", "user"]),
+  libraryShares: LibrarySharesSchema,
+  userSegments: UserSegmentsSchema,
+  defaultReportTemplate: ReportTemplateEnum,
+  defaultPreset: RunPresetEnum,
+};
+
 /**
- * The settings object without the segment-source rule, for `.partial()` in request bodies (API.md
- * R1 and R4; Zod refuses `.partial()` on a refined object). Stored settings and merged bodies are
- * always parsed with `ScenarioSettingsSchema`.
+ * Request settings (API.md R1 and R4): every field optional and none defaulted, so `parse({})` is
+ * `{}` and `{ ...templateDefaults, ...patch }` or `{ ...stored, ...patch }` keeps every unsent
+ * choice. The merged object is then parsed with `ScenarioSettingsSchema`.
+ */
+export const ScenarioSettingsPatchSchema = z.object(SETTINGS_FIELDS).partial();
+export type ScenarioSettingsPatch = z.infer<typeof ScenarioSettingsPatchSchema>;
+
+/**
+ * The settings object with its defaults and without the segment-source rule (Zod refuses
+ * `.partial()` on a refined object). Stored settings are always parsed with `ScenarioSettingsSchema`.
  */
 export const ScenarioSettingsBaseSchema = z.object({
-  populationSize: z.int().min(20).max(300).default(80),
-  segmentSource: z.enum(["seeds", "library", "user"]).default("seeds"),
-  libraryShares: LibrarySharesSchema.optional(),
-  userSegments: UserSegmentsSchema.optional(),
-  defaultReportTemplate: ReportTemplateEnum.default("market_pulse"),
-  defaultPreset: RunPresetEnum.default("standard"),
+  populationSize: SETTINGS_FIELDS.populationSize.default(DEFAULT_POPULATION),
+  segmentSource: SETTINGS_FIELDS.segmentSource.default("seeds"),
+  libraryShares: SETTINGS_FIELDS.libraryShares.optional(),
+  userSegments: SETTINGS_FIELDS.userSegments.optional(),
+  defaultReportTemplate: SETTINGS_FIELDS.defaultReportTemplate.default("market_pulse"),
+  defaultPreset: SETTINGS_FIELDS.defaultPreset.default("standard"),
 });
+export type ScenarioSettingsBase = z.infer<typeof ScenarioSettingsBaseSchema>;
 
 /** `segmentSource: "library"` needs `libraryShares`; `"user"` needs `userSegments`. */
 export const ScenarioSettingsSchema = ScenarioSettingsBaseSchema.superRefine((settings, ctx) => {

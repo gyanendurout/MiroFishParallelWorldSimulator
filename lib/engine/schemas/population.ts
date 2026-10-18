@@ -292,18 +292,50 @@ interface NormalizedSegments {
   readonly filledFromSource: number;
 }
 
+/** Per fixed segment, the index of the first unclaimed model segment with the same name. */
+function matchByName(
+  model: readonly Segment[],
+  fixed: readonly FixedSegment[],
+): (number | undefined)[] {
+  const claimed = new Set<number>();
+  return fixed.map((f) => {
+    const key = looseKey(f.name);
+    const index = model.findIndex((m, i) => !claimed.has(i) && looseKey(m.name) === key);
+    if (index < 0) return undefined;
+    claimed.add(index);
+    return index;
+  });
+}
+
+/**
+ * Per fixed segment, the model segment it completes: the one with its name, else the one at its
+ * position unless another fixed segment claimed that one by name (never shared).
+ */
+function matchModelSegments(
+  model: readonly Segment[],
+  fixed: readonly FixedSegment[],
+): (Segment | undefined)[] {
+  const byName = matchByName(model, fixed);
+  const named = new Set(byName.filter((index): index is number => index !== undefined));
+  return byName.map((index, position) => {
+    if (index !== undefined) return model[index];
+    return named.has(position) ? undefined : model[position];
+  });
+}
+
 /**
  * Library and user segments win over the model's: each takes the model segment of the same name
- * (else the one at its position) and restores its own values; with neither, it is completed from
- * its own fields instead of copying another segment.
+ * (else the unclaimed one at its position) and restores its own values; with neither, it is
+ * completed from its own fields instead of copying another segment.
  */
 function applyFixedSegments(
   model: readonly Segment[],
   fixed: readonly FixedSegment[],
 ): NormalizedSegments {
+  const matches = matchModelSegments(model, fixed);
   const results = fixed.map((f, index) => {
     const id = f.id ?? segmentId("", f.name);
-    const match = model.find((m) => looseKey(m.name) === looseKey(f.name)) ?? model[index];
+    const match = matches[index];
     return match
       ? { segment: { ...match, ...f, id }, filled: false }
       : { segment: segmentFromSource(f, id), filled: true };
@@ -514,7 +546,8 @@ function describeRepairs(
     !raw.namedActors.some((a) => a.role === "brand") && "brand actor added",
     countWords(raw.worldBrief) > 300 && "world brief cut to 300 words",
     countWords(spec.worldBrief) < 150 && "world brief under 150 words",
-    filledFromSource > 0 && "segment_filled_from_source",
+    // Library segments are complete by design; only a user segment the model skipped is a repair.
+    ctx.source === "user" && filledFromSource > 0 && "segment_filled_from_source",
   ];
   return notes.filter((note): note is string => typeof note === "string");
 }

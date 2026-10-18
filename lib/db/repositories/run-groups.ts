@@ -158,10 +158,11 @@ export async function updateRunGroup(
 }
 
 /**
- * recomputeGroupStatus's storage half (DATA_MODEL.md section 8.3): locks the group row, derives the
- * status from its replicas and writes it (plus a `run_group.status` event) only when it changed.
- * Call it inside the transaction that changed a replica; `changed` tells the caller whether the
- * group just reached its status, so the auto-report is emitted exactly once.
+ * recomputeGroupStatus's storage half (DATA_MODEL.md section 8.3), in a transaction of its own: locks
+ * the group row, derives the status from its replicas and writes it (plus a `run_group.status`
+ * event) only when it changed. Concurrent calls serialise on the row lock, so it is safe on a bare
+ * handle or inside the caller's transaction (then a savepoint); `changed` tells the caller whether
+ * the group just reached its status, so the auto-report is emitted exactly once.
  */
 export async function recomputeGroupStatus(
   db: Database,

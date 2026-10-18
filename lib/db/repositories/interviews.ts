@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 
 import {
   ErrorInfoSchema,
@@ -123,6 +123,31 @@ export async function getInterviewHeader(
     ...row,
     progress: parseOptional(JobProgressSchema, row.progress, "interviews.progress"),
   };
+}
+
+/**
+ * Job progress in one conditional UPDATE: written only while the interview is in one of `statuses`.
+ * Returns the header, or null when the interview is missing or in another status; transcripts and
+ * answers are neither read nor parsed.
+ */
+export async function setInterviewProgress(
+  db: Database,
+  id: string,
+  progress: JobProgress,
+  statuses: readonly InterviewStatus[],
+): Promise<InterviewHeader | null> {
+  const checked = parseForWrite(JobProgressSchema, progress);
+  const [row] = await db
+    .update(interviews)
+    .set({ progress: checked })
+    .where(and(eq(interviews.id, id), inArray(interviews.status, [...statuses])))
+    .returning({
+      id: interviews.id,
+      scenarioId: interviews.scenarioId,
+      runId: interviews.runId,
+      status: interviews.status,
+    });
+  return row ? { ...row, progress: checked } : null;
 }
 
 export async function findInterviewByRequestId(

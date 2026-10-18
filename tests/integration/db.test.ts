@@ -36,19 +36,14 @@ const DATA_MODEL_TABLES = [
   "worlds",
 ];
 
-/** Foreign keys that cascades and lookups filter on; each leads an index (T1.1 review I-3). */
-const INDEXED_FOREIGN_KEYS = [
-  "agent_follows.followee_id",
-  "agent_follows.follower_id",
-  "agent_states.agent_id",
-  "exposures.agent_id",
-  "facts.seed_document_id",
-  "posts.author_agent_id",
-  "posts.origin_post_id",
-  "reactions.agent_id",
-  "reactions.post_id",
-  "relations.source_entity_id",
-  "relations.target_entity_id",
+/**
+ * The only foreign keys that lead no index (DATA_MODEL.md section 1): set-null cross-links on tables
+ * with a handful of rows per scenario. Every other foreign key column leads an index (T1.7).
+ */
+const UNINDEXED_FOREIGN_KEYS = [
+  "run_events.author_agent_id",
+  "run_groups.cloned_from_id",
+  "worlds.parent_world_id",
 ];
 
 const DESCENDING_INDEXES = [
@@ -57,6 +52,7 @@ const DESCENDING_INDEXES = [
   "facts_salience_idx",
   "interviews_group_idx",
   "llm_calls_created_idx",
+  "llm_calls_real_created_idx",
   "posts_run_seq_idx",
   "reports_scenario_idx",
   "run_groups_scenario_idx",
@@ -131,16 +127,28 @@ describe("test database (in-memory PGlite + committed migrations)", () => {
     expect(rows.filter((row) => row.definition.includes("NULLS LAST"))).toEqual([]);
   });
 
-  it("indexes the foreign key columns that cascades and lookups filter on", async () => {
-    const { rows } = await testDb.client.query<{ key: string }>(
+  it("leads an index with every foreign key column except the documented set-null links", async () => {
+    // Arrange: every single-column foreign key, and the leading column of every index.
+    const { rows: foreignKeys } = await testDb.client.query<{ key: string }>(
+      `select t.relname || '.' || a.attname as key from pg_constraint c
+       join pg_class t on t.oid = c.conrelid
+       join pg_attribute a on a.attrelid = t.oid and a.attnum = c.conkey[1]
+       where c.contype = 'f' and t.relnamespace = 'public'::regnamespace`,
+    );
+    const { rows: indexed } = await testDb.client.query<{ key: string }>(
       `select t.relname || '.' || a.attname as key from pg_index i
        join pg_class t on t.oid = i.indrelid
        join pg_attribute a on a.attrelid = t.oid and a.attnum = i.indkey[0]
        where t.relnamespace = 'public'::regnamespace`,
     );
-    const leading = new Set(rows.map((row) => row.key));
+    const leading = new Set(indexed.map((row) => row.key));
 
-    expect(INDEXED_FOREIGN_KEYS.filter((key) => !leading.has(key))).toEqual([]);
+    // Act
+    const unindexed = foreignKeys.map((row) => row.key).filter((key) => !leading.has(key));
+
+    // Assert
+    expect(foreignKeys.length).toBeGreaterThanOrEqual(50);
+    expect(unindexed.toSorted()).toEqual(UNINDEXED_FOREIGN_KEYS);
   });
 
   it("guards every cost column with a check constraint", async () => {

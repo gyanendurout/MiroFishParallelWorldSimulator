@@ -1,5 +1,5 @@
 {
-  "id": "895490d5-b2e5-4a44-8eb4-c4fac3cab3ca",
+  "id": "c7af4c86-6968-49a3-bcf5-6d6e4f6f90f4",
   "prevId": "5a4009a9-0938-4435-9eea-3c8df760413d",
   "version": "7",
   "dialect": "postgresql",
@@ -703,6 +703,36 @@
           "columns": [
             {
               "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "interviews_scenario_idx": {
+          "name": "interviews_scenario_idx",
+          "columns": [
+            {
+              "expression": "scenario_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "interviews_agent_idx": {
+          "name": "interviews_agent_idx",
+          "columns": [
+            {
+              "expression": "agent_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -1567,6 +1597,13 @@
           "notNull": true,
           "default": 0
         },
+        "base_like_count": {
+          "name": "base_like_count",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "reply_count": {
           "name": "reply_count",
           "type": "integer",
@@ -1790,6 +1827,22 @@
           "method": "btree",
           "with": {}
         },
+        "posts_run_event_idx": {
+          "name": "posts_run_event_idx",
+          "columns": [
+            {
+              "expression": "run_event_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"posts\".\"run_event_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "posts_seed_idx": {
           "name": "posts_seed_idx",
           "columns": [
@@ -1930,6 +1983,10 @@
         "posts_title_ck": {
           "name": "posts_title_ck",
           "value": "\"posts\".\"title\" is null or (\"posts\".\"platform\" = 'forum' and \"posts\".\"parent_post_id\" is null and char_length(\"posts\".\"title\") <= 120)"
+        },
+        "posts_origin_ck": {
+          "name": "posts_origin_ck",
+          "value": "\"posts\".\"origin_post_id\" is null or (\"posts\".\"run_id\" is not null and \"posts\".\"kind\" = 'seed')"
         }
       },
       "isRLSEnabled": true
@@ -3552,6 +3609,21 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "runs_scenario_idx": {
+          "name": "runs_scenario_idx",
+          "columns": [
+            {
+              "expression": "scenario_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -4089,6 +4161,21 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "job_events_scenario_idx": {
+          "name": "job_events_scenario_idx",
+          "columns": [
+            {
+              "expression": "scenario_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -4372,6 +4459,70 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "llm_calls_real_created_idx": {
+          "name": "llm_calls_real_created_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "first"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"llm_calls\".\"provider\" <> 'mock'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "llm_calls_world_idx": {
+          "name": "llm_calls_world_idx",
+          "columns": [
+            {
+              "expression": "world_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"llm_calls\".\"world_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "llm_calls_report_idx": {
+          "name": "llm_calls_report_idx",
+          "columns": [
+            {
+              "expression": "report_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"llm_calls\".\"report_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "llm_calls_interview_idx": {
+          "name": "llm_calls_interview_idx",
+          "columns": [
+            {
+              "expression": "interview_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"llm_calls\".\"interview_id\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}

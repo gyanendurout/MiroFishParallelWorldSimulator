@@ -1,17 +1,26 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { createRepositories, type Repositories } from "@/lib/db/repositories";
+import { runs as runsTable } from "@/lib/db/schema";
 import { createTestDb, type TestDatabase } from "@/lib/db/test-db";
+import { initialRunProgress } from "@/lib/engine/schemas/progress";
 import { ConflictError, ValidationError } from "@/lib/utils/errors";
+import { newId } from "@/lib/utils/ids";
 
 import {
   BASE_SEED,
+  ESTIMATE,
   NOW,
+  RUN_CONFIG,
   agentRow,
   makeRunFixture,
   makeScenario,
   makeWorld,
 } from "../helpers/factories";
+
+/** Valid UUIDs at both ends of the order, so a tie between replicas is decided by id alone. */
+const HIGH_ID = "ffffffff-ffff-7fff-bfff-ffffffffffff";
+const LOW_ID = "00000000-0000-7000-8000-000000000001";
 
 describe("world, agent and run repositories", () => {
   let t: TestDatabase;
@@ -112,6 +121,56 @@ describe("world, agent and run repositories", () => {
     expect(await repos.runs.countActive()).toBe(3);
   });
 
+  it("breaks FIFO ties between replicas created in the same instant by id", async () => {
+    // Arrange: replica 0 of two groups, same created_at, the higher id stored first.
+    const scenario = await makeScenario(t.db);
+    const world = await makeWorld(t.db, scenario.id);
+    const group = () =>
+      repos.runGroups.insert({
+        scenarioId: scenario.id,
+        worldId: world.id,
+        label: "$249",
+        variant: { label: "$249", description: "", variables: { price: 249 } },
+        config: RUN_CONFIG,
+        baseSeed: BASE_SEED,
+        replicas: 1,
+        estimate: ESTIMATE,
+      });
+    const replica = (id: string, runGroupId: string) => ({
+      id,
+      runGroupId,
+      worldId: world.id,
+      scenarioId: scenario.id,
+      replicaIndex: 0,
+      seed: BASE_SEED,
+      config: RUN_CONFIG,
+      totalRounds: 3,
+      progress: initialRunProgress(NOW, 3),
+      createdAt: NOW,
+    });
+    const [first, second] = [await group(), await group()];
+    await t.db.insert(runsTable).values([replica(HIGH_ID, first.id), replica(LOW_ID, second.id)]);
+
+    // Act
+    const claimed = await repos.runs.claimDispatchSlots(1);
+
+    // Assert
+    expect(claimed.map((c) => c.id)).toEqual([LOW_ID]);
+  });
+
+  it("reads a run's id, status and cancel flag without the rest of the row", async () => {
+    const { group, runs } = await makeRunFixture(t.db);
+    const runId = runs[0]?.id ?? "";
+    await repos.runs.requestCancel(group.id);
+
+    expect(await repos.runs.findHeader(runId)).toEqual({
+      id: runId,
+      status: "queued",
+      cancelRequested: true,
+    });
+    expect(await repos.runs.findHeader(newId())).toBeNull();
+  });
+
   it("flags cancellation on unfinished replicas only", async () => {
     const { group, runs } = await makeRunFixture(t.db);
     const [done, open] = runs;
@@ -153,7 +212,7 @@ describe("world, agent and run repositories", () => {
     ).toBeLessThan(0.0001);
   });
 
-  it("rejects NaN, negative and infinite spend deltas, and the database refuses them too", async () => {
+  it("rejects NaN, negative, infinite and fractional spend deltas; the database refuses them too", async () => {
     const { world, runs } = await makeRunFixture(t.db);
     const runId = runs[0]?.id ?? "";
 
@@ -163,9 +222,10 @@ describe("world, agent and run repositories", () => {
       );
       await expect(repos.worlds.addCost(world.id, bad)).rejects.toBeInstanceOf(ValidationError);
     }
-    await expect(repos.runs.addCost(runId, { costUsd: 0.1, llmCalls: -1 })).rejects.toBeInstanceOf(
-      ValidationError,
-    );
+    for (const calls of [-1, 1.5])
+      await expect(
+        repos.runs.addCost(runId, { costUsd: 0.1, llmCalls: calls }),
+      ).rejects.toBeInstanceOf(ValidationError);
     await expect(t.client.query("update runs set cost_usd = -1")).rejects.toThrow(/runs_cost_ck/);
     await expect(t.client.query("update worlds set cost_usd = 'NaN'")).rejects.toThrow(
       /worlds_cost_ck/,

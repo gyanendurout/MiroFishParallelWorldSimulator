@@ -19,7 +19,7 @@ Contents: 1 Conventions · 2 Entity-relationship overview · 3 Enums · 4 Tables
 | Arrays | `text[]` and `uuid[]` for small denormalised lists (topics, ids). Arrays never carry foreign keys; integrity is checked by the writer. |
 | Money | `numeric(12,6)` USD; Drizzle `numeric({ mode: "number" })` maps it to a JS number (values stay far below 2^53). Every `cost_usd` column has a check `<table>_cost_ck` (`cost_usd >= 0 and cost_usd <> 'NaN'`; numeric(12,6) already refuses infinities), and `runs.addCost` / `worlds.addCost` refuse a non-finite or negative delta with `VALIDATION` before any SQL **(T1.1 review)**. |
 | Floats | `double precision` for every engine-computed number (states, sentiment, salience, engagement, scores). `real` (float4) is never used: it does not round-trip JS numbers and would break byte-identical mock runs (§9 rule 3). |
-| Foreign keys | Always `on delete cascade` from the owning aggregate downward (scenario → … → leaf). Cross-links that are not ownership use `on delete set null` (listed per table). FK columns that agent, post, entity and seed cascades or hot lookups filter on lead an index (listed per table); the remaining FK columns (for example `job_events.scenario_id`, `posts.run_event_id`, `llm_calls.world_id`) are only filtered when a whole scenario is deleted and stay unindexed **(T1.1 review)**. |
+| Foreign keys | Always `on delete cascade` from the owning aggregate downward (scenario → … → leaf). Cross-links that are not ownership use `on delete set null` (listed per table). Every FK column leads an index (listed per table), so cascades and lookups never scan the child table; mostly-null FK columns of the append-heavy `posts` and `llm_calls` tables use partial indexes `where … is not null` **(T1.7)**. The only exceptions are three set-null cross-links on tables with a handful of rows per scenario, whose target rows are rarely deleted: `worlds.parent_world_id`, `run_groups.cloned_from_id`, `run_events.author_agent_id`. `tests/integration/db.test.ts` enforces this rule. |
 | Enums | Postgres enums (§3), declared once with `pgEnum` in `lib/db/schema/enums.ts`. Adding a value = new migration (`ALTER TYPE … ADD VALUE`); values are never removed or renamed. |
 | Soft delete | Not used (§11). |
 | Idempotency keys | Creatable aggregates carry an optional `request_id uuid` with a partial unique index (`where request_id is not null`); API replays return the existing row (API §1.5). **(spec decision)** |
@@ -328,7 +328,7 @@ Keys and indexes: `run_groups_scenario_idx (scenario_id, created_at desc)`; `run
 | started_at, completed_at | timestamptz | ✓ | | |
 | updated_at | timestamptz | | `now()` | |
 
-Keys and indexes: unique `runs_group_replica_uq (run_group_id, replica_index)`; partial `runs_active_idx (status, dispatched_at) where status in ('queued','running')` (global concurrent-run cap and FIFO dispatch); `runs_world_idx (world_id)`.
+Keys and indexes: unique `runs_group_replica_uq (run_group_id, replica_index)`; partial `runs_active_idx (status, dispatched_at) where status in ('queued','running')` (global concurrent-run cap and FIFO dispatch); `runs_world_idx (world_id)`; `runs_scenario_idx (scenario_id)` (scenario cascades).
 
 ### 4.12 `run_events` — scheduled interventions shared by all replicas of a group (`runs.ts`)
 | Column | Type | N | Default | Notes |
@@ -378,13 +378,14 @@ Keys and indexes: unique `run_events_uq (run_group_id, ordinal)`; `run_events_ro
 | mentions_subject | boolean | | | Model flag OR deterministic alias match (ENGINE §12) |
 | brand_mentions | text[] | | `'{}'` | Brand keys mentioned: `subject` and competitor keys (share of voice) |
 | author_intent | double precision | ✓ | | Author's intent at creation (FJ intent signal) |
-| like_count, reply_count, repost_count, quote_count, exposure_count | integer | | `0` | Engagement counters (ENGINE §12.3) |
-| engagement | double precision | | `0` | E = likes + 2·replies + 3·reposts + 3·quotes, refreshed at settle |
+| like_count, reply_count, repost_count, quote_count, exposure_count | integer | | `0` | Engagement counters (ENGINE §12.3); `like_count = base_like_count +` the run's reactions |
+| base_like_count | smallint | | `0` | Synthetic initial likes of a seed post (ENGINE §5.4), set on the template and copied to every run copy so a recount keeps them; 0 on every other post |
+| engagement | double precision | | `0` | E = like_count + 2·replies + 3·reposts + 3·quotes, refreshed at settle |
 | hot_score | double precision | ✓ | | Forum roots only, refreshed at settle |
 
-Keys and indexes: unique `posts_seq_uq (world_id, run_id, seq) nulls not distinct`; **hot** `posts_run_round_platform_idx (run_id, round, platform)`; `posts_run_seq_idx (run_id, seq desc)` (browser pagination); `posts_run_segment_idx (run_id, author_segment_id, round)`; `posts_root_idx (root_post_id)`; `posts_parent_idx (parent_post_id)`; `posts_quoted_idx (quoted_post_id)`; `posts_author_idx (author_agent_id)` (agent cascades); partial `posts_origin_idx (origin_post_id) where origin_post_id is not null`; partial unique `posts_event_uq (run_id, run_event_id) where run_event_id is not null` (an event is applied once per run); partial `posts_seed_idx (world_id) where run_id is null` (template reads); check posts_title_ck (title only on forum thread roots, ≤ 120 chars).
+Keys and indexes: unique `posts_seq_uq (world_id, run_id, seq) nulls not distinct`; **hot** `posts_run_round_platform_idx (run_id, round, platform)`; `posts_run_seq_idx (run_id, seq desc)` (browser pagination); `posts_run_segment_idx (run_id, author_segment_id, round)`; `posts_root_idx (root_post_id)`; `posts_parent_idx (parent_post_id)`; `posts_quoted_idx (quoted_post_id)`; `posts_author_idx (author_agent_id)` (agent cascades); partial `posts_origin_idx (origin_post_id) where origin_post_id is not null`; partial unique `posts_event_uq (run_id, run_event_id) where run_event_id is not null` (an event is applied once per run); partial `posts_run_event_idx (run_event_id) where run_event_id is not null` (run-event cascades); partial `posts_seed_idx (world_id) where run_id is null` (template reads); check posts_title_ck (title only on forum thread roots, ≤ 120 chars); check posts_origin_ck (`origin_post_id is null or (run_id is not null and kind = 'seed')`: only a run copy of a seed post points at a template).
 
-**Seed posts are materialised per run** (ruling 2026-10-19, T1.1 review): the world-level rows with `run_id is null` are templates only. At run `init` (Phase 2) every template is copied into the run (`run_id` set, `kind = seed`, `round = 0`, same `seq`, `origin_post_id` = the template). Replies, reactions, exposures and engagement counters always point at the copy in the run, so a run never writes a row that another run reads: `posts.recountCounters` and `posts.setHotScores` only update rows of the given run, and `posts.listInRounds` returns the rows of that run alone (its seed copies are its round-0 posts).
+**Seed posts are materialised per run** (ruling 2026-10-19, T1.1 review): the world-level rows with `run_id is null` are templates only. At run `init` (Phase 2) `posts.materializeSeeds(runId)` copies every template of the run's world (`posts.listTemplates(worldId)` reads them) into the run with one `INSERT … SELECT … ON CONFLICT DO NOTHING` (`run_id` set, `kind = seed`, `round = 0`, same `seq`, counters and `base_like_count` copied, `origin_post_id` = the template); a second call inserts nothing, so a resumed `init` keeps the copies and their counters. Replies, reactions, exposures and engagement counters always point at the copy in the run, so a run never writes a row that another run reads: `posts.recountCounters` and `posts.setHotScores` only update rows of the given run, and `posts.listInRounds` returns the rows of that run alone (its seed copies are its round-0 posts).
 
 ### 4.14 `reactions` — likes (Feed) and upvotes (Forum) (`posts.ts`)
 | Column | Type | N | Default | Notes |
@@ -528,7 +529,7 @@ Keys and indexes: `reports_scenario_idx (scenario_id, created_at desc)`; `report
 | request_id | uuid | ✓ | | Idempotency key (panels) |
 | updated_at | timestamptz | | `now()` | |
 
-Keys and indexes: `interviews_group_idx (run_group_id, created_at desc)`; `interviews_run_idx (run_id)`; unique `interviews_request_uq (request_id) where request_id is not null`.
+Keys and indexes: `interviews_group_idx (run_group_id, created_at desc)`; `interviews_run_idx (run_id)`; `interviews_scenario_idx (scenario_id)` (scenario cascades); `interviews_agent_idx (agent_id)` (agent cascades); unique `interviews_request_uq (request_id) where request_id is not null`.
 
 ### 4.21 `llm_calls` — one row per model call attempt (cost ledger) (`telemetry.ts`)
 | Column | Type | N | Default | Notes |
@@ -558,7 +559,7 @@ Keys and indexes: `interviews_group_idx (run_group_id, created_at desc)`; `inter
 | error_code | text | ✓ | | `schema_invalid`, `rate_limited`, `timeout`, `refusal`, `max_tokens`, `provider_error`, `aborted` (the caller's signal fired; status `failed`) |
 | prompt_text, completion_text | text | ✓ | | Only when `LOG_PROMPTS=true`; otherwise always null |
 
-Keys and indexes: **hot** `llm_calls_run_idx (run_id, created_at)`; `llm_calls_ref_idx (ref_type, ref_id)`; `llm_calls_scenario_idx (scenario_id, created_at)`; `llm_calls_created_idx (created_at desc)` (health report and spend summaries). Invariant: `runs.cost_usd = Σ llm_calls.cost_usd where run_id = runs.id` (± $0.0001).
+Keys and indexes: **hot** `llm_calls_run_idx (run_id, created_at)`; `llm_calls_ref_idx (ref_type, ref_id)`; `llm_calls_scenario_idx (scenario_id, created_at)`; `llm_calls_created_idx (created_at desc)` (spend summaries); partial `llm_calls_real_created_idx (created_at desc) where provider <> 'mock'` (health report: the latest real-provider outcomes stay one short index scan when every row is a mock call); partial `llm_calls_world_idx (world_id)`, `llm_calls_report_idx (report_id)` and `llm_calls_interview_idx (interview_id)`, each `where … is not null` (cascades). Invariant: `runs.cost_usd = Σ llm_calls.cost_usd where run_id = runs.id` (± $0.0001).
 
 ### 4.22 `job_events` — structured live log (`telemetry.ts`)
 | Column | Type | N | Default | Notes |
@@ -574,7 +575,7 @@ Keys and indexes: **hot** `llm_calls_run_idx (run_id, created_at)`; `llm_calls_r
 | message | text | | | Human-readable, no secrets, no prompt text |
 | data | jsonb | | `'{}'` | Small structured payload (≤ 4 KB) |
 
-Keys and indexes: **hot** `job_events_ref_idx (ref_type, ref_id, seq)`; `job_events_run_idx (run_id, seq) where run_id is not null`; primary key `seq`.
+Keys and indexes: **hot** `job_events_ref_idx (ref_type, ref_id, seq)`; `job_events_run_idx (run_id, seq) where run_id is not null`; `job_events_scenario_idx (scenario_id)` (scenario cascades); primary key `seq`.
 
 ---
 
@@ -603,7 +604,7 @@ Zod schemas live in `lib/engine/schemas/*.ts` and are the single source; TS type
 | `runs.world_vars`, `run_events.variables` | `WorldVarsSchema` = `z.record(z.string().regex(/^[a-z][a-z0-9_]{0,31}$/), z.union([z.string().max(80), z.number(), z.boolean()]))` | — |
 | `runs.progress` | `RunProgressSchema` (`progress.ts`) | API §5.1 |
 | `run_rounds.metrics` | `RoundMetricsSchema` (`metrics.ts`) | ENGINE §13.3 |
-| `narratives.risk` | `RiskAssessmentSchema` (`report.ts`) | below |
+| `narratives.risk` | `RiskAssessmentSchema` (`narrative.ts`) | below |
 | `reports.sections` | `ReportSectionSchema.array()` (`report.ts`) | ENGINE §17.3 |
 | `reports.predictions` | `PredictionSchema.array()` | ENGINE §17.4 |
 | `reports.verdict` / `reports.bottom_line` | `VerdictSchema` / `BottomLineSchema` | ENGINE §17.5 / §17.2 |
@@ -620,7 +621,8 @@ Zod schemas live in `lib/engine/schemas/*.ts` and are the single source; TS type
 type ErrorInfo = { code: string; message: string; step?: string; attempt?: number; at: string };
 type JobProgress = { phase: string; done: number; total: number; message?: string; updatedAt: string };
 
-// scenario.ts: ScenarioSettingsSchema = ScenarioSettingsBaseSchema (plain object; request bodies use its `.partial()`) + the source rule
+// scenario.ts: ScenarioSettingsSchema = ScenarioSettingsBaseSchema (plain object with the defaults below) + the source rule.
+// Request bodies (API R1, R4) use ScenarioSettingsPatchSchema: the same field schemas, all optional, no defaults.
 type ScenarioSettings = {
   populationSize: number;                       // 20..300, default 80
   segmentSource: "seeds" | "library" | "user";  // default "seeds"; "library" requires libraryShares, "user" requires userSegments
@@ -700,7 +702,7 @@ type GroupAggregate = {
   computedAt: string;
 };
 
-// report.ts
+// narrative.ts
 type RiskAssessment = {
   probability: "low" | "medium" | "high"; probabilityValue: number;      // 0..1
   impact: "low" | "medium" | "high" | "severe";
@@ -733,7 +735,8 @@ type ChatTurn = { id: string; role: "user" | "agent"; text: string; at: string; 
 | Concurrent-run cap (API, `startRunGroup`) | `count(*) where status in ('queued','running')` | `runs_active_idx` |
 | Follow graph (engine) | followers / followees of an agent within a world | `follows_follower_idx`, `follows_followee_idx` |
 | Dashboard | scenarios `order by updated_at desc` | `scenarios_updated_idx` |
-| Health and spend summaries (API §4.2) | latest `llm_calls` by `created_at` | `llm_calls_created_idx` |
+| Health report (API §4.2) | latest real-provider `llm_calls` by `created_at` (`provider <> 'mock'`) | `llm_calls_real_created_idx` |
+| Spend summaries (API §4.2) | `llm_calls` by `created_at` | `llm_calls_created_idx` |
 
 Every engine query is bounded by `run_id` (or `world_id`) and a round range; there are no unbounded scans. Descending keys are declared `desc nulls first`, the ordering of `ORDER BY … DESC`, so these indexes serve it (§10).
 

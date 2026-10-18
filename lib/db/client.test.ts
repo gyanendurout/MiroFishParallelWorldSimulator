@@ -27,47 +27,41 @@ describe("databaseConfigFromEnv", () => {
   });
 });
 
+/**
+ * A fresh file-backed PGlite boot (initdb and every migration written to disk) has taken 2-3 minutes
+ * on a loaded Windows machine, beyond the 120 s default of vitest.config.mts.
+ */
+const FILE_BACKED_TIMEOUT_MS = 300_000;
+
 describe("createDatabase", () => {
-  it("creates a file-backed PGlite database, migrates it on first use and persists data", async () => {
-    // Arrange
-    const root = await mkdtemp(path.join(os.tmpdir(), "pws-pglite-"));
-    const dataDir = path.join(root, "nested", "db");
+  it(
+    "creates a file:// database and its missing parents, migrates it once and persists data",
+    async () => {
+      // Arrange
+      const root = await mkdtemp(path.join(os.tmpdir(), "pws-pglite-"));
+      const dataDir = path.join(root, "missing-parent", "db");
 
-    try {
-      // Act
-      const first = await createDatabase({ driver: "pglite", dataDir });
-      await first.db.insert(appMeta).values({ key: "persisted", value: { ok: true } });
-      await first.close();
+      try {
+        // Act: the only fresh file-backed boot of this file, then a reopen through the plain path.
+        const first = await createDatabase({ driver: "pglite", dataDir: `file://${dataDir}` });
+        const empty = await first.db.select().from(appMeta);
+        await first.db.insert(appMeta).values({ key: "persisted", value: { ok: true } });
+        await first.close();
 
-      const reopened = await createDatabase({ driver: "pglite", dataDir });
-      const rows = await reopened.db.select().from(appMeta);
-      await reopened.close();
+        const reopened = await createDatabase({ driver: "pglite", dataDir });
+        const rows = await reopened.db.select().from(appMeta);
+        await reopened.close();
 
-      // Assert
-      expect(first.driver).toBe("pglite");
-      expect(rows.map((row) => row.key)).toEqual(["persisted"]);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("creates the missing parents of a fresh file:// data directory, like a plain path", async () => {
-    // Arrange
-    const root = await mkdtemp(path.join(os.tmpdir(), "pws-pglite-"));
-    const dataDir = `file://${path.join(root, "missing-parent", "db")}`;
-
-    try {
-      // Act
-      const handle = await createDatabase({ driver: "pglite", dataDir });
-      const rows = await handle.db.select().from(appMeta);
-      await handle.close();
-
-      // Assert
-      expect(rows).toEqual([]);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
+        // Assert
+        expect(first.driver).toBe("pglite");
+        expect(empty).toEqual([]);
+        expect(rows.map((row) => row.key)).toEqual(["persisted"]);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+    FILE_BACKED_TIMEOUT_MS,
+  );
 
   it("creates a postgres client lazily, without connecting until the first query", async () => {
     const handle = await createDatabase({

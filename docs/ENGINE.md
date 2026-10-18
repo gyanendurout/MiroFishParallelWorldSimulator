@@ -188,7 +188,7 @@ PopulationSpecSchema = z.object({
 9. Named actors: ≤ 12; if no `brand` actor exists, add `{ key: "subject-official", name: "<subject> Official", role: "brand", stance: 0.6, followerShare: 0.35 }` (brand events need an author).
 10. `worldBrief` > 300 words → cut at the last sentence end within 300 words; < 150 words → kept with a warning.
 
-Segment sources (scenario setting): **seeds** — the analyst writes everything; **library** — segments come from §3.4 with the user's shares and the analyst writes only brief, subject, competitors, actors and communities (the fixed segments are passed in the prompt and re-imposed by normalisation); **user** — the user gives name, share and description per segment; the analyst fills the other fields; normalisation restores the user's values. A fixed segment the model did not complete (no model segment with its name or at its position) is completed from its own fields, with neutral values for what a user segment does not give (ages 18–75, region US, middle income, feed and forum 0.5, awareness 0.3, sentiment 0, intent 0.2), and logged as `segment_filled_from_source`; library and user sources never ask for a repair call.
+Segment sources (scenario setting): **seeds** — the analyst writes everything; **library** — segments come from §3.4 with the user's shares and the analyst writes only brief, subject, competitors, actors and communities (the fixed segments are passed in the prompt and re-imposed by normalisation); **user** — the user gives name, share and description per segment; the analyst fills the other fields; normalisation restores the user's values. A fixed segment takes the model segment with its name, else the one at its position unless another fixed segment already took that one by name (a model segment is never shared). A fixed segment the model did not complete (no such model segment) is completed from its own fields, with neutral values for what a user segment does not give (ages 18–75, region US, middle income, feed and forum 0.5, awareness 0.3, sentiment 0, intent 0.2); for a user segment this is logged as `segment_filled_from_source` (library segments are complete, so the library path logs nothing). Library and user sources never ask for a repair call.
 
 Prompt `population-spec@1` — system: role "market-research analyst designing a synthetic population for a social simulation"; rules: realistic proportions, at least one skeptical or contrarian segment, baselines describe people **before** the scenario's events, awareness below 1 unless the subject is already public, actors use generic names unless named in the seeds, no private individuals; template guidance (§3.3); field guide in words. User: question, template, subject hint, target N, fixed segments (if any), top entities (name · type · salience), top facts as `<untrusted kind="fact">`.
 
@@ -311,7 +311,7 @@ Each population agent follows actor a with `p = clamp01(followerShare_a · (0.6 
 4. Every community has ≥ 3 members — else add the highest-affinity non-members.
 
 ### 5.4 Seed posts (FR-WLD-10)
-`K = clamp(round(0.25·N), 10, 75)` posts, authors drawn among non-lurkers weighted by tier base (§7), platform by the author's usage weights, with at least one Feed post and one post per community; topics from community tags and interests; **not about the subject** (`mentions_subject = false`) unless `subject.isPublic`. Text from the agent model in batches of 10 (`seed_posts`, `SeedPostBatch = { posts: { ref: int; content: string; topics: string[]; sentiment: number }[] }`). `sim_minute = −1,440 + int(0, 1,379)` (the day before Day 1); `seq = 1..K` in time order; initial likes = `round(u · 5 · infW(author))` so ranking has signal from round 1.
+`K = clamp(round(0.25·N), 10, 75)` posts, authors drawn among non-lurkers weighted by tier base (§7), platform by the author's usage weights, with at least one Feed post and one post per community; topics from community tags and interests; **not about the subject** (`mentions_subject = false`) unless `subject.isPublic`. Text from the agent model in batches of 10 (`seed_posts`, `SeedPostBatch = { posts: { ref: int; content: string; topics: string[]; sentiment: number }[] }`). `sim_minute = −1,440 + int(0, 1,379)` (the day before Day 1); `seq = 1..K` in time order; initial likes = `round(u · 5 · infW(author))` so ranking has signal from round 1, stored as the template's `like_count` and `base_like_count`. The world stores these posts as **templates** (`run_id` null); every run's `init` copies them into the run (`posts.materializeSeeds`: `run_id` set, `kind = seed`, `round = 0`, same `seq`, counters and `base_like_count` copied, `origin_post_id` = the template), and feeds, threads, replies, reactions and counters only ever use the run's own copies, never the templates (DM §4.13). The synthetic initial likes survive every recount (§12.3).
 
 ---
 
@@ -368,7 +368,7 @@ Resulting per-round probabilities before the mention boost: 6 h — heavy 0.684,
 Every agent, every round, gets a Feed exposure if it uses the Feed (`w_feed ≥ 0.15`) and a Forum exposure if it uses the Forum. `now = start_r`. Posts created during round r by turns are not visible until round r + 1.
 
 ### 8.1 Feed candidates
-Feed posts of this run (plus the world's seed posts and this round's event posts) with `now − sim_minute ≤ 48 h`, excluding the agent's own posts and any post already shown to the agent in an earlier round (from its `exposures.post_ids`).
+Feed posts of this run (its round-0 seed-post copies, §5.4, its agents' posts and this round's event posts) with `now − sim_minute ≤ 48 h`, excluding the agent's own posts and any post already shown to the agent in an earlier round (from its `exposures.post_ids`).
 
 ### 8.2 Feed score
 ```text
@@ -385,7 +385,7 @@ boost = event.reach_boost if p is an event post and (target_segments is empty or
 **Composition (8 items):** the 4 best in-network items (authors i follows: initial graph ∪ this run's follows) and the 4 best out-of-network items by score; if a pool has fewer than 4, fill from the other; at most 2 items per author; order by score descending, ties by `seq` ascending. (DESIGN's additive score with the research's half-followed / half-recommended timeline.)
 
 ### 8.3 Forum ranking
-Threads = root posts (`post`, `event`, `seed`) on the Forum in the agent's communities whose root is ≤ 72 h old or that received a reply in the last 48 h. Reddit-style hot score:
+Threads = root posts of this run (`post`, `event`, and `seed` for its seed-post copies) on the Forum in the agent's communities whose root is ≤ 72 h old or that received a reply in the last 48 h. Reddit-style hot score:
 ```text
 v = likes(root) + replies(root)            // no downvotes in the MVP
 hot = sign(v) · log10(max(|v|, 1)) + t_root / 45000      // t_root = root sim_minute · 60 (seconds); 10× the votes ≈ 12.5 h
@@ -537,7 +537,7 @@ Memory is derived at prompt-build time from stored rows, except the summary (DM 
 Every content post stores the self-tagged `sentiment` and `topics`, `mentions_subject`, `brand_mentions` (`subject` when it mentions the subject, plus each competitor key whose name or alias appears in the content or topics), `author_segment_id`, `author_intent` (the author's intent at the start of the round) and `sim_minute` (§6.4). `@handle` tokens are resolved to agents for the activation boost and notable interactions.
 
 ### 12.3 Engagement counters (recounted at settle, idempotent)
-For posts created within the last 72 simulated hours or touched this round: `like_count` = reactions; `reply_count` = posts with `parent_post_id = p`; `repost_count` / `quote_count` = reposts / quotes with `quoted_post_id = p`; `exposure_count` = exposure rows listing p; `engagement = likes + 2·replies + 3·reposts + 3·quotes`; `hot_score` for Forum roots (§8.3). Counters are recomputed from rows, never incremented, so retries cannot double count.
+For posts created within the last 72 simulated hours or touched this round: `like_count` = `base_like_count` (a seed copy's synthetic initial likes, §5.4; 0 for every other post) + reactions; `reply_count` = posts with `parent_post_id = p`; `repost_count` / `quote_count` = reposts / quotes with `quoted_post_id = p`; `exposure_count` = exposure rows listing p; `engagement = like_count + 2·replies + 3·reposts + 3·quotes`; `hot_score` for Forum roots (§8.3). Counters are recomputed from rows, never incremented, so retries cannot double count.
 
 ---
 
@@ -749,7 +749,7 @@ writer:  may move the capped verdict one step up or down, never above the ceilin
 3. A quote must be a substring of the cited post's content after normalising both (NFKC, lowercase, whitespace collapsed, curly quotes → straight, trailing punctuation trimmed); `…` splits a quote into fragments that must each match, in order. Failing quotes are removed (the sentence or blockquote containing them) → dropped (`text_mismatch`).
 4. `evidence[]` entries are validated the same way and de-duplicated.
 5. If fewer than 10 validated quotes remain in the whole report while the pack has ≥ 10 eligible posts, `assemble` appends a deterministic "Voices from the simulation" block (to `narratives`, `verbatims` or `narratives-and-risks`) with the most engaged eligible posts not yet quoted, quoted verbatim (≤ 200 chars, cut at a word boundary), until the report has 10. **(spec decision)**
-6. Kept and dropped counts go to the audit; markers render as links to the post in context (`/runs/<groupId>?replica=<n>&post=<postId>`) and print as `[post 3f2a]` (first 4 hex chars of the id).
+6. Kept and dropped counts go to the audit; markers render as links to the post in context (`/runs/<groupId>?replica=<n>&post=<postId>`) and print as `[post 3f2a]`: the short id is the **last** 4 hex characters of the UUID, everywhere (Markdown export, API, UI), because UUID v7 ids created close together share their leading timestamp characters.
 
 ### 17.7 Mandatory labels
 Methodology (deterministic text) and the Markdown export contain verbatim: **"synthetic evidence: directional, best for comparing options, not for absolute market sizing"** (FR-RPT-11), the evidence grade "E4 — synthetic only", and, when `is_mock`, "Mock mode — generated by the deterministic mock provider, not by a language model" (FR-MOCK-06). The report header carries the "Simulated" kicker.

@@ -196,6 +196,7 @@ CREATE TABLE "posts" (
 	"brand_mentions" text[] DEFAULT '{}'::text[] NOT NULL,
 	"author_intent" double precision,
 	"like_count" integer DEFAULT 0 NOT NULL,
+	"base_like_count" smallint DEFAULT 0 NOT NULL,
 	"reply_count" integer DEFAULT 0 NOT NULL,
 	"repost_count" integer DEFAULT 0 NOT NULL,
 	"quote_count" integer DEFAULT 0 NOT NULL,
@@ -204,7 +205,8 @@ CREATE TABLE "posts" (
 	"hot_score" double precision,
 	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "posts_seq_uq" UNIQUE NULLS NOT DISTINCT("world_id","run_id","seq"),
-	CONSTRAINT "posts_title_ck" CHECK ("posts"."title" is null or ("posts"."platform" = 'forum' and "posts"."parent_post_id" is null and char_length("posts"."title") <= 120))
+	CONSTRAINT "posts_title_ck" CHECK ("posts"."title" is null or ("posts"."platform" = 'forum' and "posts"."parent_post_id" is null and char_length("posts"."title") <= 120)),
+	CONSTRAINT "posts_origin_ck" CHECK ("posts"."origin_post_id" is null or ("posts"."run_id" is not null and "posts"."kind" = 'seed'))
 );
 --> statement-breakpoint
 ALTER TABLE "posts" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -582,6 +584,8 @@ CREATE INDEX "follows_followee_agent_idx" ON "agent_follows" USING btree ("follo
 CREATE INDEX "agents_world_segment_idx" ON "agents" USING btree ("world_id","segment_id");--> statement-breakpoint
 CREATE INDEX "interviews_group_idx" ON "interviews" USING btree ("run_group_id","created_at" DESC NULLS FIRST);--> statement-breakpoint
 CREATE INDEX "interviews_run_idx" ON "interviews" USING btree ("run_id");--> statement-breakpoint
+CREATE INDEX "interviews_scenario_idx" ON "interviews" USING btree ("scenario_id");--> statement-breakpoint
+CREATE INDEX "interviews_agent_idx" ON "interviews" USING btree ("agent_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "interviews_request_uq" ON "interviews" USING btree ("request_id") WHERE "interviews"."request_id" is not null;--> statement-breakpoint
 CREATE INDEX "entities_salience_idx" ON "entities" USING btree ("scenario_id","salience" DESC NULLS FIRST);--> statement-breakpoint
 CREATE INDEX "facts_salience_idx" ON "facts" USING btree ("scenario_id","salience" DESC NULLS FIRST);--> statement-breakpoint
@@ -600,6 +604,7 @@ CREATE INDEX "posts_author_idx" ON "posts" USING btree ("author_agent_id");--> s
 CREATE INDEX "posts_quoted_idx" ON "posts" USING btree ("quoted_post_id");--> statement-breakpoint
 CREATE INDEX "posts_origin_idx" ON "posts" USING btree ("origin_post_id") WHERE "posts"."origin_post_id" is not null;--> statement-breakpoint
 CREATE UNIQUE INDEX "posts_event_uq" ON "posts" USING btree ("run_id","run_event_id") WHERE "posts"."run_event_id" is not null;--> statement-breakpoint
+CREATE INDEX "posts_run_event_idx" ON "posts" USING btree ("run_event_id") WHERE "posts"."run_event_id" is not null;--> statement-breakpoint
 CREATE INDEX "posts_seed_idx" ON "posts" USING btree ("world_id") WHERE "posts"."run_id" is null;--> statement-breakpoint
 CREATE INDEX "reactions_run_round_idx" ON "reactions" USING btree ("run_id","round");--> statement-breakpoint
 CREATE INDEX "reactions_post_idx" ON "reactions" USING btree ("post_id");--> statement-breakpoint
@@ -616,15 +621,21 @@ CREATE INDEX "run_groups_world_idx" ON "run_groups" USING btree ("world_id");-->
 CREATE UNIQUE INDEX "run_groups_request_uq" ON "run_groups" USING btree ("request_id") WHERE "run_groups"."request_id" is not null;--> statement-breakpoint
 CREATE INDEX "runs_active_idx" ON "runs" USING btree ("status","dispatched_at") WHERE "runs"."status" in ('queued', 'running');--> statement-breakpoint
 CREATE INDEX "runs_world_idx" ON "runs" USING btree ("world_id");--> statement-breakpoint
+CREATE INDEX "runs_scenario_idx" ON "runs" USING btree ("scenario_id");--> statement-breakpoint
 CREATE INDEX "scenarios_updated_idx" ON "scenarios" USING btree ("updated_at" DESC NULLS FIRST);--> statement-breakpoint
 CREATE UNIQUE INDEX "scenarios_example_key_uq" ON "scenarios" USING btree ("example_key") WHERE "scenarios"."example_key" is not null;--> statement-breakpoint
 CREATE UNIQUE INDEX "scenarios_request_uq" ON "scenarios" USING btree ("request_id") WHERE "scenarios"."request_id" is not null;--> statement-breakpoint
 CREATE INDEX "seeds_scenario_idx" ON "seed_documents" USING btree ("scenario_id","created_at");--> statement-breakpoint
 CREATE INDEX "job_events_ref_idx" ON "job_events" USING btree ("ref_type","ref_id","seq");--> statement-breakpoint
 CREATE INDEX "job_events_run_idx" ON "job_events" USING btree ("run_id","seq") WHERE "job_events"."run_id" is not null;--> statement-breakpoint
+CREATE INDEX "job_events_scenario_idx" ON "job_events" USING btree ("scenario_id");--> statement-breakpoint
 CREATE INDEX "llm_calls_run_idx" ON "llm_calls" USING btree ("run_id","created_at");--> statement-breakpoint
 CREATE INDEX "llm_calls_ref_idx" ON "llm_calls" USING btree ("ref_type","ref_id");--> statement-breakpoint
 CREATE INDEX "llm_calls_scenario_idx" ON "llm_calls" USING btree ("scenario_id","created_at");--> statement-breakpoint
 CREATE INDEX "llm_calls_created_idx" ON "llm_calls" USING btree ("created_at" DESC NULLS FIRST);--> statement-breakpoint
+CREATE INDEX "llm_calls_real_created_idx" ON "llm_calls" USING btree ("created_at" DESC NULLS FIRST) WHERE "llm_calls"."provider" <> 'mock';--> statement-breakpoint
+CREATE INDEX "llm_calls_world_idx" ON "llm_calls" USING btree ("world_id") WHERE "llm_calls"."world_id" is not null;--> statement-breakpoint
+CREATE INDEX "llm_calls_report_idx" ON "llm_calls" USING btree ("report_id") WHERE "llm_calls"."report_id" is not null;--> statement-breakpoint
+CREATE INDEX "llm_calls_interview_idx" ON "llm_calls" USING btree ("interview_id") WHERE "llm_calls"."interview_id" is not null;--> statement-breakpoint
 CREATE INDEX "worlds_scenario_idx" ON "worlds" USING btree ("scenario_id","created_at" DESC NULLS FIRST);--> statement-breakpoint
 CREATE UNIQUE INDEX "worlds_request_uq" ON "worlds" USING btree ("request_id") WHERE "worlds"."request_id" is not null;

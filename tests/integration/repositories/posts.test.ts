@@ -7,7 +7,7 @@ import {
   type Repositories,
 } from "@/lib/db/repositories";
 import { createTestDb, type TestDatabase } from "@/lib/db/test-db";
-import { InvalidStateError } from "@/lib/utils/errors";
+import { InvalidStateError, ValidationError } from "@/lib/utils/errors";
 import { newId } from "@/lib/utils/ids";
 
 import { agentRow, makeRunFixture } from "../helpers/factories";
@@ -259,6 +259,27 @@ describe("posts, rounds and agent-state repositories", () => {
 
     expect(stored.get(mine.id)).toBe(2.5);
     expect(stored.get(theirs.id)).toBeNull();
+  });
+
+  it("fails loudly on a malformed post id and refuses a non-finite hot score", async () => {
+    const { world, runs } = await makeRunFixture(t.db);
+    const runId = runs[0]?.id ?? "";
+    const forum = (seq: number) => post(world.id, runId, seq, { platform: "forum", title: "T" });
+    const [mine, other] = await repos.posts.upsertMany([forum(100001), forum(100005)]);
+    if (!mine || !other) throw new Error("posts missing");
+    const score = (id: string, hotScore: number) =>
+      repos.posts.setHotScores(runId, [{ id, hotScore }]);
+
+    // A comma or a brace in an id once split the array literal into extra elements.
+    await expect(score(`${mine.id},${other.id}`, 1)).rejects.toThrow();
+    await expect(score(`${mine.id}}`, 1)).rejects.toThrow();
+    await expect(score(mine.id, Number.NaN)).rejects.toBeInstanceOf(ValidationError);
+    await expect(score(mine.id, Number.POSITIVE_INFINITY)).rejects.toBeInstanceOf(ValidationError);
+
+    expect((await repos.posts.findByIds([mine.id, other.id])).map((p) => p.hotScore)).toEqual([
+      null,
+      null,
+    ]);
   });
 
   it("lists a round's agent states in agent index order, not id order", async () => {

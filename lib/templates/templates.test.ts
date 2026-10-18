@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { ENV_TUNABLES } from "@/lib/config/limits";
 import {
-  REPORT_TEMPLATES as REPORT_TEMPLATE_IDS,
-  SCENARIO_TEMPLATES as TEMPLATE_IDS,
+  REPORT_TEMPLATE_IDS,
+  RUN_PRESET_IDS,
+  SCENARIO_TEMPLATE_IDS,
 } from "@/lib/engine/schemas/enums";
 import { LIBRARY_SEGMENT_IDS } from "@/lib/engine/schemas/scenario";
 
@@ -43,7 +44,7 @@ const LAUNCH_WEEK_END = 540 + sum(ROUND_SCHEDULES["launch-week"].hours) * 60;
 
 describe("scenario templates (ENGINE.md section 3.3)", () => {
   it("defines the seven templates in enum order, each with an existing report template", () => {
-    expect(SCENARIO_TEMPLATES.map((t) => t.id)).toEqual([...TEMPLATE_IDS]);
+    expect(SCENARIO_TEMPLATES.map((t) => t.id)).toEqual([...SCENARIO_TEMPLATE_IDS]);
     for (const t of SCENARIO_TEMPLATES)
       expect(REPORT_TEMPLATES[t.defaultReportTemplate]).toBeDefined();
   });
@@ -292,6 +293,7 @@ describe("round schedules and run presets (ENGINE.md section 6)", () => {
   });
 
   it("keeps run presets inside MAX_AGENTS, MAX_ROUNDS and MAX_REPLICAS", () => {
+    expect(Object.keys(RUN_PRESETS)).toEqual([...RUN_PRESET_IDS]);
     expect(RUN_PRESETS).toMatchObject({
       quick: { size: 40, replicas: 1, schedule: { preset: "uniform-12h", rounds: 8 } },
       standard: { size: 80, replicas: 3, schedule: { preset: "launch-week", rounds: 16 } },

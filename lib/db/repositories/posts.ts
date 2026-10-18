@@ -1,9 +1,26 @@
-import { and, asc, between, desc, eq, gt, inArray, lt, or, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  between,
+  desc,
+  eq,
+  getTableColumns,
+  gt,
+  inArray,
+  isNull,
+  lt,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import type { Platform } from "@/lib/engine/schemas/enums";
+import { NotFoundError, ValidationError } from "@/lib/utils/errors";
+import { newId } from "@/lib/utils/ids";
 
 import type { Database } from "../client";
-import { exposures, posts, reactions } from "../schema";
+import { exposures, postKind, posts, reactions, runs } from "../schema";
 import { chunk, excludedSet } from "./helpers";
 
 export type PostRecord = typeof posts.$inferSelect;
@@ -138,6 +155,62 @@ export async function listRunPostsInRounds(
     .orderBy(asc(posts.seq));
 }
 
+/** The world's seed post templates (run_id null), in seq order (DATA_MODEL.md section 4.13). */
+export async function listSeedTemplates(db: Database, worldId: string): Promise<PostRecord[]> {
+  return db
+    .select()
+    .from(posts)
+    .where(and(eq(posts.worldId, worldId), isNull(posts.runId)))
+    .orderBy(asc(posts.seq));
+}
+
+const template = alias(posts, "template");
+
+/** A run copy of `template`, keyed in table order (the insert-select maps columns by position). */
+function seedCopyColumns(runId: string) {
+  return {
+    ...getTableColumns(template),
+    id: sql<string>`copy.id`.as("id"),
+    runId: sql<string>`${runId}::uuid`.as("run_id"),
+    round: sql<number>`0::smallint`.as("round"),
+    kind: sql<"seed">`'seed'::${sql.identifier(postKind.enumName)}`.as("kind"),
+    runEventId: sql<null>`null::uuid`.as("run_event_id"),
+    parentPostId: sql<null>`null::uuid`.as("parent_post_id"),
+    rootPostId: sql<null>`null::uuid`.as("root_post_id"),
+    quotedPostId: sql<null>`null::uuid`.as("quoted_post_id"),
+    originPostId: template.id,
+    createdAt: sql<Date>`now()`.as("created_at"),
+  };
+}
+
+/**
+ * Copies the run's seed templates into the run (DATA_MODEL.md section 4.13) in one INSERT ... SELECT:
+ * same seq, round 0, kind seed, counters and `base_like_count` copied, `origin_post_id` = the
+ * template. Existing copies are kept (ON CONFLICT DO NOTHING), so a resumed `init` inserts nothing
+ * and keeps their recounted counters. Returns the number of copies inserted.
+ */
+export async function materializeSeedPosts(db: Database, runId: string): Promise<number> {
+  const [run] = await db.select({ worldId: runs.worldId }).from(runs).where(eq(runs.id, runId));
+  if (!run) throw new NotFoundError("Run");
+  const templates = await db
+    .select({ id: posts.id })
+    .from(posts)
+    .where(and(eq(posts.worldId, run.worldId), isNull(posts.runId)));
+  if (templates.length === 0) return 0;
+  // One UUID v7 per template from the app (DATA_MODEL.md section 1), paired in a JSON parameter.
+  const copies = JSON.stringify(templates.map((t) => ({ template_id: t.id, id: newId() })));
+  const source = db
+    .select(seedCopyColumns(runId))
+    .from(sql`jsonb_to_recordset(${copies}::jsonb) as copy(template_id uuid, id uuid)`)
+    .innerJoin(template, sql`${template.id} = copy.template_id`);
+  const inserted = await db
+    .insert(posts)
+    .select(source)
+    .onConflictDoNothing({ target: [posts.worldId, posts.runId, posts.seq] })
+    .returning({ id: posts.id });
+  return inserted.length;
+}
+
 /** A second like of the same post by the same agent is a no-op (reactions_uq). */
 export async function upsertReactions(
   db: Database,
@@ -201,8 +274,9 @@ export async function listRecentExposures(
 
 /**
  * Engagement counters recomputed from rows, never incremented, so retries cannot double count
- * (ENGINE.md section 12.3): E = likes + 2 replies + 3 reposts + 3 quotes. Everything is scoped to
- * `runId`: rows of other runs and world-level seed posts (run_id null) are neither counted nor written.
+ * (ENGINE.md section 12.3): likes = base_like_count + reactions, E = likes + 2 replies + 3 reposts +
+ * 3 quotes. Everything is scoped to `runId`: rows of other runs and world-level seed posts (run_id
+ * null) are neither counted nor written.
  */
 export async function recountPostCounters(
   db: Database,
@@ -233,12 +307,12 @@ export async function recountPostCounters(
         cross join lateral unnest(e.post_ids || e.thread_ids || e.seen_reply_ids) as x(id)
         where e.run_id = ${runId} and x.id in (select id from target) group by x.id)
       update posts p set
-        like_count = coalesce(l.n, 0),
+        like_count = p.base_like_count + coalesce(l.n, 0),
         reply_count = coalesce(rp.n, 0),
         repost_count = coalesce(q.reposts, 0),
         quote_count = coalesce(q.quotes, 0),
         exposure_count = coalesce(s.n, 0),
-        engagement = coalesce(l.n, 0) + 2 * coalesce(rp.n, 0) + 3 * coalesce(q.reposts, 0) + 3 * coalesce(q.quotes, 0)
+        engagement = p.base_like_count + coalesce(l.n, 0) + 2 * coalesce(rp.n, 0) + 3 * coalesce(q.reposts, 0) + 3 * coalesce(q.quotes, 0)
       from target t
       left join likes l on l.id = t.id
       left join replies rp on rp.id = t.id
@@ -250,7 +324,9 @@ export async function recountPostCounters(
 
 /**
  * Forum hot scores are computed by the engine (ENGINE.md section 8.3) and stored in one statement,
- * for the run's own posts only. Ids and scores travel as two array literals (one parameter each).
+ * for the run's own posts only. The pairs travel as one JSON parameter, so a malformed id fails its
+ * uuid cast instead of splitting into extra elements; JSON has no NaN, so non-finite scores are
+ * refused first.
  */
 export async function setHotScores(
   db: Database,
@@ -258,10 +334,14 @@ export async function setHotScores(
   scores: readonly { readonly id: string; readonly hotScore: number }[],
 ): Promise<void> {
   if (scores.length === 0) return;
-  const ids = `{${scores.map((score) => score.id).join(",")}}`;
-  const values = `{${scores.map((score) => String(score.hotScore)).join(",")}}`;
+  if (!scores.every((score) => Number.isFinite(score.hotScore))) {
+    throw new ValidationError("Hot scores must be finite numbers.", { reason: "invalid_score" });
+  }
+  const pairs = JSON.stringify(
+    scores.map((score) => ({ id: score.id, hot_score: score.hotScore })),
+  );
   await db.execute(sql`
     update posts p set hot_score = s.hot_score
-    from unnest(${ids}::uuid[], ${values}::float8[]) as s(id, hot_score)
+    from jsonb_to_recordset(${pairs}::jsonb) as s(id uuid, hot_score float8)
     where p.id = s.id and p.run_id = ${runId}`);
 }
