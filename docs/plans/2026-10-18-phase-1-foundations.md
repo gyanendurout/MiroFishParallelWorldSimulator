@@ -18828,6 +18828,9 @@ git commit -m "test: enforce 80% coverage on lib and stub server-only"
 
 ## Hand-off: interfaces provided
 
+> **Superseded in part.** Contract changes made by review fix commits (T1.0 5e007a9, T1.1 6b6d124, T1.2 393364e, Lane A 1605267, Lane B 454fc6e) and the Phase 1 closeout (T1.7) are recorded in `docs/plans/2026-10-18-cross-lane-addendum.md`, which wins over this section. The code on `main` and the specs in `docs/` are the final authority.
+
+
 Exact public signatures after Phase 1, for Phase 2 (engine), Phase 3 (API) and Phase 4 (UI). Everything not listed is internal. Types named here are exported from the module shown.
 
 ### `@/lib/engine/schemas` (barrel; T1.2, T1.6b)
