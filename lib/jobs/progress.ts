@@ -117,9 +117,7 @@ async function updateJobProgress(
     case "run":
       await repos.runs.mergeProgress(subject.id, patch as Partial<RunProgress>, now);
       return;
-    case "run_group":
-      // A group has no progress column: its replicas report progress (plan decision D45).
-      return;
+    case "run_group": // no progress column: its replicas report progress (plan decision D45)
   }
 }
 
