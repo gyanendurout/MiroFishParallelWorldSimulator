@@ -1292,3 +1292,67 @@ Mobile fragments (run header · report first screen · interview header):
 
 ### 11.7 New components (placement per §10.1)
 `components/`: `EvidenceBadge`, `ReplicaSwitcher`, `TableExport` (Markdown + CSV). `components/charts/`: `LiftChart`, `GaborGrangerChart`, `BaselineCompare`, band support in `TrajectoryChart`. `features/runs/components`: `ReplicaLanes`, `PresetCards`, `ScheduleEditor`, `ReplicaSlider`. `features/reports/components`: `VerdictBanner`, `RiskRegister`, `ComplianceGate`, `AuditRail`, `LiftTable` (replaces the absolute ComparisonTable cells). `features/world/components`: `WorldVersionMenu`. New colors: none; every element above uses existing tokens.
+
+### 11.8 Phase 4 implementation decisions (2026-10-18)
+Recorded before the Phase 4 UI code (CONVENTIONS §17, docs-first). Source: `docs/plans/2026-10-18-phase-4-ui.md` §0.4–§0.5. Where a decision below narrows a line in §1–§11.7, this table states the implemented behaviour; tokens and components stand.
+
+| Id | Decision | Why |
+|---|---|---|
+| PD-01 | Keep `@import "shadcn/tailwind.css"` after `tw-animate-css` | the generated Base UI primitives use its `data-open:`, `data-closed:`, `data-checked:`, `data-active:` variants; it defines no colour tokens |
+| PD-02 | Add `--font-heading` (alias of the serif stack) to `@theme inline` | `CardTitle`, `DialogTitle`, `SheetTitle` use `font-heading`; panel and drawer titles are serif in the spec |
+| PD-03 | `app/globals.css` is the §3.10 block verbatim plus a marked "Phase 4 additions" tail, and is listed in `.prettierignore` | keeps the file diffable against the spec (docs-first token edits) and keeps `pnpm format:check` green |
+| PD-04 | ChartSpec `type` → component: `trajectory` → TrajectoryChart · `distribution` → DistributionChart · `share_of_voice` → ShareOfVoiceChart · `segment_bars` → LiftChart in level mode (one row per segment, median dot + band, no zero line) · `lift` → LiftChart (forest plot, zero line) · `psm` → PsmChart · `demand` → DemandCurveChart; anything else → "Chart unavailable" + table | G7; medians with bands per category read best as dots with bands; no heatmap kind exists in the schema (YAGNI) |
+| PD-05 | File names: `components/charts/psm-chart.tsx` (`PsmChart`, FOLDER_STRUCTURE's `price-sensitivity-chart.tsx`), `demand-curve-chart.tsx` (`DemandCurveChart`, UI §11.7 `GaborGrangerChart`), `ranked-bar-chart.tsx` shared by share of voice and panel choice results | the brief's names; one main component per file |
+| PD-06 | `Callout`, `EvidenceBadge`, `ReplicaSwitcher`, `TableExport`, `SegmentedControl`, `NativeSelect`, `PresetCards` live in `components/shared/` | each is used by two or more features (features never import each other) |
+| PD-07 | AppShell (masthead with breadcrumb trail + `<main id="main">`) is rendered **by each page**; the root layout holds providers, the skip link, route focus and the Toaster | breadcrumbs need page data; no client context, no flash, SSR-correct |
+| PD-08 | Polling: pure cadence rules in `lib/utils/polling.ts`; one SWR hook `usePolledResource` (snapshot routes) and one `useIncrementalPoll` (posts, logs) in `components/shared/`; feature hooks are thin wrappers | API §1.4 rules written once |
+| PD-09 | AgentTable = pure `selectAgents()` + `@tanstack/react-virtual` above 100 rows, not TanStack Table | ≤ 300 rows × 8 columns need no table engine; one dependency instead of two |
+| PD-10 | LiveFeed is virtualized with `@tanstack/react-virtual` (`measureElement`); new posts are inserted only while "Follow live" is on and the list is at the top, otherwise the "↑ N new posts" pill counts them | P5: scroll position is never stolen |
+| PD-11 | Single-value filters (type, sort, schedule, mobile replica) use a token-styled native `<select>` | accessible and mobile-native; Base UI Select stays available |
+| PD-12 | Round label: "Day d · part" from the round start (morning 06–11:59, afternoon 12–17:59, evening 18–21:59, night 22–05:59); rounds ≥ 24 h → "Day d" or "Days d–e" with e = d + round(h/24) − 1 | UI §11.2 table, made computable |
+| PD-13 | `shortId(id)` = last 4 hex chars | G3 |
+| PD-14 | Mock banner and dependency banners use env-derived checks only (no I/O per render); live health is on `/settings` | a page render must not run three 2 s health probes |
+| PD-15 | Playwright: port 3100, `outputDir: test-results/artifacts` so `test-results/screens/` survives runs; screenshots via one parametrized `tests/e2e/screens.spec.ts` (`SCREENS=/a,/b`) | TESTING §4.3; Playwright cleans its `outputDir` before each run |
+| PD-16 | Fixture ids start with `fx-` and resolve only when `USE_FIXTURES=1`; Lane B's actions reject them (`IdParams` wants a UUID → `VALIDATION`), so a mutation in fixture mode shows the normal error toast | pages can be checked visually before the engine produces data; no fake writes and no Lane B edits |
+| PD-17 | `/dev/ui` returns `notFound()` in production via `IS_DEV_UI_ENABLED` (`lib/config/app.ts`) | `process.env` is read only in `lib/config` (CONVENTIONS §13) |
+| PD-18 | Component and hook tests run in happy-dom via a per-file `// @vitest-environment happy-dom` docblock; the default environment stays `node` | TESTING §2 (doc decision: happy-dom) without slowing pure tests |
+| PD-19 | PSM line colours: ordinal world ramp (too cheap `viz-seq-3`, bargain `viz-seq-4`, getting expensive `viz-seq-6`, too expensive `viz-seq-7`) | §11.6 supersedes §7.1's ink/ink-2 |
+| PD-20 | Single-series lines use `foreground` on paper (light and night) and `world-glow` in the observatory, including Gabor-Granger demand | §7.2 single-series rule; "dark scopes" in §11.6 read as observatory |
+| PD-21 | Report body: Markdown via `react-markdown` + `remark-gfm` (no raw HTML); `[[P12]]` markers become citation links; `evidence[]` entries not cited in the body render as QuoteCards below the prose (≤ 3) | no hand-rolled Markdown; no quote shown twice |
+| PD-22 | Panel "open" results show representative answers per segment (EN §18.3); no theme bars | the engine computes no themes |
+| PD-23 | "Try an example" with a live provider shows an inline confirm with the static cost band (preset typical cost × variant count) before calling `tryExampleAction(key, { confirmLiveCost: true })` | FR-EX-03 without a new estimate endpoint |
+| PD-24 | Hub tab state is `?tab=`; run page `?replica=<index>&post=<id>` (the post opens in the thread sheet); wizard draft `?draft=<id>&step=<n>`; autosave through `updateScenarioAction`, no localStorage | URL as state; drafts survive reloads (FR-SCN-03) |
+| PD-25 | SegmentBar labels always sit in the legend row under the bar (swatch, name, share), never inside slices | slices under ~8% cannot hold a label; one rule at every width |
+| PD-26 | Dashboard stats read "N scenarios · $X total"; a scenario with a built world reads "Ready" | G9 |
+| PD-27 | Checkboxes, radios and disclosure are native `<input>` and `<details>` elements styled with tokens (`accent-color: var(--primary)`) | accessible by default; no extra primitives |
+| PD-28 | Hub tabs are links (`?tab=`) with ←/→/Home/End roving focus, not `role="tablist"` | URL state (PD-24) with native link semantics |
+| PD-29 | AgentTable rows are focusable (`tabIndex={0}`; ↑/↓ move, Enter opens the persona drawer) | virtualized rows cannot rely on the tab order of cells |
+| PD-30 | Page data = Lane B queries composed in each page's own `load()`; FOLDER_STRUCTURE's composite names (`getRunGroupPage`, `getReport`, `getInterviewWorkspace`) are not built — Phase 3 ships the parts | no Lane C query files; one place per page owns its data shape |
+| PD-31 | ChartSpec data: R23 `series` keys → TrajectoryChart and segment levels; `lift:<metric>` → the report's `lifts` table (read server-side from R24 `table=lifts`); `psm:<q>` / `gg:<q>` → the baseline group's completed price panel (R28); `hist:` and `sov:` → "Chart unavailable" until Lane B serves those tables (G14), then DistributionChart / ShareOfVoiceChart per PD-04 | UI §7.5 "never guess a chart"; every source is a Lane B query |
+| PD-32 | Comparison cells use the engine's lift classification (EN §15); the numeric-only check shows in the audit rail as "No added signal" | one rule in one place (Lane A) |
+| PD-33 | Verdict conditions of kind `compliance` are tagged GATING; no due dates are shown | the Verdict schema has owner but no due date (G5) |
+| PD-34 | The report TOC lists UI §11.4's 14 memo entries: the compliance gate renders from `risks.complianceConditions` after the risk register, "what would change our mind" from `verdict.whatWouldChangeOurMind` after the recommendations | EN §17.2 has 12 sections; the UI splits two subsections out |
+| PD-35 | Cross-feature composition happens in `app/` (nothing imports another feature, FOLDER_STRUCTURE §12.3): the wizard's seeds step is a render slot filled by `app/scenarios/new/wizard-client.tsx`; the hub tab switch is `app/scenarios/[id]/hub-panel.tsx`; another feature's component or action reaches a feature component as a prop (`RunControls writeReport`, the Runs tab's `worldHeader`) | keeps features independent without a shared "god" module |
+| PD-36 | Interview agent cards and the chat header show baseline values labelled "Baseline" | no per-replica final agent state is served (G11) |
+| PD-37 | Panel CSV exports are built in the browser from R28 (`include=answers`) | R24's `panel-summary` / `panel-responses` tables need a report id |
+| PD-38 | Settings shows the caps `MAX_REPLICA_COST_USD`, `MAX_RUN_GROUP_COST_USD` and `MAX_CONCURRENT_RUNS` (default 3) from `getEnv()` | coordinator canonical names; the health report carries no caps (C8) |
+| PD-39 | System banners are computed once in `app/layout.tsx` from env (`bannersFor`) and render above the masthead; the masthead's "Mock" chip is CSS-only (`in-data-[mock=true]:` on `<body data-mock>`) | FR-SET-03 and FR-MOCK-06 on every page without props, context or I/O per render |
+
+**Open spec gaps** found while planning Phase 4. Each is worked around in the UI as stated; the owning lane resolves it in its spec first, then the UI drops the workaround.
+
+| Id | Gap | Workaround in Phase 4 | Status | Owner |
+|---|---|---|---|---|
+| G1 | No query returns "spend today" for the masthead CostBadge (FR-COST-02) | `AppShell` takes an optional `cost` slot; the masthead badge stays hidden until Lane B ships a spend-today query (T4.7.2 wires it if the gate finds one) | open | Lane B |
+| G2 | R23 carries no cited-post details (author, segment, sim time, platform, replica) for QuoteCard and the EN §17.6 link `/runs/<groupId>?replica=<n>&post=<id>` | mapper reads optional `citedPosts`; without it the card shows quote text, `post 3f2a` and a link to the baseline group without a replica | open | Lane B |
+| G3 | EN §17.6 prints `[post 3f2a]` from the **first** 4 hex chars; UUID v7 ids share that timestamp prefix, so every post would print the same id | `shortId()` uses the **last** 4 hex chars; the engine's Markdown export should import it from `lib/utils/format.ts` | open | Lane A |
+| G4 | No panel cost estimate before start (FR-INT-03); R27 returns it only after creation | the builder states the size ("80 agents × 6 questions = 480 answers"); the cost appears after creation (R27 `estimate.usd`) in the results header; the command still refuses above `MAX_REPLICA_COST_USD` (ARCHITECTURE §10.7) | open | Lane B |
+| G5 | `complianceConditions` is `{ text, open }`: no "unverified" status, source seed or as-of date (UI §11.4) | `open` → "Open · Gating"; not open → "Met"; source column "—" | open | Lane A |
+| G6 | J1 asks for "advanced: random seed" but R1/R4 accept no `seed` | wizard shows the scenario seed read-only ("Change it per run as the base seed") | open | Lane B |
+| G7 | ChartSpec differs: UI §7.5 (`kind`, `priceSensitivity`, `gaborGranger`, `heatmap`, `statRow`) vs EN §17.9 (`type`: trajectory, distribution, share_of_voice, segment_bars, lift, psm, demand) | the renderer follows the Zod schema Lane A ships (EN §17.9); mapping in PD-04 | open | Lane A |
+| G8 | R15 needs a `worldId`; the wizard has no world yet | wizard summary shows the chosen preset's typical cost band (UI §11.1 table); the New run sheet shows the computed estimate | open | Lane B |
+| G9 | `ScenarioSummaryDto` has no run counts, world status or progress for the dashboard card meta (UI §6.1) | cards show template, status, last run group and cost (PD-26) | open | Lane B |
+| G10 | The knowledge graph marks no subject entity (UI §6.3 centres the product) | the highest-salience `product` node is the subject; none → no centring | open | Lane A |
+| G11 | No per-run agent state, so the persona drawer cannot show "stance by run" | the drawer shows baseline values and links to Interviews | open | Lane A + B |
+| G12 | `PostDto` has no title, so forum threads (UI §5.4) cannot show one | forum cards show community, author and body; no title line | open | Lane A |
+| G13 | `loadExamplesAction`, `tryExampleAction`, `resetExampleAction` are not built in Phase 3 (Phase 3 H7) | T4.7.3 gates on them; until they exist "Try an example" opens the wizard pre-filled from the example's template | open | Lane B |
+| G14 | R23 `series` holds only `evidencePack.series` (Phase 3 `referencedSeries`), not the derived tables EN §17.9 names (`hist:`, `sov:`, `lift:`, `psm:`, `gg:`) nor `lifts`, although API R23 says every chart renders without another request | PD-31: lifts from R24's CSV, price charts from R28, `hist:`/`sov:` charts show "Chart unavailable" until Lane B adds them | open | Lane B |
