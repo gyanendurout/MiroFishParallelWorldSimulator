@@ -1,0 +1,61 @@
+# Parallel World Simulator (PWS) — project instructions for AI agents
+
+PWS is an internal web app: a team member asks a question (e.g. "How will the pickleball community react to our new paddle at $219?"), adds seed material, and the app builds a parallel world of persona agents, runs a multi-round social simulation on a simulated Feed and Forum (with replicas and scheduled events), and produces a cited decision-memo report, interviews and variant comparisons. Deployed on Vercel with Supabase Postgres and Inngest; runs locally with zero accounts (PGlite + mock provider + inline jobs).
+
+## Read these before changing anything (docs are the source of truth)
+| Need | Read |
+|---|---|
+| Why the product exists, scope, acceptance criteria | `docs/REQUIREMENTS.md` (FR-/NFR- ids), `docs/GLOSSARY.md` |
+| Approved design and decision log | `docs/design/DESIGN.md`, `docs/DECISIONS/` (ADRs) |
+| System architecture, job driver, env, security, failure modes | `docs/ARCHITECTURE.md` |
+| Tables, JSONB shapes, state machines | `docs/DATA_MODEL.md` |
+| Routes, envelope, error codes, Inngest events | `docs/API.md` |
+| Simulation algorithms, schemas, prompts, tunables, test hooks | `docs/ENGINE.md` |
+| Visual system, components, wireframes, charts | `docs/UI_DESIGN_SYSTEM.md` |
+| Where files go | `docs/FOLDER_STRUCTURE.md` |
+| Coding rules, error handling, Definition of Done | `docs/CONVENTIONS.md` |
+| How to test, fixtures, CI | `docs/TESTING.md` |
+| Deploying and running locally | `docs/DEPLOYMENT.md` |
+| Implementation plans and cross-lane rulings | `docs/plans/` (master plan, phase plans, `cross-lane-addendum.md`) |
+| Research behind the design | `reports/`, `research_notes/`, `findings.md` |
+
+Precedence when documents disagree: `DESIGN.md` > `DATA_MODEL.md` / `API.md` / `ENGINE.md` / `UI_DESIGN_SYSTEM.md` > plans. Fix the document first, then the code (docs-first rule).
+
+## Commands
+```bash
+pnpm install                 # Node >=22.12 <25, pnpm 9
+pnpm dev                     # zero-setup: PGlite + mock LLM + inline jobs (http://localhost:3000)
+pnpm lint && pnpm typecheck  # eslint . ; next typegen && tsc --noEmit
+pnpm test                    # vitest: unit (lib/**/*.test.ts) + integration (tests/integration)
+pnpm test:e2e                # playwright, chromium, port 3100, mock mode
+pnpm build                   # next build
+pnpm check                   # lint + typecheck + test + build
+pnpm db:generate | db:migrate | db:reset | db:studio
+pnpm inngest:dev             # Inngest dev server (with `pnpm dev:inngest` for JOB_DRIVER=inngest)
+```
+Gates must be green before any commit: `pnpm lint && pnpm typecheck && pnpm test && pnpm build` (+ `pnpm test:e2e` for UI/API work).
+
+## Non-negotiable rules
+- **TDD**: failing test first, then the minimal implementation, then refactor. Unit tests are colocated (`*.test.ts`); integration tests in `tests/integration`; e2e in `tests/e2e`.
+- **Zod at every boundary** (env, API, LLM output, JSONB). LLM outputs use two schemas: constraint-free `*LLMSchema` for the provider and strict `*Schema` + deterministic repair in the app (Anthropic structured outputs reject numeric min/max).
+- **Errors**: only `lib/utils/errors.ts` classes (`ValidationError`, `NotFoundError`, `ConflictError`/`InvalidStateError`, `LimitExceededError`, `UpstreamAiError`, `UpstreamDbError`, `UnauthorizedError`, `InternalError`); never swallow errors; API returns the `{ ok, data } | { ok, error }` envelope.
+- **Logging**: `lib/utils/logger.ts` only (`createLogger(scope)`); never log prompts, keys, cookies; `no-console` is enforced by lint.
+- **Config**: `process.env` is read only in `lib/config/**` (lint-enforced). Limits come from `getEnv()`; defaults and ranges live in the `ENV_TUNABLES` table in `lib/config/limits.ts`.
+- **Determinism**: every random draw comes from a seeded stream keyed by `(seed, purpose, round, agentIndex)`; mock mode must be byte-identical across runs and after resume.
+- **Layering** (lint-enforced): `app/` imports the engine only via `@/lib/engine`; `lib/engine` has no Next.js/Inngest imports; `lib/ai` has no DB imports; components never import features; features never import each other (compose in `app/`).
+- **Immutability**, functions ≤ 50 lines, files ≤ 800 lines, descriptive names, no magic numbers.
+- **Security**: SSRF guard on URL ingestion, 4 MB uploads with magic-byte checks, seed text is data not instructions, cost caps enforced, optional `ACCESS_CODE` gate in `proxy.ts`.
+- **Clean room**: no code, assets, copy or UI from the reference open-source project; do not name it outside `docs/DECISIONS/ADR-0014-clean-room-build.md` and research folders.
+
+## Working in this repository (agents)
+- Lanes own folders (see master plan §1): A engine/AI/templates, B data/jobs/ingest/API/scripts, C UI, D quality/harness. Stay inside your lane's folders unless the task says otherwise; shared contracts change via a doc update first.
+- Parallel implementers work in separate git worktrees; the coordinator merges branches into `main`.
+- **Commits**: stage by explicit path (never `git add -A`); conventional messages (`feat(engine): …`, `fix(api): …`, `docs: …`, `test: …`, `chore: …`); never commit `progress.md`, `task_plan.md`, `findings.md`, `graphify-out/` as part of a feature commit; no pushes from build sessions.
+- Definition of Done: spec implemented exactly (no extras), tests prove behaviour, gates green, docs updated when behaviour changed, reviewed (spec compliance, then code quality), committed.
+- Model routing for AI-assisted work: planning and architecture on the strongest model; implementation of engine/jobs/API on Opus-class; UI, tests and docs on Sonnet-class; reviews on Sonnet-class (Opus for engine core).
+- When blocked by a spec gap: stop, state the gap and your proposed resolution, and ask the coordinator; do not guess silently.
+
+## Mental model of the pipeline
+scenario (question + seeds) → knowledge extraction (entities, relations, facts) → population spec (segments, named actors, communities, world brief) → agents (attributes-first sampling, LLM-written bios) + follow graph → run group (variant + replicas) → rounds (events → LLM-active agents → numeric exposure update for everyone → metrics → narratives) → report (evidence pack → sections with validated citations → verdict with evidence grade) → interviews and panels (free-text first, mapped to scales; PSM / Gabor-Granger).
+
+See `docs/HARNESS.md` (Phase 6) for the agents, skills and hooks that automate enhancements.

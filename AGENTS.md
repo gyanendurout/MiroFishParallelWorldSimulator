@@ -7,3 +7,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Parallel World Simulator — agent instructions
+
+This repository's working rules for any AI coding agent live in `CLAUDE.md` at the repo root (document map, commands, non-negotiable rules, lane ownership, commit rules, Definition of Done). Read it first, then the documents it points to under `docs/`. Specifications are the source of truth; update them before changing behaviour.
