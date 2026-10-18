@@ -1,10 +1,13 @@
 import { readLogLevel, type LogLevel } from "@/lib/config/env";
+import { nodeEnv } from "@/lib/config/runtime";
+import { APP_VERSION } from "@/lib/config/version";
 
 /**
  * Structured server logger (CONVENTIONS.md section 12, ARCHITECTURE.md sections 10.8 and 11): one JSON
- * line per event, `{ ts, level, scope, msg, ...fields }`, filtered by LOG_LEVEL. debug and info go to
- * stdout (console.log), warn and error to stderr (console.error). This is the only module that may use
- * the console. Sensitive keys are dropped before anything is written.
+ * line per event, `{ ts, level, scope, msg, env, version, ...fields }`, filtered by LOG_LEVEL. debug
+ * and info go to stdout (console.log), warn and error to stderr (console.error); this is the only
+ * module that may use the console. Fields are copied the way JSON.stringify sees them, sensitive
+ * values become "[redacted]", and logging never throws.
  */
 
 export type LogFields = Readonly<Record<string, unknown>>;
@@ -17,22 +20,28 @@ export interface Logger {
 }
 
 const SEVERITY: Readonly<Record<LogLevel, number>> = { debug: 10, info: 20, warn: 30, error: 40 };
-/** ARCHITECTURE.md section 10.8, matched anywhere in the key. */
-const SENSITIVE_KEY_PATTERN = /key|secret|token|password|authorization|cookie/i;
+/** ARCHITECTURE.md section 10.8, matched anywhere in the key; `token` is checked separately. */
+const SENSITIVE_KEY_PATTERN = /key|secret|password|authorization|cookie/i;
+const TOKEN_KEY_PATTERN = /token/i;
+/** Numeric usage counts such as `inputTokens` or `output_tokens` are metrics, not credentials. */
+const TOKEN_COUNT_KEY_PATTERN = /tokens$/i;
 /** Model text, matched as the whole key (so `promptVersion` stays). */
 const SENSITIVE_KEY_NAMES: ReadonlySet<string> = new Set(["prompt", "completion"]);
-const RESERVED_KEYS: ReadonlySet<string> = new Set(["ts", "level", "scope", "msg"]);
-/** Nesting beyond this is cut, which also ends cyclic cause chains. */
+const HEAD_KEYS: ReadonlySet<string> = new Set(["ts", "level", "scope", "msg", "env", "version"]);
+const REDACTED = "[redacted]";
+/** Nesting beyond this is cut, which also ends cyclic objects and cause chains. */
 const MAX_DEPTH = 8;
 
-function isSensitiveKey(key: string): boolean {
-  return SENSITIVE_KEY_PATTERN.test(key) || SENSITIVE_KEY_NAMES.has(key.toLowerCase());
+type JsonConvertible = { toJSON(): unknown };
+
+function isSensitive(key: string, value: unknown): boolean {
+  if (SENSITIVE_KEY_PATTERN.test(key) || SENSITIVE_KEY_NAMES.has(key.toLowerCase())) return true;
+  const isTokenCount = typeof value === "number" && TOKEN_COUNT_KEY_PATTERN.test(key);
+  return TOKEN_KEY_PATTERN.test(key) && !isTokenCount;
 }
 
-function isPlainObject(value: unknown): value is Readonly<Record<string, unknown>> {
-  if (typeof value !== "object" || value === null) return false;
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
+function isJsonConvertible(value: object): value is JsonConvertible {
+  return typeof (value as Partial<JsonConvertible>).toJSON === "function";
 }
 
 /** The parts of an error worth logging; other own properties (headers, configs) are not copied. */
@@ -47,45 +56,69 @@ function errorFields(error: Error): Record<string, unknown> {
   };
 }
 
-function sanitizeValue(value: unknown, depth: number): unknown {
-  if (depth > MAX_DEPTH) return "[truncated]";
-  if (value instanceof Error) return sanitizeRecord(errorFields(value), depth);
-  if (Array.isArray(value)) return value.map((item: unknown) => sanitizeValue(item, depth + 1));
-  if (isPlainObject(value)) return sanitizeRecord(value, depth);
-  return typeof value === "bigint" ? value.toString() : value;
+/** Origin and path only: no credentials, query string or hash. */
+function urlWithoutQuery(url: URL): string {
+  return `${url.protocol}//${url.host}${url.pathname}`;
 }
 
-function sanitizeRecord(
-  record: Readonly<Record<string, unknown>>,
-  depth: number,
-): Record<string, unknown> {
+function sanitizeValue(value: unknown, depth: number): unknown {
+  if (depth > MAX_DEPTH) return "[truncated]";
+  if (typeof value === "bigint") return value.toString();
+  if (typeof value !== "object" || value === null) return value;
+  return sanitizeObject(value, depth);
+}
+
+/** An object as JSON.stringify sees it, except values that would leak (URL) or bloat (binary). */
+function sanitizeObject(value: object, depth: number): unknown {
+  if (value instanceof Error) return sanitizeEntries(errorFields(value), depth);
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  if (value instanceof URL) return urlWithoutQuery(value);
+  if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
+    return { type: value.constructor.name, byteLength: value.byteLength };
+  }
+  if (Array.isArray(value)) return value.map((item: unknown) => sanitizeValue(item, depth + 1));
+  if (isJsonConvertible(value)) return sanitizeValue(value.toJSON(), depth + 1);
+  return sanitizeEntries(value, depth);
+}
+
+/** Own enumerable fields of plain objects and class instances alike; sensitive values redacted. */
+function sanitizeEntries(value: object, depth: number): Record<string, unknown> {
   return Object.fromEntries(
-    Object.entries(record)
-      .filter(([key]) => !isSensitiveKey(key))
-      .map(([key, value]) => [key, sanitizeValue(value, depth + 1)]),
+    Object.entries(value).map(([key, item]: [string, unknown]) => [
+      key,
+      isSensitive(key, item) ? REDACTED : sanitizeValue(item, depth + 1),
+    ]),
   );
 }
 
-/** A copy of `fields` without sensitive keys at any depth, with errors reduced to plain objects. */
+/** A copy of `fields` with sensitive values replaced by "[redacted]" at any depth. May throw. */
 export function redact(fields: LogFields): Record<string, unknown> {
-  return sanitizeRecord(fields, 0);
+  return sanitizeEntries(fields, 0);
 }
 
 function toJsonLine(head: LogFields, fields: LogFields | undefined): string {
-  const extra = Object.entries(fields ? redact(fields) : {}).filter(
-    ([key]) => !RESERVED_KEYS.has(key),
-  );
   try {
+    const extra = Object.entries(fields ? redact(fields) : {}).filter(
+      ([key]) => !HEAD_KEYS.has(key),
+    );
     return JSON.stringify({ ...head, ...Object.fromEntries(extra) });
   } catch {
-    // A value JSON cannot encode (for example a cyclic class instance) must not lose the event.
+    // A hostile value (throwing getter, revoked proxy, failing toJSON) must not lose the event.
     return JSON.stringify({ ...head, logError: "fields could not be serialised" });
   }
 }
 
 function write(level: LogLevel, scope: string, msg: string, fields?: LogFields): void {
   if (SEVERITY[level] < SEVERITY[readLogLevel()]) return;
-  const line = toJsonLine({ ts: new Date().toISOString(), level, scope, msg }, fields);
+  const head = {
+    ts: new Date().toISOString(),
+    level,
+    scope,
+    msg,
+    env: nodeEnv(),
+    version: APP_VERSION,
+  };
+  const line = toJsonLine(head, fields);
   if (level === "warn" || level === "error") console.error(line);
   else console.log(line);
 }

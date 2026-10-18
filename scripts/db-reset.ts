@@ -1,7 +1,8 @@
 /**
  * `pnpm db:reset`: deletes the local PGlite data directory (PGLITE_DIR, default ./.data/pglite) so the
  * next start migrates a fresh database. Stop `pnpm dev` first: PGlite allows one process per directory.
- * Refuses when the app runs on Postgres and for directories outside the project (lib/db/reset-target.ts).
+ * Refuses when the app runs on Postgres and for anything outside `<project>/.data`
+ * (lib/db/reset-target.ts).
  */
 import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -9,7 +10,7 @@ import { rm } from "node:fs/promises";
 import { config } from "dotenv";
 
 import { parseEnv } from "../lib/config/env";
-import { resolveResetTarget } from "../lib/db/reset-target";
+import { describeResetFailure, resolveResetTarget } from "../lib/db/reset-target";
 
 const TAG = "[db:reset]";
 
@@ -36,7 +37,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  const message = error instanceof Error ? error.message : String(error);
-  console.error(`${TAG} failed: ${message} (is pnpm dev or another process using the directory?)`);
+  console.error(`${TAG} failed: ${describeResetFailure(error)}`);
   process.exitCode = 1;
 });

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
+import { APP_VERSION } from "@/lib/config/version";
+
 import { createLogger, logger, redact } from "./logger";
 
 type ConsoleSpy = MockInstance<(...data: unknown[]) => void>;
@@ -17,13 +19,19 @@ function linesOf(spy: ConsoleSpy): Record<string, unknown>[] {
   return spy.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>);
 }
 
+function revokedProxy(): object {
+  const { proxy, revoke } = Proxy.revocable({}, {});
+  revoke();
+  return proxy;
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
 
 describe("createLogger", () => {
-  it("writes one JSON line with ts, level, scope and msg first, then the fields", () => {
+  it("writes one JSON line: ts, level, scope, msg, env and version first, then the fields", () => {
     const { stdout } = captureConsole();
 
     createLogger("jobs").info("step.completed", { runId: "r1", durationMs: 12 });
@@ -35,11 +43,29 @@ describe("createLogger", () => {
       level: "info",
       scope: "jobs",
       msg: "step.completed",
+      env: "test",
+      version: APP_VERSION,
       runId: "r1",
       durationMs: 12,
     });
-    expect(Object.keys(line ?? {}).slice(0, 4)).toEqual(["ts", "level", "scope", "msg"]);
+    expect(Object.keys(line ?? {}).slice(0, 6)).toEqual([
+      "ts",
+      "level",
+      "scope",
+      "msg",
+      "env",
+      "version",
+    ]);
     expect(new Date(String(line?.ts)).toISOString()).toBe(line?.ts);
+  });
+
+  it("reports NODE_ENV as env", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const { stdout } = captureConsole();
+
+    logger.info("boot");
+
+    expect(linesOf(stdout)[0]?.env).toBe("production");
   });
 
   it("sends debug and info to console.log, warn and error to console.error", () => {
@@ -85,7 +111,7 @@ describe("createLogger", () => {
     expect(linesOf(stdout).map((line) => line.msg)).toEqual(["shown"]);
   });
 
-  it("keeps ts, level, scope and msg when fields reuse those names", () => {
+  it("keeps the head when fields reuse its names", () => {
     const { stdout } = captureConsole();
 
     createLogger("api").info("real", {
@@ -93,11 +119,21 @@ describe("createLogger", () => {
       level: "error",
       scope: "other",
       msg: "fake",
+      env: "e",
+      version: "v",
       n: 1,
     });
 
-    expect(linesOf(stdout)[0]).toMatchObject({ level: "info", scope: "api", msg: "real", n: 1 });
-    expect(linesOf(stdout)[0]?.ts).not.toBe("x");
+    const [line] = linesOf(stdout);
+    expect(line).toMatchObject({
+      level: "info",
+      scope: "api",
+      msg: "real",
+      env: "test",
+      version: APP_VERSION,
+      n: 1,
+    });
+    expect(line?.ts).not.toBe("x");
   });
 
   it("serialises errors with name, message, stack and cause chain", () => {
@@ -119,29 +155,48 @@ describe("createLogger", () => {
     });
   });
 
-  it("still writes the event when a field cannot be serialised", () => {
+  it.each([
+    [
+      "a throwing getter",
+      () => ({
+        get boom(): never {
+          throw new Error("getter exploded");
+        },
+      }),
+    ],
+    ["a revoked proxy", () => ({ value: revokedProxy() })],
+  ])("never throws for %s and still writes the event", (_label, makeFields) => {
     const { stdout } = captureConsole();
-    class Cyclic {
-      readonly self: Cyclic = this;
-    }
+    const fields = makeFields();
 
-    logger.info("cyclic", { value: new Cyclic() });
-
-    expect(linesOf(stdout)[0]).toMatchObject({ level: "info", scope: "app", msg: "cyclic" });
-    expect(linesOf(stdout)[0]).not.toHaveProperty("value");
+    expect(() => logger.info("hostile", fields)).not.toThrow();
+    expect(linesOf(stdout)[0]).toMatchObject({
+      level: "info",
+      msg: "hostile",
+      logError: expect.any(String),
+    });
   });
 
-  it("cuts cyclic objects and cause chains instead of recursing forever", () => {
+  it("cuts cyclic objects, class instances and cause chains instead of recursing forever", () => {
     const { stderr } = captureConsole();
     const loop: Record<string, unknown> = { name: "loop" };
     loop.self = loop;
+    class Cyclic {
+      readonly label = "c";
+      readonly self: Cyclic = this;
+    }
     const error = new Error("again");
     error.cause = error;
 
-    logger.error("cycles", { loop, err: error });
+    logger.error("cycles", { loop, node: new Cyclic(), err: error });
 
-    expect(JSON.stringify(linesOf(stderr)[0])).toContain("[truncated]");
-    expect(linesOf(stderr)[0]).toMatchObject({ loop: { name: "loop" }, err: { message: "again" } });
+    const [line] = linesOf(stderr);
+    expect(JSON.stringify(line)).toContain("[truncated]");
+    expect(line).toMatchObject({
+      loop: { name: "loop" },
+      node: { label: "c" },
+      err: { message: "again" },
+    });
   });
 
   it("exports a ready logger scoped to the app", () => {
@@ -154,7 +209,7 @@ describe("createLogger", () => {
 });
 
 describe("redact", () => {
-  it("drops keys matching key, secret, token, password, authorization or cookie at any depth", () => {
+  it("replaces values of keys matching key, secret, token, password, authorization or cookie", () => {
     const fields = {
       apiKey: "k",
       clientSecret: "s",
@@ -165,16 +220,103 @@ describe("redact", () => {
     };
 
     expect(redact(fields)).toEqual({
+      apiKey: "[redacted]",
+      clientSecret: "[redacted]",
+      sessionToken: "[redacted]",
       runId: "r1",
-      headers: { accept: "application/json" },
-      attempts: [{ attempt: 1 }],
+      headers: { Authorization: "[redacted]", COOKIE: "[redacted]", accept: "application/json" },
+      attempts: [{ password: "[redacted]", attempt: 1 }],
     });
   });
 
-  it("drops prompt and completion text by exact name, ignoring case", () => {
+  it("replaces prompt and completion text by exact name, ignoring case", () => {
     const fields = { prompt: "You are…", Completion: "Sure…", promptVersion: "agent-turn@1" };
 
-    expect(redact(fields)).toEqual({ promptVersion: "agent-turn@1" });
+    expect(redact(fields)).toEqual({
+      prompt: "[redacted]",
+      Completion: "[redacted]",
+      promptVersion: "agent-turn@1",
+    });
+  });
+
+  it("keeps numeric token counts such as inputTokens", () => {
+    const fields = {
+      inputTokens: 120,
+      output_tokens: 30,
+      maxTokens: "lots",
+      nextPageToken: "n",
+      apiKeyTokens: 5,
+    };
+
+    expect(redact(fields)).toEqual({
+      inputTokens: 120,
+      output_tokens: 30,
+      maxTokens: "[redacted]",
+      nextPageToken: "[redacted]",
+      apiKeyTokens: "[redacted]",
+    });
+  });
+
+  it("walks class instances and nested class instances by their own enumerable fields", () => {
+    class RequestHeaders {
+      constructor(
+        readonly authorization: string,
+        readonly accept: string,
+      ) {}
+    }
+    class Outbound {
+      constructor(
+        readonly headers: RequestHeaders,
+        readonly attempt: number,
+        readonly apiKey: string,
+      ) {}
+    }
+
+    const redacted = redact({
+      request: new Outbound(new RequestHeaders("Bearer t", "json"), 2, "k"),
+    });
+
+    expect(redacted).toEqual({
+      request: {
+        headers: { authorization: "[redacted]", accept: "json" },
+        attempt: 2,
+        apiKey: "[redacted]",
+      },
+    });
+  });
+
+  it("uses toJSON like JSON.stringify does, then redacts the result", () => {
+    const money = { toJSON: () => ({ amount: "1.25", currency: "USD", signingKey: "k" }) };
+
+    expect(redact({ money })).toEqual({
+      money: { amount: "1.25", currency: "USD", signingKey: "[redacted]" },
+    });
+  });
+
+  it("logs a URL as origin and path only, never its credentials, query or hash", () => {
+    const url = new URL("https://user:pw@api.example.com/v1/runs?token=abc#frag");
+
+    expect(redact({ url })).toEqual({ url: "https://api.example.com/v1/runs" });
+  });
+
+  it("logs dates as ISO strings and invalid dates as null", () => {
+    const fields = { at: new Date("2026-10-18T12:00:00.000Z"), never: new Date(Number.NaN) };
+
+    expect(redact(fields)).toEqual({ at: "2026-10-18T12:00:00.000Z", never: null });
+  });
+
+  it("summarises binary data as its type and byte length", () => {
+    const fields = {
+      body: Buffer.from("secret bytes"),
+      view: new Uint16Array(4),
+      raw: new ArrayBuffer(8),
+    };
+
+    expect(redact(fields)).toEqual({
+      body: { type: "Buffer", byteLength: 12 },
+      view: { type: "Uint16Array", byteLength: 8 },
+      raw: { type: "ArrayBuffer", byteLength: 8 },
+    });
   });
 
   it("reduces errors to name, message, code, stack and cause", () => {
@@ -190,6 +332,7 @@ describe("redact", () => {
 
     const redacted = redact(fields);
 
+    expect(redacted).toEqual({ nested: { token: "[redacted]", keep: 1 } });
     expect(redacted).not.toBe(fields);
     expect(fields).toEqual({ nested: { token: "t", keep: 1 } });
   });

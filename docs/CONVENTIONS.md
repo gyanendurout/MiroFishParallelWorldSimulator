@@ -65,7 +65,7 @@ Call `redirect()` and `notFound()` outside `try` blocks: they work by throwing.
 | `InternalError` | `INTERNAL` | 500 · 503 | — · yes | anything unexpected (logged with the request id) · the job could not be enqueued (`{ reason: "job_enqueue_failed" }`) |
 
 ```ts
-// Wire shapes (lib/utils/api.ts, API.md §1.1). The scaffold health route still returns `data: null` and a string `error`; T3.1 moves it to this shape.
+// Wire shapes (lib/utils/api.ts, API.md §1.1). The health route already answers in this envelope (T1.0); T3.1 adds the full report.
 type ApiOk<T> = { ok: true; data: T };
 type ApiErr = { ok: false; error: { code: ApiErrorCode; message: string; details?: unknown } };
 type ApiResult<T> = ApiOk<T> | ApiErr;   // routes and server actions; every response also carries `x-request-id`
@@ -142,7 +142,7 @@ Zod 4 helpers: map `error.issues` to `details.issues` (`path` joined with dots, 
 - [ ] axe reports no serious or critical violations on the route in either theme (`tests/e2e/a11y.spec.ts`).
 
 ## 12. Logging
-- Use `logger` from `@/lib/utils/logger`; `console.*` is banned elsewhere (`no-console`; the placeholder `console.error` in the scaffold health route goes in T3.1).
+- Use `logger` (or `createLogger(scope)`) from `@/lib/utils/logger`; `console.*` is banned elsewhere (`no-console`, allowed only in `lib/utils/logger.ts` and `scripts/**`).
 - One JSON line per event with the fields in ARCHITECTURE §11; log at boundaries (request end, step end), never inside per-agent loops.
 - Levels: `error` (needs action), `warn` (degraded, handled), `info` (lifecycle), `debug` (development detail, off in production).
 - Never log secrets, env values, cookies, request bodies, seed text, prompts, completions or URLs with query strings; the logger redacts sensitive keys anyway.

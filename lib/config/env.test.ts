@@ -267,6 +267,15 @@ describe("LOG_LEVEL", () => {
     expect(parseEnv({ LOG_LEVEL: level }).LOG_LEVEL).toBe(level);
   });
 
+  it.each([
+    ["INFO", "info"],
+    ["Warn", "warn"],
+    ["DEBUG", "debug"],
+  ] as const)("accepts %s in any case as %s", (value, level) => {
+    expect(parseEnv({ LOG_LEVEL: value }).LOG_LEVEL).toBe(level);
+    expect(readLogLevel({ LOG_LEVEL: value })).toBe(level);
+  });
+
   it("is read on its own by readLogLevel, which never throws", () => {
     expect(readLogLevel({ LOG_LEVEL: " warn " })).toBe("warn");
     expect(readLogLevel({})).toBe("info");

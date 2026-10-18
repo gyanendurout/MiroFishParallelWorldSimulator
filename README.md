@@ -36,7 +36,7 @@ To run jobs through Inngest locally, start the Dev Server with `pnpm inngest:dev
 | `pnpm check:tokens`                 | Design-token audit of `app/globals.css` (placeholder until T4.1)                                                                                         |
 | `pnpm db:generate`                  | Generate a SQL migration from `lib/db/schema` into `lib/db/migrations`                                                                                   |
 | `pnpm db:migrate`                   | Apply migrations to Postgres over `DIRECT_URL` (no-op with PGlite, which migrates on first use)                                                          |
-| `pnpm db:reset`                     | Delete the local PGlite directory (`PGLITE_DIR`); refuses Postgres; stop `pnpm dev` first                                                                |
+| `pnpm db:reset`                     | Delete the local PGlite directory (`PGLITE_DIR`, only inside `.data/`); refuses Postgres; stop `pnpm dev` first                                          |
 | `pnpm db:studio`                    | Drizzle Studio (Postgres when a URL is set, otherwise the local PGlite directory; stop `pnpm dev` first)                                                 |
 | `pnpm inngest:dev`                  | Inngest Dev Server (UI on http://localhost:8288)                                                                                                         |
 | `pnpm check`                        | lint, typecheck, test and build in sequence                                                                                                              |

@@ -93,7 +93,7 @@ describe("AppError classes (API.md section 9.1, one base class per wire code)", 
     [new NotFoundError("Run"), false],
     [new ConflictError("x", "r"), false],
     [new LimitExceededError("x", limit), false],
-    [new LimitExceededError("x", queue, 429), true],
+    [new LimitExceededError("x", queue, 429), false],
     [new UpstreamAiError("x", { provider: "openai", reason: "output_invalid" }), true],
     [new UpstreamDbError(), true],
     [new UnauthorizedError(), false],
@@ -119,6 +119,31 @@ describe("AppError classes (API.md section 9.1, one base class per wire code)", 
     expect(error).toBeInstanceOf(Error);
     expect(error.cause).toBe(cause);
     expect(error.name).toBe("UpstreamDbError");
+  });
+
+  // A minifier may rename classes, so `name` must not come from the constructor's name.
+  it.each([
+    ["ValidationError", ValidationError, () => new ValidationError("x", { reason: "r" })],
+    ["NotFoundError", NotFoundError, () => new NotFoundError("Run")],
+    ["ConflictError", ConflictError, () => new ConflictError("x", "r")],
+    ["InvalidStateError", InvalidStateError, () => new InvalidStateError("x", "r")],
+    ["LimitExceededError", LimitExceededError, () => new LimitExceededError("x", limit)],
+    [
+      "UpstreamAiError",
+      UpstreamAiError,
+      () => new UpstreamAiError("x", { provider: "openai", reason: "output_invalid" }),
+    ],
+    ["UpstreamDbError", UpstreamDbError, () => new UpstreamDbError()],
+    ["UnauthorizedError", UnauthorizedError, () => new UnauthorizedError()],
+    ["InternalError", InternalError, () => new InternalError()],
+  ] as const)("%s keeps its name when the class name is mangled", (name, errorClass, create) => {
+    const original = Object.getOwnPropertyDescriptor(errorClass, "name");
+    Object.defineProperty(errorClass, "name", { value: "e", configurable: true });
+    try {
+      expect(create().name).toBe(name);
+    } finally {
+      if (original) Object.defineProperty(errorClass, "name", original);
+    }
   });
 });
 
@@ -184,23 +209,20 @@ describe("toAppError", () => {
     });
   });
 
-  it("hides the original message in production", () => {
-    vi.stubEnv("NODE_ENV", "production");
+  it.each(["production", "development", "test"])(
+    "uses the generic message for unknown errors with NODE_ENV=%s",
+    (mode) => {
+      vi.stubEnv("NODE_ENV", mode);
+      const cause = new Error("connect ECONNREFUSED 10.0.0.5:5432");
 
-    expect(toAppError(new Error("connect ECONNREFUSED 10.0.0.5:5432")).message).toBe(
-      INTERNAL_MESSAGE,
-    );
-  });
+      const wrapped = toAppError(cause);
 
-  it("keeps the original message outside production", () => {
-    vi.stubEnv("NODE_ENV", "development");
+      expect(wrapped.message).toBe(INTERNAL_MESSAGE);
+      expect(wrapped.cause).toBe(cause);
+    },
+  );
 
-    expect(toAppError(new Error("boom")).message).toBe("boom");
-  });
-
-  it("uses the generic message for thrown values that are not errors", () => {
-    vi.stubEnv("NODE_ENV", "development");
-
+  it("wraps thrown values that are not errors the same way", () => {
     const wrapped = toAppError("plain string");
 
     expect(wrapped.message).toBe(INTERNAL_MESSAGE);

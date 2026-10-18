@@ -36,6 +36,33 @@ const eslintConfig = defineConfig([
       "boundaries/dependencies": ["error", { default: "allow", policies: [] }],
     },
   },
+  // CONVENTIONS.md sections 12 and 13: log through lib/utils/logger; read configuration through lib/config.
+  {
+    files: ["**/*.{js,mjs,cjs,ts,tsx,mts}"],
+    rules: {
+      "no-console": "error",
+      "no-restricted-properties": [
+        "error",
+        {
+          object: "process",
+          property: "env",
+          message:
+            "Read configuration through lib/config (getEnv, env or runtime.ts); CONVENTIONS.md section 13.",
+        },
+      ],
+    },
+  },
+  { files: ["lib/utils/logger.ts", "scripts/**"], rules: { "no-console": "off" } },
+  {
+    // The integration setup (TESTING.md section 4.2) pins the test environment before clearEnvCache().
+    files: [
+      "lib/config/**",
+      "scripts/**",
+      "*.config.{js,mjs,cjs,ts,mts}",
+      "tests/integration/setup.ts",
+    ],
+    rules: { "no-restricted-properties": "off" },
+  },
   // Enforced now (DESIGN.md 2.3): routes reach the engine only through its facade.
   {
     files: ["app/**/*.{ts,tsx}"],

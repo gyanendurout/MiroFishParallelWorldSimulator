@@ -41,7 +41,8 @@ const postgresUrl = z
   .string()
   .regex(/^postgres(ql)?:\/\//, "must be a postgres:// or postgresql:// connection string");
 const nonEmpty = z.string().min(1);
-const LogLevelSchema = z.enum(LOG_LEVELS);
+/** Case-insensitive ("INFO", "Warn"), otherwise strict. */
+const LogLevelSchema = z.string().trim().toLowerCase().pipe(z.enum(LOG_LEVELS));
 
 /** A number inside the tunable's range, or its default when unset. */
 function tunable(spec: NumericTunable) {
@@ -213,7 +214,7 @@ export function parseEnv(source: EnvSource): Env {
  * logged: unset or invalid values mean the default, and getEnv() reports the invalid value itself.
  */
 export function readLogLevel(source: EnvSource = process.env): LogLevel {
-  const parsed = LogLevelSchema.safeParse(source.LOG_LEVEL?.trim());
+  const parsed = LogLevelSchema.safeParse(source.LOG_LEVEL);
   return parsed.success ? parsed.data : DEFAULT_LOG_LEVEL;
 }
 

@@ -1,6 +1,7 @@
 import { Inngest } from "inngest";
 
 import { CHECKPOINT_MAX_RUNTIME_S } from "@/lib/config/limits";
+import { vercelEnv } from "@/lib/config/runtime";
 
 export const INNGEST_APP_ID = "parallel-world-simulator";
 
@@ -8,7 +9,8 @@ export const INNGEST_APP_ID = "parallel-world-simulator";
  * Deployed Vercel environments always run in Inngest Cloud mode: dev mode (INNGEST_DEV) skips request
  * signature verification, so a stray INNGEST_DEV there would let anyone invoke functions.
  */
-const isDeployed = process.env.VERCEL_ENV === "production" || process.env.VERCEL_ENV === "preview";
+const deployment = vercelEnv();
+const isDeployed = deployment === "production" || deployment === "preview";
 
 /** Checkpointing settings for every request served by /api/inngest (see lib/config/limits.ts). */
 export const CHECKPOINTING = { maxRuntime: `${CHECKPOINT_MAX_RUNTIME_S}s` } as const;

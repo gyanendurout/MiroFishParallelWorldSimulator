@@ -21,7 +21,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:integration": "vitest run tests/integration",
-    "test:e2e": "playwright test",
+    "test:e2e": "playwright test --project=chromium",
     "test:e2e:all": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:update": "playwright test --project=chromium --update-snapshots",
@@ -36,6 +36,7 @@
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.82",
     "@ai-sdk/openai": "^4.0.96",
+    "@ai-sdk/react": "^4.0.147",
     "@base-ui/react": "^1.9.0",
     "@electric-sql/pglite": "^0.5.10",
     "@mozilla/readability": "^0.6.0",
@@ -69,7 +70,6 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@ai-sdk/react": "^4.0.147",
     "@axe-core/playwright": "^4.14.0",
     "@inngest/test": "^1.0.0",
     "@playwright/test": "^1.64.1",

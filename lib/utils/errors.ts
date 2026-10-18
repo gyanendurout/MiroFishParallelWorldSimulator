@@ -1,9 +1,8 @@
-import { isProduction } from "@/lib/config/runtime";
-
 /**
  * AppError root (CONVENTIONS.md section 4.3) and exactly one base class per wire code of API.md
  * sections 1.2 and 9.1, which are authoritative for `code`, HTTP `status` and the `details` shapes.
  * Messages are safe to show users (CONVENTIONS.md section 4.4); the cause stays in server logs.
+ * Every class sets `name` from a string literal, so minified class names never reach logs.
  */
 
 export const API_ERROR_CODES = [
@@ -60,13 +59,13 @@ export class AppError extends Error {
   readonly code: ApiErrorCode;
   /** HTTP status of the response (API.md section 1.2). */
   readonly status: number;
-  /** Whether a job step may retry (CONVENTIONS.md section 4.2). */
+  /** Whether a job step may retry (CONVENTIONS.md sections 4.2 and 4.3). */
   readonly retryable: boolean;
   readonly details: unknown;
 
   constructor(spec: AppErrorSpec, options: ErrorOptions = {}) {
     super(spec.message, options.cause === undefined ? undefined : { cause: options.cause });
-    this.name = new.target.name;
+    this.name = "AppError";
     this.code = spec.code;
     this.status = spec.status;
     this.retryable = spec.retryable;
@@ -87,6 +86,7 @@ export class AppError extends Error {
 export class ValidationError extends AppError {
   constructor(message: string, details: ValidationDetails, options?: ErrorOptions) {
     super({ code: "VALIDATION", status: 400, retryable: false, message, details }, options);
+    this.name = "ValidationError";
   }
 }
 
@@ -97,6 +97,7 @@ export class NotFoundError extends AppError {
       { code: "NOT_FOUND", status: 404, retryable: false, message: `${subject} not found.` },
       options,
     );
+    this.name = "NotFoundError";
   }
 }
 
@@ -105,11 +106,17 @@ export class ConflictError extends AppError {
   constructor(message: string, reason: string, status?: string, options?: ErrorOptions) {
     const details = status === undefined ? { reason } : { reason, status };
     super({ code: "CONFLICT", status: 409, retryable: false, message, details }, options);
+    this.name = "ConflictError";
   }
 }
 
 /** 409: a transition the aggregate's current status does not allow (DATA_MODEL.md section 8). */
-export class InvalidStateError extends ConflictError {}
+export class InvalidStateError extends ConflictError {
+  constructor(message: string, reason: string, status?: string, options?: ErrorOptions) {
+    super(message, reason, status, options);
+    this.name = "InvalidStateError";
+  }
+}
 
 /** 413 byte caps, 422 domain limits including cost caps (default), 429 queue full or throttled. */
 export class LimitExceededError extends AppError {
@@ -119,7 +126,8 @@ export class LimitExceededError extends AppError {
     status: 413 | 422 | 429 = 422,
     options?: ErrorOptions,
   ) {
-    super({ code: "LIMIT_EXCEEDED", status, retryable: status === 429, message, details }, options);
+    super({ code: "LIMIT_EXCEEDED", status, retryable: false, message, details }, options);
+    this.name = "LimitExceededError";
   }
 }
 
@@ -131,6 +139,7 @@ export class UpstreamAiError extends AppError {
       { code: "UPSTREAM_AI", status: isBadAnswer ? 502 : 503, retryable: true, message, details },
       options,
     );
+    this.name = "UpstreamAiError";
   }
 }
 
@@ -138,6 +147,7 @@ export class UpstreamAiError extends AppError {
 export class UpstreamDbError extends AppError {
   constructor(message = "The database is unavailable. Try again shortly.", options?: ErrorOptions) {
     super({ code: "UPSTREAM_DB", status: 503, retryable: true, message }, options);
+    this.name = "UpstreamDbError";
   }
 }
 
@@ -150,6 +160,7 @@ export class UnauthorizedError extends AppError {
     details?: { readonly reason: string },
   ) {
     super({ code: "UNAUTHORIZED", status, retryable: false, message, details }, options);
+    this.name = "UnauthorizedError";
   }
 }
 
@@ -165,6 +176,7 @@ export class InternalError extends AppError {
     details?: { readonly reason: string },
   ) {
     super({ code: "INTERNAL", status, retryable: status === 503, message, details }, options);
+    this.name = "InternalError";
   }
 }
 
@@ -173,12 +185,9 @@ export function isAppError(error: unknown): error is AppError {
 }
 
 /**
- * Any thrown value as an AppError. Unknown values become INTERNAL (500) with the original kept as
- * `cause`. Their own message is reused only outside production (to help local debugging); in
- * production users always get the generic INTERNAL_MESSAGE.
+ * Any thrown value as an AppError. Unknown values become INTERNAL (500) with the generic message in
+ * every environment (CONVENTIONS.md section 4.2); the original is kept as `cause` for the server log.
  */
 export function toAppError(error: unknown): AppError {
-  if (isAppError(error)) return error;
-  const canShowMessage = !isProduction() && error instanceof Error && error.message !== "";
-  return new InternalError(canShowMessage ? error.message : INTERNAL_MESSAGE, { cause: error });
+  return isAppError(error) ? error : new InternalError(INTERNAL_MESSAGE, { cause: error });
 }
