@@ -5,11 +5,15 @@ import { AppShell } from "@/components/layout/app-shell";
 import { IS_DEV_UI_ENABLED } from "@/lib/config/app";
 
 import { PrimitivesSection } from "./_sections/primitives";
+import { StatusSection } from "./_sections/status";
 
 export const metadata: Metadata = { title: "UI gallery" };
 
 // Each component task adds one entry (phase 4 plan T4.1); every visual check screenshots this page.
-const SECTIONS = [{ id: "primitives", title: "Primitives", Section: PrimitivesSection }] as const;
+const SECTIONS = [
+  { id: "primitives", title: "Primitives", Section: PrimitivesSection },
+  { id: "status", title: "Status and cost", Section: StatusSection },
+] as const;
 
 function GalleryContents() {
   return (
