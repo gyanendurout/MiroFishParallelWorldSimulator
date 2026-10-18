@@ -27,3 +27,10 @@ Source: gaps G1–G14 raised by the Phase 4 (UI) plan against the Phase 3 (API) 
 - `lib/utils/logger.ts` (T1.0) exports `createLogger(scope)` and `logger`; redaction covers `/key|secret|token|password|authorization|cookie/i` plus exact `prompt`/`completion`, nested.
 - `lib/engine/schemas/dto.ts` is created by Lane B (Phase 3) and reviewed by Lane A.
 - Engine facade must export `prepareSeed()`, `estimatePanelCost()`, `buildChartTables()`; `DefaultRunEvent` has `authorRole`.
+
+## Rulings added after the Phase 1 plan (2026-10-18, evening)
+- **Phase 1 hand-off is authoritative for interfaces.** `docs/plans/2026-10-18-phase-1-foundations.md` (hand-off section + Appendix A, PD-1..PD-27) defines the repository registry keys and method names, `lib/utils/rng.ts`, `lib/utils/ids.ts`, `lib/ai/mock/contexts.ts` shapes, `JOB_LIMITS`/`INGEST_LIMITS` tables, `DefaultRunEvent` (`authorKind`, `authorRole`, `actorRole?`, `setsVariables`), and the two-layer schema exports. Phase 2 and Phase 3 implementers align to it.
+- **Phase 3 must not re-add methods Phase 1 already provides**: `llmCalls.lastOutcomes`, `jobEvents.appendStatus`, `runs.countActive`, `runRounds.listRange`, `jobEvents.listByRun` (Phase 3 Tasks 8, 16, 20, 23 skip those appends).
+- **No `LlmError` class.** AI failures throw `UpstreamAiError` with reasons `output_invalid` (502), `provider_error` (502), `provider_unavailable` (503). Docs-keeper fixes ENGINE §0.2 and CONVENTIONS §5 wording.
+- **Execution order for Phase 1**: T1.2 → T1.1 on `main` (sequential), then Lane A (T1.6 → T1.3) in parallel with Lane B (T1.4 → T1.5) in separate worktrees, then T1.7 (coverage gate) on `main`.
+- **Commits by implementers**: `git commit -m "…" -- <explicit paths>` (pathspec commit) so concurrent staging can never leak another agent's files.
