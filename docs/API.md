@@ -147,7 +147,7 @@ CreateScenarioBody = z.object({
   title: z.string().trim().min(1).max(120).optional(), // default: question truncated to 80 chars
   description: z.string().max(2000).optional(),
   subjectHint: z.string().max(80).optional(),
-  settings: ScenarioSettingsSchema.partial().optional() // defaults from the template (EN §3.3)
+  settings: ScenarioSettingsBaseSchema.partial().optional() // defaults from the template (EN §3.3); the merged settings must pass ScenarioSettingsSchema (DM §5)
 })
 ```
 Response 201 `{ scenario: ScenarioDto }` (200 with `replayed: true` on a repeated `requestId`). Side effects: row in `scenarios` (`draft`), job event `scenario.created`. Errors: `VALIDATION`.
@@ -218,8 +218,8 @@ CreateWorldBody = z.object({
   preset: z.enum(["quick", "standard", "thorough"]).optional(), // size 40 / 80 / 150 (EN §6.2)
   seed: z.int().min(0).max(2 ** 31 - 1).optional(),     // default: scenario.seed for the first world, else random (crypto); stored, shown, editable
   segmentSource: z.enum(["seeds", "library", "user"]).optional(),  // default from settings
-  libraryShares: LibrarySharesSchema.optional(),         // percent per library segment, sum 100
-  userSegments: UserSegmentsSchema.optional(),           // 4–8 { name, share, description }, sum 100
+  libraryShares: LibrarySharesSchema.optional(),         // percent per used library segment: 4–8 entries of 2–60, sum 100
+  userSegments: UserSegmentsSchema.optional(),           // 4–8 { name, share (whole percent 2–60), description }, sum 100
   fromWorldId: z.uuid().optional(),                      // regenerate or edited copy
   reuseSpec: z.boolean().optional(),                     // with fromWorldId: copy its spec (regenerate with a new seed)
   spec: PopulationSpecSchema.optional()                  // with fromWorldId: edited spec (validated and repaired, EN §3.2)

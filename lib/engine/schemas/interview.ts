@@ -5,19 +5,43 @@ import { PanelQuestionTypeEnum, type PanelQuestionType } from "./enums";
 import { clamp01, cleanText, truncate, truncateWords, uniqueBy } from "./normalize";
 
 /* ---- panel definition (ENGINE.md section 18.2) ---- */
-export const PanelQuestionSchema = z.object({
-  id: SlugSchema,
-  block: z.string().max(40).optional(),
-  type: PanelQuestionTypeEnum,
-  text: z.string().min(5).max(400),
-  scale: z
-    .object({ min: z.int(), max: z.int(), anchors: z.array(z.string().max(80)).min(2) })
-    .optional(),
-  options: z.array(z.string().min(1).max(80)).min(2).max(8).optional(),
-  choiceMode: z.enum(["single", "best_worst"]).default("single"),
-  prices: z.array(z.number().positive()).min(3).max(8).optional(),
-  productLabel: z.string().max(80).optional(),
-});
+const isStrictlyAscending = (values: readonly number[]): boolean =>
+  values.slice(1).every((value, i) => value > (values[i] ?? Number.POSITIVE_INFINITY));
+
+/** Cross-field rules: scale min below max, choice questions with options, a rising price ladder. */
+export const PanelQuestionSchema = z
+  .object({
+    id: SlugSchema,
+    block: z.string().max(40).optional(),
+    type: PanelQuestionTypeEnum,
+    text: z.string().min(5).max(400),
+    scale: z
+      .object({ min: z.int(), max: z.int(), anchors: z.array(z.string().max(80)).min(2) })
+      .optional(),
+    options: z.array(z.string().min(1).max(80)).min(2).max(8).optional(),
+    choiceMode: z.enum(["single", "best_worst"]).default("single"),
+    prices: z.array(z.number().positive()).min(3).max(8).optional(),
+    productLabel: z.string().max(80).optional(),
+  })
+  .superRefine((question, ctx) => {
+    if (question.scale && question.scale.min >= question.scale.max) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["scale"],
+        message: "scale.min must be below scale.max",
+      });
+    }
+    if (question.type === "choice" && question.options === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["options"],
+        message: "a choice question needs options",
+      });
+    }
+    if (question.prices && !isStrictlyAscending(question.prices)) {
+      ctx.addIssue({ code: "custom", path: ["prices"], message: "prices must strictly ascend" });
+    }
+  });
 export type PanelQuestion = z.infer<typeof PanelQuestionSchema>;
 
 export const PanelSelectionSchema = z.discriminatedUnion("kind", [
@@ -130,7 +154,11 @@ function validValue(
 ): boolean {
   switch (q.type) {
     case "scale":
-      return value !== null && inRange(value, q.scale?.min ?? 1, q.scale?.max ?? 5);
+      return (
+        value !== null &&
+        Number.isInteger(value) &&
+        inRange(value, q.scale?.min ?? 1, q.scale?.max ?? 5)
+      );
     case "yesno":
       return value === 0 || value === 1;
     case "choice":
@@ -217,6 +245,7 @@ export const QuestionResultSchema = z.object({
     z.array(z.object({ agentId: z.uuid(), text: z.string() })).max(3),
   ),
 });
+export type QuestionResult = z.infer<typeof QuestionResultSchema>;
 const PsmPoints = {
   pmc: z.number().nullable(),
   opp: z.number().nullable(),
@@ -243,6 +272,7 @@ export const PsmResultSchema = z.object({
   bySegment: z.record(z.string(), z.object({ n: count, ...PsmPoints })),
   warning: z.string().nullable(),
 });
+export type PsmResult = z.infer<typeof PsmResultSchema>;
 export const GgResultSchema = z.object({
   n: count,
   ladder: z.array(z.number().positive()),
@@ -255,6 +285,7 @@ export const GgResultSchema = z.object({
     z.object({ n: count, demand: z.array(z.number().min(0).max(1)) }),
   ),
 });
+export type GgResult = z.infer<typeof GgResultSchema>;
 export const MaxDiffResultSchema = z.object({
   items: z.array(
     z.object({
@@ -270,6 +301,7 @@ export const MaxDiffResultSchema = z.object({
     z.array(z.object({ label: z.string(), score: z.number().min(0).max(100) })),
   ),
 });
+export type MaxDiffResult = z.infer<typeof MaxDiffResultSchema>;
 export const PanelResultsSchema = z.object({
   questions: z.record(z.string(), QuestionResultSchema),
   psm: PsmResultSchema.optional(),

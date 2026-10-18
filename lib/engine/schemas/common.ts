@@ -47,3 +47,4 @@ export const WorldVarsLLMSchema = z.array(
     value: z.string().describe("the value as text: a number, true/false or words"),
   }),
 );
+export type WorldVarsLLM = z.infer<typeof WorldVarsLLMSchema>;

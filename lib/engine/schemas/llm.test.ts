@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import { LLM_PURPOSES } from "./enums";
 import { LLM_SCHEMAS } from "./llm";
 
 /** JSON-schema keywords Anthropic structured outputs reject (ENGINE.md section 0.3). */
@@ -57,5 +58,13 @@ describe.each(Object.entries(LLM_SCHEMAS))("wire schema for %s", (_purpose, sche
       if (isNullable(n)) nullable += 1;
     });
     expect(nullable).toBeLessThanOrEqual(16);
+  });
+});
+
+describe("LLM_SCHEMAS", () => {
+  it("has a wire schema for every structured purpose (interview_chat is streamed text)", () => {
+    expect(Object.keys(LLM_SCHEMAS).toSorted()).toEqual(
+      LLM_PURPOSES.filter((purpose) => purpose !== "interview_chat").toSorted(),
+    );
   });
 });

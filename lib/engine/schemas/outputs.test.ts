@@ -4,7 +4,11 @@ import { normalizeCharts, type ChartSpecLLM } from "./chart-spec";
 import { normalizePanelMapping } from "./interview";
 import { normalizeKgExtraction, normalizeMergeDecisions } from "./knowledge";
 import { normalizeNarrativeSet, type NarrativeSetLLM } from "./narrative";
-import { normalizeReportSection, normalizeReportSummary } from "./report";
+import {
+  normalizeReportSection,
+  normalizeReportSummary,
+  type ReportSectionDraftLLM,
+} from "./report";
 
 const ID1 = "0192f1b4-0000-7000-8000-0000000000b1";
 const ID2 = "0192f1b4-0000-7000-8000-0000000000b2";
@@ -73,6 +77,39 @@ describe("normalizeKgExtraction", () => {
     ]);
   });
 
+  it("matches quotes and relation endpoints across zero-width characters", () => {
+    const zw = "\u200B";
+
+    const result = normalizeKgExtraction(
+      {
+        entities: [
+          {
+            name: `Kestrel${zw}Apex`,
+            type: "product",
+            aliases: [],
+            description: "",
+            quote: `Kestrel${zw}Apex costs`,
+          },
+          { name: "Rival", type: "brand", aliases: [], description: "", quote: "Rival" },
+        ],
+        relations: [
+          {
+            source: `Kestrel${zw}Apex`,
+            target: "Rival",
+            type: "competes_with",
+            description: "",
+            quote: "competes with Rival",
+          },
+        ],
+        facts: [],
+      },
+      { chunkText: `The Kestrel${zw}Apex costs $249 and competes with Rival.` },
+    );
+
+    expect(result.entities.map((e) => e.name)).toEqual(["KestrelApex", "Rival"]);
+    expect(result.relations.map((r) => [r.source, r.target])).toEqual([["KestrelApex", "Rival"]]);
+  });
+
   it("keeps the first decision per pair and drops pairs out of range", () => {
     const result = normalizeMergeDecisions(
       {
@@ -138,6 +175,26 @@ describe("normalizeNarrativeSet", () => {
     expect(result.narratives.reduce((sum, n) => sum + n.shareOfPosts, 0)).toBeLessThanOrEqual(1);
     expect(result.removedRefs).toEqual(["P9", "P8"]);
     expect(result.risks[0]?.risk).toMatchObject({ probabilityValue: 0.7, proximityDays: 3 });
+  });
+
+  it("ignores zero-width characters in post refs and segment ids", () => {
+    const result = normalizeNarrativeSet(
+      {
+        narratives: [
+          {
+            ...base,
+            representativePostRefs: ["P1\u200B", "\u200B"],
+            segmentsDriving: ["\u200Bvalue"],
+          },
+        ],
+        risks: [],
+      },
+      { postRefs: new Map([["P1", ID1]]), segmentIds: ["VALUE"] },
+    );
+
+    expect(result.narratives[0]?.representativePostIds).toEqual([ID1]);
+    expect(result.narratives[0]?.segmentsDriving).toEqual(["VALUE"]);
+    expect(result.removedRefs).toEqual([]);
   });
 });
 
@@ -305,5 +362,113 @@ describe("normalizePanelMapping", () => {
       ["nps", null, ["unmapped"]],
       ["gg@249", 3, []],
     ]);
+  });
+});
+
+const EMPTY_DRAFT: ReportSectionDraftLLM = {
+  bodyMd: "",
+  charts: [],
+  evidence: [],
+  risks: [],
+  recommendations: [],
+  complianceConditions: [],
+};
+const SECTION_CTX = {
+  id: "compliance",
+  title: "Compliance",
+  attempts: 1,
+  postRefs: new Map<string, string>(),
+  charts: chartCtx,
+};
+
+describe("report verdict, compliance and HTML", () => {
+  it("normalises the verdict draft: trimmed text, blank items dropped, lists de-duplicated", () => {
+    const summary = normalizeReportSummary(
+      {
+        title: "Go at $249",
+        executiveSummaryMd: "Summary. More.",
+        bottomLine: { text: "Not used with a verdict", confidence: 0.9 },
+        predictions: [],
+        verdict: {
+          value: "conditional_go",
+          overrideReason: "  because  ",
+          conditions: [
+            {
+              text: "  Validate with humans  ",
+              kind: "human_validation",
+              owner: " ",
+              evidenceRefs: ["P1", "P1", " P2 "],
+            },
+            { text: "   ", kind: "product", owner: null, evidenceRefs: [] },
+          ],
+          whatWouldChangeOurMind: ["a", "a", "b", "c", "d", "e"],
+        },
+      },
+      { letters: ["A"], hasVerdict: true, fallbackTitle: "Fallback" },
+    );
+
+    expect(summary.bottomLine).toBeNull();
+    expect(summary.verdict).toEqual({
+      value: "conditional_go",
+      overrideReason: "because",
+      conditions: [
+        {
+          text: "Validate with humans",
+          kind: "human_validation",
+          owner: null,
+          evidenceRefs: ["P1", "P2"],
+        },
+      ],
+      whatWouldChangeOurMind: ["a", "b", "c", "d"],
+    });
+  });
+
+  it("ignores a verdict draft for templates without a verdict", () => {
+    const summary = normalizeReportSummary(
+      {
+        title: "",
+        executiveSummaryMd: "One sentence.",
+        bottomLine: null,
+        predictions: [],
+        verdict: {
+          value: "go",
+          overrideReason: null,
+          conditions: [],
+          whatWouldChangeOurMind: [],
+        },
+      },
+      { letters: ["A"], hasVerdict: false, fallbackTitle: "Fallback" },
+    );
+
+    expect(summary.verdict).toBeNull();
+    expect(summary.title).toBe("Fallback");
+  });
+
+  it("keeps non-blank compliance conditions, trimmed, with their open flag", () => {
+    const { section } = normalizeReportSection(
+      {
+        ...EMPTY_DRAFT,
+        complianceConditions: [
+          { text: "  Disclose lab testing  ", open: true },
+          { text: "  ", open: false },
+          { text: "Approval pending", open: false },
+        ],
+      },
+      SECTION_CTX,
+    );
+
+    expect(section.complianceConditions).toEqual([
+      { text: "Disclose lab testing", open: true },
+      { text: "Approval pending", open: false },
+    ]);
+  });
+
+  it("strips HTML until no tag can re-form", () => {
+    const { section } = normalizeReportSection(
+      { ...EMPTY_DRAFT, bodyMd: "<<b>script>alert(1)<</b>/script> ok" },
+      SECTION_CTX,
+    );
+
+    expect(section.bodyMd).toBe("alert(1) ok");
   });
 });

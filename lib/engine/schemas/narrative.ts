@@ -81,12 +81,12 @@ interface ItemResult {
 
 /** Maps refs to post ids (unknown refs are reported); an item left without a valid post is dropped. */
 function normalizeItem(raw: RawItem, ctx: NarrativeSetContext): ItemResult {
-  const refs = uniqueStrings(raw.representativePostRefs.map((ref) => ref.trim().toUpperCase()));
+  const refs = uniqueStrings(raw.representativePostRefs.map((ref) => cleanText(ref).toUpperCase()));
   const removed = refs.filter((ref) => !ctx.postRefs.has(ref));
   const ids = refs.flatMap((ref) => ctx.postRefs.get(ref) ?? []);
   const title = truncate(cleanText(raw.title), 80);
   if (ids.length === 0 || title === "") return { item: null, removed };
-  const segments = uniqueStrings(raw.segmentsDriving.map((s) => s.trim().toUpperCase()));
+  const segments = uniqueStrings(raw.segmentsDriving.map((s) => cleanText(s).toUpperCase()));
   const item: NarrativeItem = {
     title,
     summary: truncate(cleanText(raw.summary), 400),

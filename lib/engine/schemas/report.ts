@@ -100,6 +100,7 @@ export const PostRefSchema = z.object({
   postId: z.uuid(),
   quote: z.string().max(300).nullable(),
 });
+export type PostRef = z.infer<typeof PostRefSchema>;
 export const RecommendationSchema = z.object({
   rank: z.int().min(1),
   text: z.string().min(1).max(400),
@@ -107,15 +108,18 @@ export const RecommendationSchema = z.object({
   confidence: UnitSchema,
   basisSectionId: z.string().max(40),
 });
+export type Recommendation = z.infer<typeof RecommendationSchema>;
 export const ReportRiskSchema = RiskAssessmentSchema.extend({
   title: z.string().min(1).max(80),
   description: z.string().max(400),
   letter: VariantLetterEnum,
 });
+export type ReportRisk = z.infer<typeof ReportRiskSchema>;
 export const ComplianceConditionSchema = z.object({
   text: z.string().min(1).max(300),
   open: z.boolean(),
 });
+export type ComplianceCondition = z.infer<typeof ComplianceConditionSchema>;
 
 export const ReportSectionSchema = z.object({
   id: SectionIdSchema,
@@ -180,7 +184,22 @@ export interface NormalizedReportSection {
 export const probabilityLabel = (value: number): (typeof RISK_PROBABILITIES)[number] =>
   value < 0.25 ? "low" : value <= 0.6 ? "medium" : "high";
 
-const stripHtml = (markdown: string): string => markdown.replace(/<\/?[a-z][^>]*>/gi, "");
+const HTML_TAG = /<\/?[a-z][^>]*>/gi;
+
+/**
+ * Removes HTML tags until none is left, so fragments such as `<<b>script>` cannot re-form a tag.
+ * This is not a sanitiser: the renderer still shows Markdown without raw HTML (ARCHITECTURE.md
+ * section 10.1, XSS).
+ */
+function stripHtml(markdown: string): string {
+  let previous = "";
+  let text = markdown;
+  while (text !== previous) {
+    previous = text;
+    text = text.replace(HTML_TAG, "");
+  }
+  return text;
+}
 
 export function normalizeReportSection(
   raw: ReportSectionDraftLLM,

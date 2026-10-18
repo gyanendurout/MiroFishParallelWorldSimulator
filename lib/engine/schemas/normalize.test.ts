@@ -3,11 +3,17 @@ import { describe, expect, it } from "vitest";
 import { WorldVarsSchema } from "./common";
 import {
   clamp,
+  cleanMarkdown,
+  cleanText,
+  codePointLength,
   containsTerm,
+  countWords,
   cutToSentence,
+  padToCodePoints,
   parseWorldVars,
   slugify,
   snakeCase,
+  textList,
   truncateAtWord,
   truncateWords,
 } from "./normalize";
@@ -71,5 +77,59 @@ describe("normalisation helpers", () => {
     expect(WorldVarsSchema.safeParse(Object.fromEntries(many.map((m) => [m.key, 1]))).success).toBe(
       false,
     );
+  });
+});
+
+describe("text scrubbing", () => {
+  it("removes C0 and C1 control characters and repairs lone surrogates", () => {
+    expect(cleanText("a\u0000b\u0007c\u0085d")).toBe("abcd");
+    expect(cleanText("x\uD800y")).toBe("x\uFFFDy");
+  });
+
+  it("keeps tabs and newlines in Markdown while dropping other control characters", () => {
+    expect(cleanMarkdown("a\tb\r\n\u0000c\uDC00")).toBe("a\tb\nc\uFFFD");
+  });
+
+  it("treats zero-width-only text as empty", () => {
+    expect(cleanText("\u200B\u200C\u200D\u2060\uFEFF")).toBe("");
+    expect(cleanText("Ka\u200Bt\uFEFFe")).toBe("Kate");
+    expect(countWords("\u200B \u200B")).toBe(0);
+    expect(textList(["\u200B", "real"], 5, 20)).toEqual(["real"]);
+  });
+
+  it("measures and pads in code points", () => {
+    expect(codePointLength("\u{1F600}a")).toBe(2);
+    expect(padToCodePoints("\u{1F600}", 2, ".")).toBe("\u{1F600}.");
+    expect(padToCodePoints("ab", 2, ".")).toBe("ab");
+  });
+});
+
+describe("accent folding and world variable values", () => {
+  it("transliterates the letters NFKD keeps whole", () => {
+    expect(slugify("Stra\u00dfe \u00c6sir \u0152uvre")).toBe("strasse-aesir-oeuvre");
+    expect(slugify("\u00d8re \u0141\u00f3d\u017a \u0110ak")).toBe("ore-lodz-dak");
+  });
+
+  it("reads currency amounts, thousands separators and booleans in any case", () => {
+    const vars = parseWorldVars([
+      { key: "price", value: "$249" },
+      { key: "msrp", value: "1,299.50" },
+      { key: "discount", value: "-\u20ac5" },
+      { key: "flag", value: "TRUE" },
+      { key: "other", value: "False" },
+      { key: "label", value: "12,34" },
+      { key: "huge", value: "9".repeat(400) },
+    ]);
+
+    expect(vars).toEqual({
+      price: 249,
+      msrp: 1299.5,
+      discount: -5,
+      flag: true,
+      other: false,
+      label: "12,34",
+      huge: "9".repeat(80),
+    });
+    expect(WorldVarsSchema.safeParse(vars).success).toBe(true);
   });
 });

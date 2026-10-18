@@ -23,7 +23,7 @@ export const LLM_SCHEMAS = {
   report_summary: ReportSummaryLLMSchema,
   panel_answer: PanelAnswersLLMSchema,
   panel_map: PanelMappingLLMSchema,
-} as const satisfies Partial<Record<LlmPurpose, z.ZodType>>;
+} as const satisfies Record<Exclude<LlmPurpose, "interview_chat">, z.ZodType>;
 
 export type StructuredPurpose = keyof typeof LLM_SCHEMAS;
 export type LlmOutput<P extends StructuredPurpose> = z.infer<(typeof LLM_SCHEMAS)[P]>;

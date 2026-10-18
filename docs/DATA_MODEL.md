@@ -607,12 +607,12 @@ Zod schemas live in `lib/engine/schemas/*.ts` and are the single source; TS type
 type ErrorInfo = { code: string; message: string; step?: string; attempt?: number; at: string };
 type JobProgress = { phase: string; done: number; total: number; message?: string; updatedAt: string };
 
-// scenario.ts
+// scenario.ts: ScenarioSettingsSchema = ScenarioSettingsBaseSchema (plain object; request bodies use its `.partial()`) + the source rule
 type ScenarioSettings = {
   populationSize: number;                       // 20..300, default 80
-  segmentSource: "seeds" | "library" | "user";  // default "seeds"
-  libraryShares?: Partial<Record<LibrarySegmentId, number>>; // percent, sum 100 (ENGINE §3.4)
-  userSegments?: { name: string; share: number; description: string }[]; // 4..8 rows, shares sum 100
+  segmentSource: "seeds" | "library" | "user";  // default "seeds"; "library" requires libraryShares, "user" requires userSegments
+  libraryShares?: Partial<Record<LibrarySegmentId, number>>; // percent per used segment: 4..8 entries of 2..60, sum 100 (ENGINE §3.4)
+  userSegments?: { name: string; share: number; description: string }[]; // 4..8 rows; share a whole percent 2..60; shares sum 100
   defaultReportTemplate: ReportTemplate;        // from the scenario template (ENGINE §3.3)
   defaultPreset: "quick" | "standard" | "thorough";  // default "standard" (ENGINE §6.2)
 };
@@ -697,7 +697,7 @@ type RiskAssessment = {
 };
 
 // interview.ts
-type ChatTurn = { id: string; role: "user" | "agent"; text: string; at: string; llmCallId?: string };
+type ChatTurn = { id: string; role: "user" | "agent"; text: string; at: string; llmCallId?: string; error?: boolean }; // error: an agent turn whose stream failed (API R26)
 ```
 
 ---

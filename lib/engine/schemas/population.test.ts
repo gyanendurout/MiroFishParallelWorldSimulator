@@ -5,8 +5,10 @@ import {
   normalizePopulationSpec,
   projectShares,
   type Community,
+  type FixedSegment,
   type PopulationSpecContext,
   type PopulationSpecLLM,
+  type Segment,
 } from "./population";
 
 type RawSegment = PopulationSpecLLM["segments"][number];
@@ -247,5 +249,202 @@ describe("normalizePopulationSpec", () => {
 
   it("parses world variables into typed values", () => {
     expect(normalizePopulationSpec(rawSpec(), seeds).spec.worldVariables).toEqual({ price: 249 });
+  });
+});
+
+type RawActor = PopulationSpecLLM["namedActors"][number];
+const rawActor = (i: number, role: RawActor["role"] = "media"): RawActor => ({
+  key: `actor-${i}`,
+  name: `Actor ${i}`,
+  role,
+  description: "An account.",
+  stance: 0,
+  platforms: { feed: 0.5, forum: 0.5 },
+  followerShare: 0.1,
+});
+
+const COMPLETE_SEGMENT: Segment = {
+  id: "REG",
+  name: "Regular recreational",
+  share: 0.25,
+  description: "Plays a few times a week and buys a paddle every two years.",
+  demographics: { ageRange: [30, 64], regions: ["US-South"], incomeBand: "middle" },
+  psychographics: ["social", "value-minded"],
+  platforms: { feed: 0.7, forum: 0.4 },
+  baseline: { awareness: 0.45, sentiment: 0.1, intent: 0.18 },
+  concerns: ["value"],
+  persuasionTriggers: ["club recommendations"],
+  influencerShare: 0.1,
+  priceSensitivity: 3,
+  isSkeptic: false,
+  interestTags: ["rec-play", "gear"],
+};
+
+describe("normalizePopulationSpec caps and keys", () => {
+  it("keeps the first 6 communities", () => {
+    const slugs = Array.from({ length: 8 }, (_, i) => `room-${i}`);
+
+    const { spec } = normalizePopulationSpec(
+      rawSpec({ communities: slugs.map(rawCommunity) }),
+      seeds,
+    );
+
+    expect(spec.communities.map((c) => c.slug)).toEqual(slugs.slice(0, 6));
+  });
+
+  it("keeps at most 12 named actors, the last one the brand when the model named none", () => {
+    const namedActors = Array.from({ length: 15 }, (_, i) => rawActor(i));
+
+    const { spec } = normalizePopulationSpec(rawSpec({ namedActors }), seeds);
+
+    expect(spec.namedActors).toHaveLength(12);
+    expect(spec.namedActors.slice(-2).map((a) => a.key)).toEqual(["actor-10", "subject-official"]);
+  });
+
+  it("keeps the first 12 actors when one of them is the brand", () => {
+    const namedActors = Array.from({ length: 15 }, (_, i) =>
+      rawActor(i, i === 3 ? "brand" : "media"),
+    );
+
+    const { spec } = normalizePopulationSpec(rawSpec({ namedActors }), seeds);
+
+    expect(spec.namedActors.map((a) => a.key)).toEqual(namedActors.slice(0, 12).map((a) => a.key));
+  });
+
+  it("derives community and actor keys from the name when the key has no usable character", () => {
+    const { spec } = normalizePopulationSpec(
+      rawSpec({
+        communities: [
+          { ...rawCommunity("x"), slug: "!!!", name: "Gear Talk" },
+          rawCommunity("deals"),
+          rawCommunity("news"),
+        ],
+        namedActors: [{ ...rawActor(1, "brand"), key: "\u200B", name: "Rival Pro" }],
+      }),
+      seeds,
+    );
+
+    expect(spec.communities[0]?.slug).toBe("gear-talk");
+    expect(spec.namedActors.map((a) => a.key)).toEqual(["rival-pro"]);
+  });
+
+  it("matches community affinity refs the way segment ids are built", () => {
+    const deals = {
+      ...rawCommunity("deals"),
+      segmentAffinity: [{ segmentId: "value seekers", weight: 0.9 }],
+    };
+
+    const { spec } = normalizePopulationSpec(
+      rawSpec({
+        segments: ["AA", "BB", "CC", "value seekers"].map((id) => rawSegment(id)),
+        communities: [rawCommunity("general-chat"), rawCommunity("gear-talk"), deals],
+      }),
+      seeds,
+    );
+
+    expect(spec.segments.map((s) => s.id)).toContain("VALUE_SEEKER");
+    expect(spec.communities[2]?.segmentAffinity).toEqual({ VALUE_SEEKER: 0.9 });
+  });
+
+  it("never fails on one-emoji names, emoji descriptions or names without slug characters", () => {
+    const segments = [
+      rawSegment("AA", { name: "\u{1F600}", description: "\u{1F600}".repeat(10) }),
+      rawSegment("BB", { name: "...", interestTags: [] }),
+      rawSegment("CC"),
+      rawSegment("DD"),
+    ];
+    const namedActors = [{ ...rawActor(1, "brand"), name: "\u{1F600}" }];
+
+    const { spec } = normalizePopulationSpec(rawSpec({ segments, namedActors }), seeds);
+
+    expect(spec.segments[0]?.name).toBe("\u{1F600}.");
+    expect(spec.segments[0]?.description).toBe(
+      `\u{1F600}.: ${"\u{1F600}".repeat(10)} (simulated segment).`,
+    );
+    expect(spec.segments[1]?.interestTags).toEqual(["general", "general"]);
+    expect(spec.namedActors[0]?.name).toBe("\u{1F600}.");
+  });
+});
+
+describe("normalizePopulationSpec with library and user segments", () => {
+  const SHARES = [0.3, 0.2, 0.2, 0.15, 0.15];
+  const userSegments: FixedSegment[] = ["A", "B", "C", "D", "E"].map((letter, i) => ({
+    name: `Seg ${letter}`,
+    share: SHARES[i] ?? 0.2,
+    description: "A user-defined segment with its own description.",
+  }));
+
+  it("fills a user segment the model skipped from the segment's own fields", () => {
+    const { spec, repairs } = normalizePopulationSpec(rawSpec(), {
+      ...seeds,
+      source: "user",
+      fixedSegments: userSegments,
+    });
+
+    expect(spec.segments.map((s) => [s.id, s.share])).toEqual([
+      ["SEG_A", 0.3],
+      ["SEG_B", 0.2],
+      ["SEG_C", 0.2],
+      ["SEG_D", 0.15],
+      ["SEG_E", 0.15],
+    ]);
+    expect(spec.segments[0]?.demographics.regions).toEqual(["US-South"]);
+    expect(spec.segments[4]).toMatchObject({
+      name: "Seg E",
+      description: "A user-defined segment with its own description.",
+      demographics: { ageRange: [18, 75], regions: ["US"], incomeBand: "middle" },
+      baseline: { sentiment: 0 },
+    });
+    expect(repairs).toContain("segment_filled_from_source");
+  });
+
+  it("completes a user segment from the model segment with the same name", () => {
+    const segments = [
+      rawSegment("AA"),
+      rawSegment("BB", {
+        name: "seg a",
+        demographics: { ageRange: { min: 30, max: 40 }, regions: ["US-West"], incomeBand: "high" },
+      }),
+      rawSegment("CC"),
+      rawSegment("DD"),
+      rawSegment("EE"),
+    ];
+
+    const { spec, repairs } = normalizePopulationSpec(rawSpec({ segments }), {
+      ...seeds,
+      source: "user",
+      fixedSegments: userSegments,
+    });
+
+    expect(spec.segments[0]).toMatchObject({
+      id: "SEG_A",
+      name: "Seg A",
+      demographics: { ageRange: [30, 40], regions: ["US-West"], incomeBand: "high" },
+    });
+    expect(repairs).not.toContain("segment_filled_from_source");
+  });
+
+  it("completes library segments even when the model wrote none", () => {
+    const library: FixedSegment[] = ["NEW", "REG", "IMP", "VALUE"].map((id, i) => ({
+      ...COMPLETE_SEGMENT,
+      id,
+      name: `Library ${id}`,
+      share: [0.3, 0.3, 0.2, 0.2][i] ?? 0.25,
+    }));
+
+    const { spec, repairs } = normalizePopulationSpec(rawSpec({ segments: [] }), {
+      ...seeds,
+      source: "library",
+      fixedSegments: library,
+    });
+
+    expect(spec.segments.map((s) => [s.id, s.share, s.baseline.sentiment])).toEqual([
+      ["NEW", 0.3, 0.1],
+      ["REG", 0.3, 0.1],
+      ["IMP", 0.2, 0.1],
+      ["VALUE", 0.2, 0.1],
+    ]);
+    expect(spec.segments.filter((s) => s.isSkeptic).map((s) => s.id)).toEqual(["NEW"]);
+    expect(repairs).toContain("segment_filled_from_source");
   });
 });

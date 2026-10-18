@@ -15,9 +15,11 @@ import {
   clamp01,
   clampSigned,
   cleanText,
+  codePointLength,
   countWords,
   cutToSentence,
   looseKey,
+  padToCodePoints,
   parseWorldVars,
   roundTo,
   slugList,
@@ -203,7 +205,7 @@ function segmentId(raw: string, name: string): string {
 }
 
 function normalizeSegmentRaw(raw: SegmentLLM): Segment {
-  const name = truncate(cleanText(raw.name), 40).padEnd(2, ".");
+  const name = padToCodePoints(truncate(cleanText(raw.name), 40), 2, ".");
   const description = truncate(cleanText(raw.description), 300);
   const ages = [raw.demographics.ageRange.min, raw.demographics.ageRange.max].map((age) =>
     Math.round(clamp(age, 16, 90)),
@@ -214,7 +216,7 @@ function normalizeSegmentRaw(raw: SegmentLLM): Segment {
     name,
     share: raw.share,
     description:
-      description.length >= 20
+      codePointLength(description) >= 20
         ? description
         : truncate(`${name}: ${description} (simulated segment).`, 300),
     demographics: {
@@ -235,7 +237,7 @@ function normalizeSegmentRaw(raw: SegmentLLM): Segment {
     priceSensitivity: Math.round(clamp(raw.priceSensitivity, 1, 5)),
     isSkeptic: raw.isSkeptic,
     interestTags: padTo(slugList(raw.interestTags, 8), 2, (i) =>
-      i === 0 ? slugify(name) : "general",
+      i === 0 ? slugify(name) || "general" : "general",
     ),
   };
 }
@@ -251,14 +253,65 @@ function uniqueIds<T extends { id: string }>(segments: readonly T[]): T[] {
   });
 }
 
-/** Library and user segments win over the model's: normalisation restores the user's values. */
-function applyFixedSegments(model: readonly Segment[], fixed: readonly FixedSegment[]): Segment[] {
-  return fixed.map((f, index) => {
-    const match =
-      model.find((m) => looseKey(m.name) === looseKey(f.name)) ?? model[index] ?? model[0];
-    if (!match) throw new NormalizationError(["the model returned no segments to complete"]);
-    return { ...match, ...f, id: f.id ?? segmentId("", f.name) };
+/** Neutral values for the fields a user segment leaves to the model, used when the model skipped it. */
+const SOURCE_SEGMENT_DEFAULTS: Pick<
+  Segment,
+  | "demographics"
+  | "platforms"
+  | "baseline"
+  | "concerns"
+  | "persuasionTriggers"
+  | "influencerShare"
+  | "priceSensitivity"
+  | "isSkeptic"
+> = {
+  demographics: { ageRange: [18, 75], regions: ["US"], incomeBand: "middle" },
+  platforms: { feed: 0.5, forum: 0.5 },
+  baseline: { awareness: 0.3, sentiment: 0, intent: 0.2 },
+  concerns: ["price"],
+  persuasionTriggers: ["recommendations"],
+  influencerShare: 0.1,
+  priceSensitivity: 3,
+  isSkeptic: false,
+};
+
+/** A fixed segment completed from its own fields (a library segment has them all). */
+function segmentFromSource(f: FixedSegment, id: string): Segment {
+  return {
+    ...SOURCE_SEGMENT_DEFAULTS,
+    psychographics: [`${f.name} trait 1`, `${f.name} trait 2`],
+    interestTags: [slugify(f.name) || "general", "general"],
+    ...f,
+    id,
+  };
+}
+
+interface NormalizedSegments {
+  readonly segments: Segment[];
+  /** Fixed segments the model did not complete (repair `segment_filled_from_source`). */
+  readonly filledFromSource: number;
+}
+
+/**
+ * Library and user segments win over the model's: each takes the model segment of the same name
+ * (else the one at its position) and restores its own values; with neither, it is completed from
+ * its own fields instead of copying another segment.
+ */
+function applyFixedSegments(
+  model: readonly Segment[],
+  fixed: readonly FixedSegment[],
+): NormalizedSegments {
+  const results = fixed.map((f, index) => {
+    const id = f.id ?? segmentId("", f.name);
+    const match = model.find((m) => looseKey(m.name) === looseKey(f.name)) ?? model[index];
+    return match
+      ? { segment: { ...match, ...f, id }, filled: false }
+      : { segment: segmentFromSource(f, id), filled: true };
   });
+  return {
+    segments: results.map((r) => r.segment),
+    filledFromSource: results.filter((r) => r.filled).length,
+  };
 }
 
 function roundShares(values: readonly number[], lo: number, hi: number): number[] {
@@ -341,10 +394,14 @@ function capAwareness(segments: readonly Segment[], isPublic: boolean): Segment[
   }));
 }
 
-function normalizeSegments(raw: readonly SegmentLLM[], ctx: PopulationSpecContext): Segment[] {
+function normalizeSegments(
+  raw: readonly SegmentLLM[],
+  ctx: PopulationSpecContext,
+): NormalizedSegments {
   const model = uniqueIds(raw.map(normalizeSegmentRaw));
   if (ctx.fixedSegments && ctx.fixedSegments.length > 0) {
-    return uniqueIds(applyFixedSegments(model, ctx.fixedSegments));
+    const fixed = applyFixedSegments(model, ctx.fixedSegments);
+    return { ...fixed, segments: uniqueIds(fixed.segments) };
   }
   if (model.length < 4) {
     throw new NormalizationError([`at least 4 segments are required, got ${model.length}`]);
@@ -356,15 +413,20 @@ function normalizeSegments(raw: readonly SegmentLLM[], ctx: PopulationSpecContex
     .toSorted((a, b) => a[1] - b[1])
     .map(([s]) => s);
   const shares = projectShares(largest.map((s) => s.share));
-  return largest.map((s, i) => ({ ...s, share: shares[i] ?? SHARE_MIN }));
+  const segments = largest.map((s, i) => ({ ...s, share: shares[i] ?? SHARE_MIN }));
+  return { segments, filledFromSource: 0 };
 }
 
 type CommunityLLM = z.infer<typeof CommunityLLMSchema>;
 
 function normalizeCommunity(raw: CommunityLLM, segmentIds: ReadonlySet<string>): Community {
-  const slug = slugify(raw.slug || raw.name) || "general-chat";
+  const slug = slugify(raw.slug) || slugify(raw.name) || "general-chat";
+  // Affinity refs name segments the way the model wrote their ids: map them the same way.
   const affinity = raw.segmentAffinity
-    .map((a) => [a.segmentId.toUpperCase(), clamp01(a.weight)] as const)
+    .flatMap((a) => {
+      const ref = cleanText(a.segmentId);
+      return ref === "" ? [] : [[segmentId(ref, ""), clamp01(a.weight)] as const];
+    })
     .filter(([id]) => segmentIds.has(id));
   return {
     slug,
@@ -408,8 +470,8 @@ type NamedActorLLM = z.infer<typeof NamedActorLLMSchema>;
 function normalizeActors(raw: readonly NamedActorLLM[], subjectName: string): NamedActor[] {
   const actors = uniqueBy(
     raw.map((a) => ({
-      key: slugify(a.key || a.name) || "actor",
-      name: truncate(cleanText(a.name), 60).padEnd(2, "."),
+      key: slugify(a.key) || slugify(a.name) || "actor",
+      name: padToCodePoints(truncate(cleanText(a.name), 60), 2, "."),
       role: a.role,
       description: truncate(cleanText(a.description), 200),
       stance: clampSigned(a.stance),
@@ -436,6 +498,7 @@ function describeRepairs(
   raw: PopulationSpecLLM,
   spec: PopulationSpec,
   ctx: PopulationSpecContext,
+  filledFromSource: number,
 ): string[] {
   const fixed = Boolean(ctx.fixedSegments?.length);
   const notes = [
@@ -451,6 +514,7 @@ function describeRepairs(
     !raw.namedActors.some((a) => a.role === "brand") && "brand actor added",
     countWords(raw.worldBrief) > 300 && "world brief cut to 300 words",
     countWords(spec.worldBrief) < 150 && "world brief under 150 words",
+    filledFromSource > 0 && "segment_filled_from_source",
   ];
   return notes.filter((note): note is string => typeof note === "string");
 }
@@ -462,10 +526,8 @@ export function normalizePopulationSpec(
 ): NormalizedPopulationSpec {
   const subjectName = truncate(cleanText(raw.subject.name), 80) || "the subject";
   const isPublic = raw.subject.isPublic;
-  const segments = capAwareness(
-    ensureSkeptic(normalizeSegments(raw.segments, ctx), ctx.source),
-    isPublic,
-  );
+  const normalized = normalizeSegments(raw.segments, ctx);
+  const segments = capAwareness(ensureSkeptic(normalized.segments, ctx.source), isPublic);
   const brief =
     cleanText(raw.worldBrief) || `${subjectName} is the subject of this simulated world.`;
   const spec: PopulationSpec = {
@@ -482,5 +544,6 @@ export function normalizePopulationSpec(
     communities: normalizeCommunities(raw.communities, segments, ctx.defaultCommunities),
     worldVariables: parseWorldVars(raw.worldVariables),
   };
-  return NormalizedPopulationSpecSchema.parse({ spec, repairs: describeRepairs(raw, spec, ctx) });
+  const repairs = describeRepairs(raw, spec, ctx, normalized.filledFromSource);
+  return NormalizedPopulationSpecSchema.parse({ spec, repairs });
 }

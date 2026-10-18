@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { normalizePanelAnswers, normalizePanelMapping, type MappedQuestion } from "./interview";
+import {
+  PanelQuestionSchema,
+  normalizePanelAnswers,
+  normalizePanelMapping,
+  type MappedQuestion,
+} from "./interview";
 
 const QUESTIONS: readonly MappedQuestion[] = [
   { id: "sc", type: "scale" },
@@ -17,6 +22,7 @@ const QUESTIONS: readonly MappedQuestion[] = [
 describe("normalizePanelMapping range checks (ENGINE.md section 18.3)", () => {
   it.each([
     ["sc", 3, null, true],
+    ["sc", 3.5, null, false],
     ["sc", 6, null, false],
     ["sc", null, null, false],
     ["nps", 0, null, true],
@@ -77,5 +83,34 @@ describe("normalizePanelAnswers", () => {
     expect(result.answers).toHaveLength(1);
     expect(result.answers[0]?.questionId).toBe("gg@249");
     expect(result.answers[0]?.text.split(" ").length).toBeLessThanOrEqual(121);
+  });
+});
+
+describe("PanelQuestionSchema cross-field rules (ENGINE.md section 18.2)", () => {
+  const question = {
+    id: "q1",
+    type: "scale" as const,
+    text: "How likely are you to buy it?",
+    scale: { min: 1, max: 5, anchors: ["Not at all", "Certainly"] },
+  };
+
+  it("accepts a well-formed question", () => {
+    expect(PanelQuestionSchema.safeParse(question).success).toBe(true);
+  });
+
+  it.each([
+    [
+      "a scale whose min is not below its max",
+      { ...question, scale: { ...question.scale, min: 5 } },
+    ],
+    ["a choice question without options", { ...question, type: "choice", scale: undefined }],
+    ["a choice question with one option", { ...question, type: "choice", options: ["Only"] }],
+    ["a falling price ladder", { ...question, type: "price_gg", prices: [199, 149, 249] }],
+    [
+      "a price ladder with a repeated price",
+      { ...question, type: "price_gg", prices: [149, 149, 249] },
+    ],
+  ])("rejects %s", (_label, candidate) => {
+    expect(PanelQuestionSchema.safeParse(candidate).success).toBe(false);
   });
 });

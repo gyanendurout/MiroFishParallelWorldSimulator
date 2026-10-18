@@ -207,3 +207,62 @@ describe("normalizeMemorySummary", () => {
     ).toHaveLength(120);
   });
 });
+
+describe("normalizeAgentTurn repeats, placement and text", () => {
+  it("drops a second reply to the same post", () => {
+    const result = normalizeAgentTurn(
+      turn([
+        action({ type: "reply", target: "T1", content: "First." }),
+        action({ type: "reply", target: "t1", content: "Again." }),
+      ]),
+      ctx,
+    );
+
+    expect(result.turn.actions).toHaveLength(1);
+    expect(result.dropped).toEqual([{ type: "reply", reason: "duplicate" }]);
+  });
+
+  it("refuses to follow oneself or an agent already followed", () => {
+    const result = normalizeAgentTurn(
+      turn([
+        action({ type: "follow", target: "@kim_44" }),
+        action({ type: "follow", target: "@LEE_12" }),
+      ]),
+      { ...ctx, followedAgentIds: new Set([OTHER]) },
+    );
+
+    expect(result.turn.actions).toEqual([{ type: "none" }]);
+    expect(result.dropped.map((d) => d.reason)).toEqual(["self_target", "duplicate"]);
+  });
+
+  it("posts only on platforms and in communities the agent uses", () => {
+    const forumPost = action({ platform: "forum", community: "elsewhere" });
+
+    const inCommunity = normalizeAgentTurn(turn([forumPost]), ctx).turn.actions[0];
+    const feedOnly = normalizeAgentTurn(turn([forumPost]), { ...ctx, platformsUsed: ["feed"] }).turn
+      .actions[0];
+    const noCommunity = normalizeAgentTurn(turn([forumPost]), { ...ctx, communities: [] }).turn
+      .actions[0];
+
+    expect(inCommunity).toMatchObject({ platform: "forum", community: "gear-talk" });
+    expect(feedOnly).toMatchObject({ platform: "feed" });
+    expect(noCommunity).toMatchObject({ platform: "feed" });
+    expect(noCommunity).not.toHaveProperty("community");
+  });
+
+  it("strips the agent's own @handle: prefix from content", () => {
+    const result = normalizeAgentTurn(turn([action({ content: "@KIM_44: Hello there" })]), ctx);
+
+    expect(result.turn.actions[0]).toMatchObject({ content: "Hello there" });
+  });
+
+  it("drops zero-width-only content and strips control characters", () => {
+    const result = normalizeAgentTurn(
+      turn([action({ content: "\u200B\u200B" }), action({ content: "\u0000Hi\u0007" })]),
+      ctx,
+    );
+
+    expect(result.turn.actions).toEqual([expect.objectContaining({ content: "Hi" })]);
+    expect(result.dropped).toEqual([{ type: "post", reason: "empty_content" }]);
+  });
+});

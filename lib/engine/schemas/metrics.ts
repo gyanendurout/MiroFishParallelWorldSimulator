@@ -52,6 +52,7 @@ export const SegmentRoundMetricsSchema = z.object({
   posts: count,
   deltaFromBaseline: delta,
 });
+export type SegmentRoundMetrics = z.infer<typeof SegmentRoundMetricsSchema>;
 
 /** `run_rounds.metrics` (ENGINE.md section 13.3). */
 export const RoundMetricsSchema = z.object({
@@ -127,6 +128,14 @@ export const BandSchema = z.object({
 });
 export type Band = z.infer<typeof BandSchema>;
 
+/**
+ * Exhaustive band records: `z.record` over an enum requires every key. Producers must therefore
+ * emit all 14 scalar keys (`ScalarBandsSchema`) and all 5 segment keys (`SegmentBandsSchema`) for
+ * every round, writing the null band `{ median: null, p10: null, p90: null, n: 0 }` when no usable
+ * replica has a value; a PSM result writes all four `intervals` keys (null when undefined); and
+ * producers clamp and round shares into their range before validation, so float noise such as
+ * 1.0000000000000002 never fails a 0..1 bound (ENGINE.md section 15).
+ */
 export const ScalarBandsSchema = z.record(ScalarMetricKeyEnum, BandSchema);
 export const SegmentBandsSchema = z.record(SegmentMetricKeyEnum, BandSchema);
 

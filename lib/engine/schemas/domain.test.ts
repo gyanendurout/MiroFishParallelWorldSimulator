@@ -3,7 +3,31 @@ import { describe, expect, it } from "vitest";
 import { normalizeHandle, normalizePersonaBatch, normalizeSeedPostBatch } from "./agent";
 import { RunProgressSchema, initialRunProgress } from "./progress";
 import { RunConfigSchema } from "./run";
-import { ScenarioSettingsSchema } from "./scenario";
+import {
+  LibrarySharesSchema,
+  ScenarioSettingsBaseSchema,
+  ScenarioSettingsSchema,
+  UserSegmentsSchema,
+} from "./scenario";
+
+const PERSONA = {
+  index: 3,
+  echo: { age: 41, segmentId: "REG" },
+  name: "Kim Lee",
+  handle: "kim_lee",
+  bio: "word ".repeat(120),
+  voice: { tone: "warm", verbosity: "medium" as const, emoji: "rare" as const, slang: [] },
+  interests: ["drills"],
+  changeMyMind: "Better spin.",
+  stanceText: "Curious.",
+};
+const QUARTERS = { NEW: 25, REG: 25, IMP: 25, COMP: 25 };
+const userSegments = (shares: readonly number[]) =>
+  shares.map((share, i) => ({
+    name: `Segment ${i}`,
+    share,
+    description: "Players described in enough words.",
+  }));
 
 describe("stored documents", () => {
   it("fills scenario settings defaults and checks that shares sum to 100", () => {
@@ -19,6 +43,36 @@ describe("stored documents", () => {
         libraryShares: { NEW: 50, REG: 40 },
       }).success,
     ).toBe(false);
+  });
+
+  it("bounds every user and library share to the 2-60 percent a population spec accepts", () => {
+    expect(UserSegmentsSchema.safeParse(userSegments([30, 30, 20, 20])).success).toBe(true);
+    expect(UserSegmentsSchema.safeParse(userSegments([1, 39, 30, 30])).success).toBe(false);
+    expect(UserSegmentsSchema.safeParse(userSegments([29.5, 30.5, 20, 20])).success).toBe(false);
+    expect(LibrarySharesSchema.safeParse(QUARTERS).success).toBe(true);
+    expect(LibrarySharesSchema.safeParse({ NEW: 1, REG: 39, IMP: 30, COMP: 30 }).success).toBe(
+      false,
+    );
+    expect(LibrarySharesSchema.safeParse({ NEW: 40, REG: 30, IMP: 30 }).success).toBe(false);
+  });
+
+  it("requires the shares of the chosen segment source", () => {
+    const library = ScenarioSettingsSchema.safeParse({ segmentSource: "library" });
+    const user = ScenarioSettingsSchema.safeParse({ segmentSource: "user" });
+
+    expect(library.error?.issues.map((issue) => issue.path)).toEqual([["libraryShares"]]);
+    expect(user.error?.issues.map((issue) => issue.path)).toEqual([["userSegments"]]);
+    expect(
+      ScenarioSettingsSchema.safeParse({ segmentSource: "library", libraryShares: QUARTERS })
+        .success,
+    ).toBe(true);
+  });
+
+  it("offers an unrefined base schema for partial bodies", () => {
+    const partial = ScenarioSettingsBaseSchema.partial();
+
+    expect(partial.safeParse({ populationSize: 120 }).success).toBe(true);
+    expect(partial.safeParse({ populationSize: 5 }).success).toBe(false);
   });
 
   it("starts every replica with a valid queued progress", () => {
@@ -61,27 +115,58 @@ describe("persona and seed-post bridges", () => {
     expect(normalizeHandle("a".repeat(40), "x")).toBe(`@${"a".repeat(20)}`);
   });
 
-  it("keeps requested indices once, cuts bios to 90 words and pads interests to three", () => {
-    const persona = {
-      index: 3,
-      echo: { age: 41, segmentId: "REG" },
-      name: "Kim Lee",
-      handle: "kim_lee",
-      bio: "word ".repeat(120),
-      voice: { tone: "warm", verbosity: "medium" as const, emoji: "rare" as const, slang: [] },
-      interests: ["drills"],
-      changeMyMind: "Better spin.",
-      stanceText: "Curious.",
-    };
+  it("folds accents and falls back while a candidate leaves no usable character", () => {
+    expect(normalizeHandle("Jos\u00e9", "x")).toBe("@jose");
+    expect(normalizeHandle("\u65e5\u672c", "Kim Lee")).toBe("@kim_lee");
+    expect(normalizeHandle("@@@", "!!!", "member_7")).toBe("@member_7");
+  });
 
+  it("keeps requested indices once, cuts bios to 90 words and pads interests to three", () => {
     const { personas } = normalizePersonaBatch(
-      { personas: [persona, { ...persona, name: "Duplicate" }, { ...persona, index: 99 }] },
-      { agents: [{ index: 3, fallbackInterests: ["rec-play"] }] },
+      { personas: [PERSONA, { ...PERSONA, name: "Duplicate" }, { ...PERSONA, index: 99 }] },
+      { agents: [{ index: 3, fallbackInterests: ["rec-play", "doubles", "drills"] }] },
     );
 
     expect(personas).toHaveLength(1);
     expect(personas[0]?.bio.split(" ")).toHaveLength(90);
+    expect(personas[0]?.interests).toEqual(["drills", "rec-play", "doubles"]);
+  });
+
+  it("pads to three with the segment's tags, then fixed fillers", () => {
+    const { personas } = normalizePersonaBatch(
+      { personas: [PERSONA] },
+      { agents: [{ index: 3, fallbackInterests: ["rec-play"] }] },
+    );
+
     expect(personas[0]?.interests).toEqual(["drills", "rec-play", "local news"]);
+  });
+
+  it("keeps four interests as written, without fillers", () => {
+    const interests = ["drills", "doubles", "travel", "coaching"];
+
+    const { personas } = normalizePersonaBatch(
+      { personas: [{ ...PERSONA, interests }] },
+      { agents: [{ index: 3, fallbackInterests: ["rec-play"] }] },
+    );
+
+    expect(personas[0]?.interests).toEqual(interests);
+  });
+
+  it("replaces names under two code points and handles without usable characters", () => {
+    const { personas } = normalizePersonaBatch(
+      {
+        personas: [
+          { ...PERSONA, name: "\u{1F600}" },
+          { ...PERSONA, index: 4, name: "\u65e5\u672c\u8a9e", handle: "!!!" },
+        ],
+      },
+      { agents: [3, 4].map((index) => ({ index, fallbackInterests: [] })) },
+    );
+
+    expect(personas.map((p) => [p.name, p.handle])).toEqual([
+      ["Member 3", "@kim_lee"],
+      ["\u65e5\u672c\u8a9e", "@member_4"],
+    ]);
   });
 
   it("limits seed posts by platform and drops unknown refs", () => {

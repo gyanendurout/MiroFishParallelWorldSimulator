@@ -30,15 +30,28 @@ export const roundTo = (value: number, decimals: number): number => {
   return Math.round(value * factor) / factor;
 };
 
-/** NFC, every whitespace run collapsed to one space, trimmed. */
-export function cleanText(text: string): string {
-  return text.normalize("NFC").replace(/\s+/g, " ").trim();
+/** C0 and C1 control characters except tab, line feed and carriage return. */
+const CONTROL_CHARACTERS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
+/** Zero-width space, non-joiner and joiner, word joiner and the byte-order mark. */
+const ZERO_WIDTH_CHARACTERS = /[\u200B-\u200D\u2060\uFEFF]/g;
+
+/** Well-formed (a lone surrogate becomes U+FFFD), NFC, without control or zero-width characters. */
+function scrub(text: string): string {
+  return text
+    .toWellFormed()
+    .normalize("NFC")
+    .replace(CONTROL_CHARACTERS, "")
+    .replace(ZERO_WIDTH_CHARACTERS, "");
 }
 
-/** NFC Markdown: newlines kept, trailing spaces dropped, 3+ blank lines collapsed to 2. */
+/** Scrubbed (see `scrub`), every whitespace run collapsed to one space, trimmed. */
+export function cleanText(text: string): string {
+  return scrub(text).replace(/\s+/g, " ").trim();
+}
+
+/** Scrubbed Markdown: tabs and newlines kept, trailing spaces dropped, 3+ blank lines cut to 2. */
 export function cleanMarkdown(text: string): string {
-  return text
-    .normalize("NFC")
+  return scrub(text)
     .replace(/\r\n?/g, "\n")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
@@ -49,6 +62,17 @@ export function cleanMarkdown(text: string): string {
 export function truncate(text: string, max: number): string {
   const points = Array.from(text);
   return points.length <= max ? text : points.slice(0, max).join("").trimEnd();
+}
+
+/** Length in code points: the unit of `truncate` and of Zod's string length checks. */
+export function codePointLength(text: string): number {
+  return Array.from(text).length;
+}
+
+/** Appends `fill` (one code point) until `text` has at least `min` code points. */
+export function padToCodePoints(text: string, min: number, fill: string): string {
+  const missing = min - codePointLength(text);
+  return missing > 0 ? `${text}${fill.repeat(missing)}` : text;
 }
 
 /** Cuts to `max` code points at the last whitespace inside the final `window` code points, else hard. */
@@ -62,9 +86,10 @@ export function truncateAtWord(text: string, max: number, window = 20): string {
   return head.join("").trimEnd();
 }
 
+/** Words of the cleaned text (text of only zero-width characters has none). */
 export function countWords(text: string): number {
-  const trimmed = text.trim();
-  return trimmed === "" ? 0 : trimmed.split(/\s+/).length;
+  const cleaned = cleanText(text);
+  return cleaned === "" ? 0 : cleaned.split(" ").length;
 }
 
 export function truncateWords(text: string, maxWords: number): string {
@@ -82,16 +107,29 @@ export function cutToSentence(text: string, maxWords: number): string {
   return end > 0 ? head.slice(0, end + 1) : head;
 }
 
-function fold(text: string): string {
+/** Lowercase letters NFKD keeps whole, spelled the way slugs and handles write them. */
+const TRANSLITERATIONS: Readonly<Record<string, string>> = {
+  "\u00df": "ss",
+  "\u00e6": "ae",
+  "\u0153": "oe",
+  "\u00f8": "o",
+  "\u0142": "l",
+  "\u0111": "d",
+};
+const TRANSLITERATED_LETTERS = /[\u00df\u00e6\u0153\u00f8\u0142\u0111]/g;
+
+/** Lowercase without accents: NFKD minus combining marks, then ss, ae, oe, o, l and d. */
+export function foldAccents(text: string): string {
   return text
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase();
+    .toLowerCase()
+    .replace(TRANSLITERATED_LETTERS, (letter) => TRANSLITERATIONS[letter] ?? letter);
 }
 
 /** kebab-case slug of at most `max` characters ("" when nothing alphanumeric remains). */
 export function slugify(text: string, max = 32): string {
-  return fold(text)
+  return foldAccents(text)
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, max)
@@ -100,7 +138,7 @@ export function slugify(text: string, max = 32): string {
 
 /** snake_case identifier starting with a letter ("" when impossible). */
 export function snakeCase(text: string, max = 40): string {
-  const value = fold(text)
+  const value = foldAccents(text)
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "")
     .slice(0, max)
@@ -108,9 +146,9 @@ export function snakeCase(text: string, max = 40): string {
   return /^[a-z]/.test(value) ? value : "";
 }
 
-/** Comparison key for quotes and names: NFKC, lowercase, straight quotes, collapsed whitespace. */
+/** Comparison key for quotes and names: scrubbed, NFKC, lowercase, straight quotes, one space. */
 export function looseKey(text: string): string {
-  return text
+  return scrub(text)
     .normalize("NFKC")
     .toLowerCase()
     .replace(/[\u2018\u2019]/g, "'")
@@ -161,10 +199,26 @@ export function containsTerm(text: string, terms: readonly string[]): boolean {
     );
 }
 
+/** Currency signs dropped before a value is read as a number: $, cent to yen, U+20A0-U+20BF. */
+const CURRENCY_SIGNS = /[$\u00a2-\u00a5\u20a0-\u20bf]/g;
+const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/;
+const GROUPED_NUMBER = /^-?\d{1,3}(,\d{3})+(\.\d+)?$/;
+
+/** "249", "$249", "1,299.50" or "-5" as a number; anything else, or a non-finite value, null. */
+function parseNumber(text: string): number | null {
+  const bare = text.replace(CURRENCY_SIGNS, "").trim();
+  const digits = GROUPED_NUMBER.test(bare) ? bare.replace(/,/g, "") : bare;
+  if (!PLAIN_NUMBER.test(digits)) return null;
+  const value = Number(digits);
+  return Number.isFinite(value) ? value : null;
+}
+
 function parseVarValue(raw: string): WorldVarValue {
   const value = cleanText(raw);
-  if (/^-?\d+(\.\d+)?$/.test(value)) return Number(value);
-  if (value === "true" || value === "false") return value === "true";
+  const number = parseNumber(value);
+  if (number !== null) return number;
+  const lower = value.toLowerCase();
+  if (lower === "true" || lower === "false") return lower === "true";
   return truncate(value, 80);
 }
 
