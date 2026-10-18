@@ -1,152 +1,214 @@
+/* app/globals.css: PWS design tokens v1.0 (source of truth: docs/UI_DESIGN_SYSTEM.md §3) */
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "shadcn/tailwind.css";
+@import "shadcn/tailwind.css"; /* Base UI data-* variants used by components/ui (phase 4 plan PD-01) */
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:where(.dark, .dark *));
 
-/*
- * Typography roles (docs/UI_DESIGN_SYSTEM.md section 3.7). next/font (app/fonts.ts) sets
- * --font-newsreader, --font-plex-sans and --font-jetbrains-mono on <html>; these role tokens add the
- * fallback stacks and generate the font-display, font-sans and font-mono utilities. "static" keeps
- * all three emitted as CSS variables even when no utility uses them.
- */
-@theme static {
-  --font-display:
-    var(--font-newsreader), "Iowan Old Style", Charter, "Sitka Text", Cambria, Georgia, serif;
-  --font-sans:
-    var(--font-plex-sans), "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system,
-    "Helvetica Neue", Arial, sans-serif;
-  --font-mono:
-    var(--font-jetbrains-mono), ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
-}
-
-/*
- * PLACEHOLDER TOKENS. Everything below is shadcn/ui's neutral default theme, kept only so the
- * generated primitives in components/ui render. The real tokens ("editorial research lab": paper,
- * ink and observatory surfaces) are specified in docs/UI_DESIGN_SYSTEM.md section 3 (paste-ready CSS
- * in section 3.10) and are owned by the UI designer. Keep the font role tokens above when replacing.
- */
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-serif: var(--font-display);
-  --font-heading: var(--font-display);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
-  --color-ring: var(--ring);
-  --color-input: var(--input);
-  --color-border: var(--border);
-  --color-destructive: var(--destructive);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-accent: var(--accent);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-muted: var(--muted);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-secondary: var(--secondary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-primary: var(--primary);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-popover: var(--popover);
-  --color-card-foreground: var(--card-foreground);
-  --color-card: var(--card);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
-}
-
+/* 1. Paper · light: default scope, also the print scope */
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  color-scheme: light;
+  --radius: 0.375rem;
+  --background: oklch(0.968 0.010 82); --card: oklch(0.988 0.005 85); --popover: oklch(0.993 0.004 85);
+  --muted: oklch(0.945 0.012 80); --secondary: oklch(0.925 0.014 80); --accent: oklch(0.930 0.016 78);
+  --foreground: oklch(0.215 0.012 70); --ink-2: oklch(0.400 0.012 70); --muted-foreground: oklch(0.475 0.012 70);
+  --border: oklch(0.880 0.013 76); --border-strong: oklch(0.800 0.015 74); --input: oklch(0.620 0.012 72);
+  /* signal: vermilion, act / look here */
+  --primary: oklch(0.560 0.170 40); --primary-hover: oklch(0.515 0.160 39); --primary-foreground: oklch(0.988 0.006 85);
+  --ring: oklch(0.585 0.178 40); --signal-ink: oklch(0.520 0.160 40); --signal-wash: oklch(0.940 0.035 55);
+  /* world: steel blue, the simulated world */
+  --world: oklch(0.500 0.075 250); --world-foreground: oklch(0.988 0.006 85); --world-ink: oklch(0.465 0.080 252);
+  --world-wash: oklch(0.940 0.016 245); --world-glow: oklch(0.500 0.075 250); --bezel: oklch(0.800 0.015 74);
+  /* polarity and state */
+  --positive: oklch(0.560 0.092 195); --positive-ink: oklch(0.490 0.080 195);
+  --negative: oklch(0.540 0.165 26); --negative-ink: oklch(0.500 0.160 26);
+  --destructive: oklch(0.505 0.165 25); --destructive-foreground: oklch(0.988 0.006 85);
+  --warning: oklch(0.620 0.120 70); --warning-ink: oklch(0.520 0.105 70); --warning-wash: oklch(0.950 0.040 85);
+  --mark: oklch(0.925 0.085 95); --scrim: oklch(0.200 0.020 70 / 0.45); --shadow-ink: oklch(0.250 0.020 70);
+  /* data viz (light steps): categorical press inks, sequential world ramp, diverging sentiment, chrome */
+  --viz-cat-1: oklch(0.540 0.150 262); --viz-cat-2: oklch(0.560 0.140 142); --viz-cat-3: oklch(0.670 0.140 352); --viz-cat-4: oklch(0.770 0.145 86);
+  --viz-cat-5: oklch(0.550 0.160 295); --viz-cat-6: oklch(0.680 0.150 55); --viz-cat-7: oklch(0.630 0.110 175); --viz-cat-8: oklch(0.590 0.170 25);
+  --viz-seq-1: oklch(0.930 0.030 250); --viz-seq-2: oklch(0.860 0.060 250); --viz-seq-3: oklch(0.765 0.095 250); --viz-seq-4: oklch(0.680 0.118 250);
+  --viz-seq-5: oklch(0.595 0.125 252); --viz-seq-6: oklch(0.510 0.120 254); --viz-seq-7: oklch(0.420 0.105 256);
+  --viz-sent-n2: oklch(0.500 0.165 26); --viz-sent-n1: oklch(0.720 0.110 28); --viz-sent-0: oklch(0.880 0.006 80);
+  --viz-sent-p1: oklch(0.740 0.080 195); --viz-sent-p2: oklch(0.500 0.084 195);
+  --viz-grid: oklch(0.915 0.008 80); --viz-axis: oklch(0.780 0.012 76); --viz-other: oklch(0.680 0.008 75);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .24 0 0 0 0 .2 0 0 0 0 .15 0 0 0 .055 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  /* motion and layers (plain variables: duration-(--dur-3), z-(--z-header)) */
+  --dur-1: 80ms; --dur-2: 140ms; --dur-3: 220ms; --dur-4: 320ms; --dur-5: 480ms; --dur-fade: 120ms;
+  --z-sticky: 20; --z-header: 30; --z-drawer: 40; --z-overlay: 50; --z-popover: 60; --z-toast: 70;
 }
 
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+@media screen {
+  /* 2. Dark-step accents shared by paper·dark and every observatory */
+  .dark, [data-surface="observatory"] {
+    color-scheme: dark;
+    --primary: oklch(0.720 0.150 40); --primary-hover: oklch(0.760 0.140 42); --primary-foreground: oklch(0.200 0.030 40);
+    --ring: oklch(0.740 0.150 42); --signal-ink: oklch(0.770 0.135 45);
+    --world: oklch(0.640 0.080 245); --world-foreground: oklch(0.180 0.025 250); --world-ink: oklch(0.780 0.070 240); --world-glow: oklch(0.790 0.090 235);
+    --positive: oklch(0.700 0.105 195); --positive-ink: oklch(0.780 0.095 195); --negative: oklch(0.660 0.150 26); --negative-ink: oklch(0.760 0.120 28);
+    --destructive: oklch(0.665 0.150 25); --destructive-foreground: oklch(0.200 0.030 25);
+    --warning: oklch(0.800 0.130 80); --warning-ink: oklch(0.820 0.120 82);
+    --scrim: oklch(0.080 0.015 250 / 0.62); --shadow-ink: oklch(0 0 0);
+    --viz-cat-1: oklch(0.640 0.140 262); --viz-cat-2: oklch(0.590 0.140 142); --viz-cat-3: oklch(0.640 0.150 352); --viz-cat-4: oklch(0.670 0.130 86);
+    --viz-cat-5: oklch(0.640 0.140 295); --viz-cat-6: oklch(0.640 0.140 60); --viz-cat-7: oklch(0.640 0.110 175); --viz-cat-8: oklch(0.620 0.170 25);
+    --viz-seq-1: oklch(0.330 0.055 252); --viz-seq-2: oklch(0.410 0.080 252); --viz-seq-3: oklch(0.500 0.105 250); --viz-seq-4: oklch(0.580 0.115 248);
+    --viz-seq-5: oklch(0.660 0.110 246); --viz-seq-6: oklch(0.740 0.095 244); --viz-seq-7: oklch(0.820 0.075 242);
+    --viz-sent-n2: oklch(0.700 0.150 26); --viz-sent-n1: oklch(0.540 0.115 26); --viz-sent-0: oklch(0.370 0.008 75);
+    --viz-sent-p1: oklch(0.555 0.078 195); --viz-sent-p2: oklch(0.740 0.105 195);
+  }
+  /* 3. Paper · dark: "night edition", warm charcoal and cream ink */
+  .dark {
+    --background: oklch(0.180 0.008 70); --card: oklch(0.212 0.009 70); --popover: oklch(0.238 0.010 70);
+    --muted: oklch(0.240 0.009 70); --secondary: oklch(0.270 0.010 70); --accent: oklch(0.275 0.012 70);
+    --foreground: oklch(0.935 0.012 85); --ink-2: oklch(0.810 0.012 82); --muted-foreground: oklch(0.700 0.012 80);
+    --border: oklch(0.315 0.010 70); --border-strong: oklch(0.400 0.012 72); --input: oklch(0.525 0.012 75);
+    --signal-wash: oklch(0.280 0.050 45); --world-wash: oklch(0.260 0.030 248); --warning-wash: oklch(0.290 0.045 80); --mark: oklch(0.420 0.080 95);
+    --viz-grid: oklch(0.275 0.008 70); --viz-axis: oklch(0.420 0.010 72); --viz-other: oklch(0.520 0.010 75);
+    --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 .96 0 0 0 0 .9 0 0 0 .035 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  }
+  /* 4. Observatory inside the light theme: deep blue-slate glass */
+  [data-surface="observatory"] {
+    --background: oklch(0.205 0.026 254); --card: oklch(0.245 0.028 254); --popover: oklch(0.275 0.030 254);
+    --muted: oklch(0.230 0.026 254); --secondary: oklch(0.300 0.030 254); --accent: oklch(0.295 0.032 254);
+    --foreground: oklch(0.935 0.012 240); --ink-2: oklch(0.820 0.018 242); --muted-foreground: oklch(0.725 0.025 245);
+    --border: oklch(0.340 0.030 252); --border-strong: oklch(0.420 0.035 250); --input: oklch(0.530 0.030 250);
+    --signal-wash: oklch(0.300 0.050 45); --world-wash: oklch(0.300 0.045 248); --warning-wash: oklch(0.300 0.045 80);
+    --mark: oklch(0.430 0.080 95); --bezel: oklch(0.400 0.040 250);
+    --viz-grid: oklch(0.300 0.024 254); --viz-axis: oklch(0.440 0.030 252); --viz-other: oklch(0.540 0.020 250);
+  }
+  /* 5. Observatory inside the dark theme: deeper and cooler than the night page; the bezel defines the window */
+  .dark [data-surface="observatory"] {
+    --background: oklch(0.140 0.022 256); --card: oklch(0.180 0.025 256); --popover: oklch(0.212 0.028 256);
+    --muted: oklch(0.165 0.023 256); --secondary: oklch(0.235 0.028 256); --accent: oklch(0.225 0.030 256);
+    --muted-foreground: oklch(0.700 0.025 245); --border: oklch(0.285 0.030 254); --border-strong: oklch(0.360 0.034 252);
+    --input: oklch(0.505 0.030 250); --bezel: oklch(0.360 0.040 250);
+    --viz-grid: oklch(0.235 0.024 256); --viz-axis: oklch(0.380 0.030 254); --viz-other: oklch(0.520 0.020 250);
+  }
 }
 
+/* 6. Aliases re-resolve at every scope root (custom properties inherit computed values) */
+:root, .dark, [data-surface] {
+  --card-foreground: var(--foreground); --popover-foreground: var(--foreground);
+  --secondary-foreground: var(--foreground); --accent-foreground: var(--foreground);
+  --chart-1: var(--viz-cat-1); --chart-2: var(--viz-cat-2); --chart-3: var(--viz-cat-3); --chart-4: var(--viz-cat-4); --chart-5: var(--viz-cat-5);
+}
+@media (prefers-reduced-motion: reduce) { :root { --dur-1: 0ms; --dur-2: 0ms; --dur-3: 0ms; --dur-4: 0ms; --dur-5: 0ms; } }
+
+/* 7. Theme mapping (shadcn variable names kept so primitives keep working) */
+@theme inline {
+  --color-*: initial;
+  --color-background: var(--background); --color-foreground: var(--foreground); --color-card: var(--card); --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover); --color-popover-foreground: var(--popover-foreground); --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover); --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary); --color-secondary-foreground: var(--secondary-foreground); --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground); --color-accent: var(--accent); --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive); --color-destructive-foreground: var(--destructive-foreground); --color-border: var(--border);
+  --color-border-strong: var(--border-strong); --color-input: var(--input); --color-ring: var(--ring); --color-ink-2: var(--ink-2);
+  --color-signal-ink: var(--signal-ink); --color-signal-wash: var(--signal-wash); --color-world: var(--world); --color-world-foreground: var(--world-foreground);
+  --color-world-ink: var(--world-ink); --color-world-wash: var(--world-wash); --color-world-glow: var(--world-glow); --color-bezel: var(--bezel);
+  --color-positive: var(--positive); --color-positive-ink: var(--positive-ink); --color-negative: var(--negative); --color-negative-ink: var(--negative-ink);
+  --color-warning: var(--warning); --color-warning-ink: var(--warning-ink); --color-warning-wash: var(--warning-wash);
+  --color-mark: var(--mark); --color-scrim: var(--scrim);
+  --color-chart-1: var(--chart-1); --color-chart-2: var(--chart-2); --color-chart-3: var(--chart-3); --color-chart-4: var(--chart-4); --color-chart-5: var(--chart-5);
+  --color-viz-cat-1: var(--viz-cat-1); --color-viz-cat-2: var(--viz-cat-2); --color-viz-cat-3: var(--viz-cat-3); --color-viz-cat-4: var(--viz-cat-4);
+  --color-viz-cat-5: var(--viz-cat-5); --color-viz-cat-6: var(--viz-cat-6); --color-viz-cat-7: var(--viz-cat-7); --color-viz-cat-8: var(--viz-cat-8);
+  --color-viz-seq-1: var(--viz-seq-1); --color-viz-seq-2: var(--viz-seq-2); --color-viz-seq-3: var(--viz-seq-3); --color-viz-seq-4: var(--viz-seq-4);
+  --color-viz-seq-5: var(--viz-seq-5); --color-viz-seq-6: var(--viz-seq-6); --color-viz-seq-7: var(--viz-seq-7);
+  --color-viz-sent-n2: var(--viz-sent-n2); --color-viz-sent-n1: var(--viz-sent-n1); --color-viz-sent-0: var(--viz-sent-0);
+  --color-viz-sent-p1: var(--viz-sent-p1); --color-viz-sent-p2: var(--viz-sent-p2);
+  --color-viz-grid: var(--viz-grid); --color-viz-axis: var(--viz-axis); --color-viz-other: var(--viz-other);
+
+  --font-sans: var(--font-plex-sans), "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: var(--font-newsreader), "Iowan Old Style", Charter, "Sitka Text", Cambria, Georgia, serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --font-heading: var(--font-newsreader), "Iowan Old Style", Charter, "Sitka Text", Cambria, Georgia, serif; /* PD-02 */
+
+  --text-*: initial;
+  --text-xs: 0.75rem; --text-xs--line-height: 1.4;     --text-sm: 0.8125rem; --text-sm--line-height: 1.45;
+  --text-md: 0.9375rem; --text-md--line-height: 1.5;   --text-base: 1rem; --text-base--line-height: 1.5;
+  --text-lg: 1.0625rem; --text-lg--line-height: 1.45;  --text-xl: 1.25rem; --text-xl--line-height: 1.35;
+  --text-prose: clamp(1.0625rem, 1.0161rem + 0.1905vw, 1.1875rem); --text-prose--line-height: 1.6;
+  --text-lead: clamp(1.1875rem, 1.0946rem + 0.381vw, 1.4375rem); --text-lead--line-height: 1.45;
+  --text-quote: clamp(1.25rem, 1.1571rem + 0.381vw, 1.5rem); --text-quote--line-height: 1.4;
+  --text-display-sm: clamp(1.25rem, 1.1571rem + 0.381vw, 1.5rem); --text-display-sm--line-height: 1.2; --text-display-sm--letter-spacing: -0.005em;
+  --text-display-md: clamp(1.625rem, 1.3929rem + 0.9524vw, 2.25rem); --text-display-md--line-height: 1.12; --text-display-md--letter-spacing: -0.01em;
+  --text-display-lg: clamp(2rem, 1.6286rem + 1.5238vw, 3rem); --text-display-lg--line-height: 1.06; --text-display-lg--letter-spacing: -0.015em;
+  --text-display-xl: clamp(2.5rem, 1.85rem + 2.6667vw, 4.25rem); --text-display-xl--line-height: 1.02; --text-display-xl--letter-spacing: -0.022em;
+  --text-stat: clamp(1.75rem, 1.6107rem + 0.5714vw, 2.125rem); --text-stat--line-height: 1.1; --text-stat--letter-spacing: -0.01em;
+  --text-hero: clamp(3rem, 2.6286rem + 1.5238vw, 4rem); --text-hero--line-height: 1; --text-hero--letter-spacing: -0.02em;
+  --tracking-kicker: 0.08em;
+
+  --radius-sm: calc(var(--radius) - 4px); --radius-md: calc(var(--radius) - 2px); --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px); --radius-window: calc(var(--radius) + 8px);
+
+  --shadow-*: initial;
+  --shadow-sheet: 0 1px 0 color-mix(in oklab, var(--shadow-ink) 5%, transparent), 0 1px 3px color-mix(in oklab, var(--shadow-ink) 7%, transparent);
+  --shadow-lift: 0 2px 0 color-mix(in oklab, var(--shadow-ink) 4%, transparent), 0 8px 20px -8px color-mix(in oklab, var(--shadow-ink) 18%, transparent);
+  --shadow-float: 0 4px 12px -2px color-mix(in oklab, var(--shadow-ink) 14%, transparent), 0 2px 4px color-mix(in oklab, var(--shadow-ink) 6%, transparent);
+  --shadow-overlay: 0 24px 56px -12px color-mix(in oklab, var(--shadow-ink) 28%, transparent), 0 4px 12px color-mix(in oklab, var(--shadow-ink) 10%, transparent);
+  --shadow-window: inset 0 0 0 1px var(--bezel), inset 0 1px 0 oklch(1 0 0 / 0.06), 0 1px 2px oklch(0.15 0.03 250 / 0.25), 0 18px 40px -20px oklch(0.15 0.03 250 / 0.45);
+
+  --spacing-gutter: clamp(1rem, 0.4429rem + 2.2857vw, 2.5rem);
+  --spacing-stack: clamp(1.5rem, 1.1286rem + 1.5238vw, 2.5rem);
+  --spacing-section: clamp(2.5rem, 1.2rem + 5.3333vw, 6rem);
+  --container-measure: 66ch; --container-page: 80rem; --container-report: 74rem; --container-wide: 100rem;
+
+  --ease-enter: cubic-bezier(0.22, 1, 0.36, 1); --ease-exit: cubic-bezier(0.55, 0, 1, 0.45);
+  --ease-move: cubic-bezier(0.65, 0, 0.35, 1); --ease-emphasis: cubic-bezier(0.2, 0, 0, 1);
+  --animate-arrive: arrive var(--dur-3) cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-tick: tick var(--dur-3) cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-beacon: beacon 2.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+  --animate-breathe: breathe 1.6s ease-in-out infinite;
+  @keyframes arrive { from { opacity: 0; transform: translateY(-6px); } }
+  @keyframes tick { from { opacity: 0; transform: translateY(55%); } }
+  @keyframes beacon { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--world-glow) 60%, transparent); } 80%, 100% { box-shadow: 0 0 0 7px transparent; } }
+  @keyframes breathe { 50% { opacity: 0.55; } }
+}
+
+/* 8. Base */
 @layer base {
-  * {
-    @apply border-border outline-ring/50;
-  }
-  body {
-    @apply bg-background text-foreground;
-  }
-  html {
-    @apply font-sans;
-  }
+  *, ::before, ::after { border-color: var(--border); }
+  html { text-size-adjust: 100%; font-family: var(--font-plex-sans), "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+  body { min-height: 100dvh; background-color: var(--background); background-image: var(--grain); color: var(--foreground);
+         font-size: 1rem; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  @media (min-width: 48rem) { body { font-size: 0.9375rem; } }
+  h1, h2, h3, h4 { text-wrap: balance; }
+  p, li, figcaption, blockquote { text-wrap: pretty; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  [id] { scroll-margin-top: 5rem; }
+  ::selection { background-color: var(--mark); color: var(--foreground); }
+  ::placeholder { color: var(--muted-foreground); opacity: 1; }
+  [data-surface] { background-color: var(--background); color: var(--foreground); }
+  table { font-variant-numeric: tabular-nums; }
+  code, kbd, samp, pre { font-family: var(--font-jetbrains-mono), ui-monospace, Menlo, Consolas, monospace; font-variant-ligatures: none; }
 }
+
+/* 9. Signature utilities */
+@utility kicker { font-size: 0.75rem; line-height: 1.2; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted-foreground); }
+@utility readout { font-family: var(--font-jetbrains-mono), ui-monospace, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums slashed-zero; font-variant-ligatures: none; }
+@utility window {
+  border-radius: calc(var(--radius) + 8px); background-color: var(--background); color: var(--foreground);
+  box-shadow: inset 0 0 0 1px var(--bezel), inset 0 1px 0 oklch(1 0 0 / 0.06), 0 1px 2px oklch(0.15 0.03 250 / 0.25), 0 18px 40px -20px oklch(0.15 0.03 250 / 0.45);
+}
+@utility graticule { background-image: radial-gradient(circle, color-mix(in oklab, var(--foreground) 8%, transparent) 1px, transparent 1.5px); background-size: 24px 24px; }
+
+/* 10. Print (paper·light applies automatically: dark and observatory blocks are screen-only) */
+@media print {
+  @page { size: A4; margin: 18mm 16mm 20mm; }
+  html { font-size: 10.5pt; }
+  body { background-image: none; }
+  [data-print="hide"] { display: none !important; }
+  figure, table, blockquote, [data-print="keep"] { break-inside: avoid; }
+  h2, h3 { break-after: avoid; }
+  a[data-cite]::after { content: " [" attr(data-cite) "]"; font-size: 0.85em; color: var(--muted-foreground); }
+}
+
+/* 11. Forced colors (Windows High Contrast) */
+@media (forced-colors: active) {
+  body { background-image: none; }
+  [data-surface] { border: 1px solid CanvasText; }
+  :focus-visible { outline-color: Highlight; }
+}
+
+/* ---- end of UI_DESIGN_SYSTEM §3.10 paste · Phase 4 additions below (each names its task) ---- */

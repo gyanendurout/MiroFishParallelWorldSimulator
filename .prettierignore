@@ -26,3 +26,6 @@ AGENTS.md
 CLAUDE.md
 
 .claude/worktrees/
+
+# Design tokens are pasted verbatim from docs/UI_DESIGN_SYSTEM.md §3.10 (phase 4 plan PD-03)
+app/globals.css

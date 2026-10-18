@@ -1,6 +1,14 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
-import { contrast, oklchToHex, readScopes, validateCategorical } from "./check-tokens.mjs";
+import {
+  checkTokens,
+  contrast,
+  oklchToHex,
+  readScopes,
+  validateCategorical,
+} from "./check-tokens.mjs";
 
 const LIGHT_INKS = [
   "#3b6ac5",
@@ -73,5 +81,23 @@ describe("readScopes", () => {
     expect(scopes.paperDark).toEqual({ a: "oklch(0.4 0 0)", b: "oklch(0.3 0 0)" });
     expect(scopes.observatoryLight).toEqual({ a: "oklch(0.5 0 0)", b: "oklch(0.3 0 0)" });
     expect(scopes.observatoryDark.a).toBe("oklch(0.6 0 0)");
+  });
+});
+
+describe("app/globals.css", () => {
+  const css = readFileSync("app/globals.css", "utf8");
+
+  it("passes every token check", () => {
+    expect(checkTokens(css).failures).toEqual([]);
+  });
+
+  it("catches a paper foreground that no longer reads", () => {
+    const broken = css.replace(/(--foreground:\s*)oklch\([^)]*\)/, "$1oklch(0.700 0.012 70)");
+
+    expect(
+      checkTokens(broken).failures.some((failure) =>
+        failure.startsWith("text paperLight foreground"),
+      ),
+    ).toBe(true);
   });
 });
