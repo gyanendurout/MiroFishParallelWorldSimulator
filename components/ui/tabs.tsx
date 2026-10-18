@@ -6,7 +6,8 @@ import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 import { cn } from "@/lib/utils";
 
 // Underline tabs: 2 px signal indicator, active label 600, hairline strip, no pills. On narrow screens the strip
-// scrolls inside itself behind fade masks (an alpha mask, not a displayed colour); the page never scrolls sideways.
+// scrolls inside itself and its trailing edge fades out to hint at more tabs (an alpha mask, not a displayed colour;
+// only the trailing edge, so the first label is never clipped); the page never scrolls sideways.
 function Tabs({ className, ...props }: TabsPrimitive.Root.Props) {
   return (
     <TabsPrimitive.Root
@@ -22,7 +23,7 @@ function TabsList({ className, ...props }: TabsPrimitive.List.Props) {
     <TabsPrimitive.List
       data-slot="tabs-list"
       className={cn(
-        "relative flex w-full [scrollbar-width:none] items-end gap-6 overflow-x-auto border-b border-border [mask-image:linear-gradient(to_right,transparent,black_1rem,black_calc(100%-1rem),transparent)] md:[mask-image:none]",
+        "relative flex w-full [scrollbar-width:none] items-end gap-6 overflow-x-auto border-b border-border [mask-image:linear-gradient(to_right,black_calc(100%-1.5rem),transparent)] md:[mask-image:none]",
         className,
       )}
       {...props}

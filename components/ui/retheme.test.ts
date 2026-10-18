@@ -25,7 +25,9 @@ const FORBIDDEN: ReadonlyArray<readonly [RegExp, string]> = [
 ];
 
 describe("re-themed shadcn primitives (UI_DESIGN_SYSTEM §5.0)", () => {
-  const files = readdirSync(UI_DIR).filter((file) => file.endsWith(".tsx"));
+  const files = readdirSync(UI_DIR).filter(
+    (file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file),
+  );
 
   it.each(files)("%s uses only PWS tokens and the base focus ring", (file) => {
     const source = readFileSync(join(UI_DIR, file), "utf8");
