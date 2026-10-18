@@ -39,3 +39,6 @@ yarn-error.log*
 # playwright extras
 blob-report/
 playwright/.cache/
+
+# agent worktrees
+.claude/worktrees/
