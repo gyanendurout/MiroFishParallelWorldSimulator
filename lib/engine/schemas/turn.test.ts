@@ -1,0 +1,209 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  normalizeAgentTurn,
+  normalizeMemorySummary,
+  type AgentTurnContext,
+  type AgentTurnLLM,
+  type ContentAction,
+} from "./turn";
+
+const SELF = "0192f1b4-0000-7000-8000-000000000001";
+const OTHER = "0192f1b4-0000-7000-8000-000000000002";
+const FEED_POST = "0192f1b4-0000-7000-8000-0000000000a1";
+const OWN_POST = "0192f1b4-0000-7000-8000-0000000000a2";
+const FORUM_POST = "0192f1b4-0000-7000-8000-0000000000a3";
+
+const ctx: AgentTurnContext = {
+  selfAgentId: SELF,
+  ownHandle: "@kim_44",
+  shown: [
+    {
+      ref: "P1",
+      postId: FEED_POST,
+      authorAgentId: OTHER,
+      authorHandle: "@lee_12",
+      platform: "feed",
+      community: null,
+    },
+    {
+      ref: "P2",
+      postId: OWN_POST,
+      authorAgentId: SELF,
+      authorHandle: "@kim_44",
+      platform: "feed",
+      community: null,
+    },
+    {
+      ref: "T1",
+      postId: FORUM_POST,
+      authorAgentId: OTHER,
+      authorHandle: "@lee_12",
+      platform: "forum",
+      community: "gear-talk",
+    },
+  ],
+  likedPostIds: new Set(),
+  followedAgentIds: new Set(),
+  platformsUsed: ["feed", "forum"],
+  communities: ["gear-talk"],
+  subjectTerms: ["Kestrel Apex", "Apex"],
+  previous: { awareness: 0.1 },
+  exposedToSubject: false,
+};
+
+type RawAction = AgentTurnLLM["actions"][number];
+const action = (overrides: Partial<RawAction>): RawAction => ({
+  type: "post",
+  platform: "feed",
+  community: null,
+  target: null,
+  content: "Interesting launch.",
+  sentiment: 0.2,
+  topics: ["Gear"],
+  mentionsSubject: null,
+  ...overrides,
+});
+const turn = (actions: RawAction[], state: Partial<AgentTurnLLM["state"]> = {}): AgentTurnLLM => ({
+  innerThought: "Thinking.",
+  actions,
+  state: {
+    awareness: 0.9,
+    sentiment: 0.1,
+    intent: 0.3,
+    stanceText: "Curious.",
+    confidence: 0.5,
+    evidence: 1,
+    ...state,
+  },
+  memoryNote: "Saw a launch.",
+});
+
+describe("normalizeAgentTurn", () => {
+  it("cuts a 400-character Feed post to at most 280 characters at a word boundary", () => {
+    const long = "word ".repeat(80);
+
+    const { turn: result } = normalizeAgentTurn(turn([action({ content: long })]), ctx);
+    const post = result.actions[0] as ContentAction;
+
+    expect(Array.from(post.content).length).toBeLessThanOrEqual(280);
+    expect(post.content.endsWith("word")).toBe(true);
+  });
+
+  it("drops unknown refs and self-targeted actions", () => {
+    const result = normalizeAgentTurn(
+      turn([
+        action({ type: "reply", target: "P9" }),
+        action({ type: "like", target: "P2" }),
+        action({ type: "reply", target: "P2" }),
+      ]),
+      ctx,
+    );
+
+    expect(result.turn.actions).toEqual([{ type: "none" }]);
+    expect(result.dropped.map((d) => d.reason)).toEqual([
+      "invalid_target",
+      "self_target",
+      "self_target",
+    ]);
+  });
+
+  it("keeps the first three non-none actions", () => {
+    const actions = [
+      action({ type: "none" }),
+      ...Array.from({ length: 5 }, (_, i) => action({ content: `Post ${i}` })),
+    ];
+
+    const result = normalizeAgentTurn(turn(actions), ctx);
+
+    expect(result.turn.actions).toHaveLength(3);
+    expect(result.dropped.filter((d) => d.reason === "too_many")).toHaveLength(2);
+  });
+
+  it("turns a Forum repost into a reply in the target's community", () => {
+    const result = normalizeAgentTurn(
+      turn([action({ type: "repost", target: "T1", content: "Agree with this." })]),
+      ctx,
+    );
+
+    expect(result.turn.actions[0]).toMatchObject({
+      type: "reply",
+      platform: "forum",
+      community: "gear-talk",
+      targetPostId: FORUM_POST,
+    });
+  });
+
+  it("maps likes and follows to ids and refuses duplicates", () => {
+    const result = normalizeAgentTurn(
+      turn([
+        action({ type: "like", target: "p1" }),
+        action({ type: "like", target: "P1" }),
+        action({ type: "follow", target: "@lee_12" }),
+      ]),
+      ctx,
+    );
+
+    expect(result.turn.actions).toEqual([
+      { type: "like", targetId: FEED_POST },
+      { type: "follow", targetId: OTHER },
+    ]);
+    expect(result.dropped).toEqual([{ type: "like", reason: "duplicate" }]);
+  });
+
+  it("clamps the state and rounds evidence into -2..2", () => {
+    const high = normalizeAgentTurn(
+      turn([], { evidence: 3.7, sentiment: 4, intent: -1, confidence: 2 }),
+      ctx,
+    );
+    const low = normalizeAgentTurn(turn([], { evidence: -9 }), ctx);
+    const small = normalizeAgentTurn(turn([], { evidence: 0.4 }), ctx);
+
+    expect(high.turn.state).toMatchObject({ evidence: 2, sentiment: 1, intent: 0, confidence: 1 });
+    expect(low.turn.state.evidence).toBe(-2);
+    expect(small.turn.state.evidence).toBe(0);
+  });
+
+  it("ignores the model's awareness unless the agent saw the subject or was already aware", () => {
+    const unexposed = normalizeAgentTurn(turn([], { awareness: 0.9 }), ctx);
+    const exposed = normalizeAgentTurn(turn([], { awareness: 0.9 }), {
+      ...ctx,
+      exposedToSubject: true,
+    });
+
+    expect(unexposed.turn.state.awareness).toBe(0.1);
+    expect(exposed.turn.state.awareness).toBe(0.9);
+  });
+
+  it("detects subject mentions by word boundary and slugifies topics", () => {
+    const result = normalizeAgentTurn(
+      turn([
+        action({ content: "The Apex looks solid", topics: ["Gear Talk", "gear talk", "Price"] }),
+      ]),
+      ctx,
+    );
+
+    expect(result.turn.actions[0]).toMatchObject({
+      mentionsSubject: true,
+      topics: ["gear-talk", "price"],
+    });
+  });
+
+  it("falls back to the state sentiment and drops empty content", () => {
+    const result = normalizeAgentTurn(
+      turn([action({ sentiment: null }), action({ content: "   " })], { sentiment: -0.4 }),
+      ctx,
+    );
+
+    expect(result.turn.actions).toEqual([expect.objectContaining({ sentiment: -0.4 })]);
+    expect(result.dropped).toEqual([{ type: "post", reason: "empty_content" }]);
+  });
+});
+
+describe("normalizeMemorySummary", () => {
+  it("keeps at most 120 words", () => {
+    expect(
+      normalizeMemorySummary({ summary: "note ".repeat(200) }).summary.split(" "),
+    ).toHaveLength(120);
+  });
+});
