@@ -1,0 +1,209 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  AppError,
+  ConflictError,
+  INTERNAL_MESSAGE,
+  InternalError,
+  InvalidStateError,
+  LimitExceededError,
+  NotFoundError,
+  UnauthorizedError,
+  UpstreamAiError,
+  UpstreamDbError,
+  ValidationError,
+  isAppError,
+  toAppError,
+} from "./errors";
+
+const limit = { limit: "MAX_SEEDS", max: 20, actual: 21 };
+const upload = {
+  limit: "MAX_UPLOAD_BYTES",
+  max: 4_194_304,
+  actual: 5_000_000,
+  reason: "upload_too_large",
+};
+const queue = { limit: "MAX_QUEUED_RUNS", max: 28 };
+
+const CASES: readonly (readonly [AppError, string, number, unknown])[] = [
+  [new ValidationError("Bad", { issues: [] }), "VALIDATION", 400, { issues: [] }],
+  [
+    new ValidationError("This address can't be fetched.", { reason: "blocked_address" }),
+    "VALIDATION",
+    400,
+    { reason: "blocked_address" },
+  ],
+  [new UnauthorizedError(), "UNAUTHORIZED", 401, undefined],
+  [new NotFoundError("Scenario"), "NOT_FOUND", 404, undefined],
+  [
+    new ConflictError("Already a seed", "duplicate_seed"),
+    "CONFLICT",
+    409,
+    { reason: "duplicate_seed" },
+  ],
+  [
+    new InvalidStateError("Locked", "locked_after_world", "ready"),
+    "CONFLICT",
+    409,
+    { reason: "locked_after_world", status: "ready" },
+  ],
+  [new LimitExceededError("Too big", upload, 413), "LIMIT_EXCEEDED", 413, upload],
+  [new LimitExceededError("Too many", limit), "LIMIT_EXCEEDED", 422, limit],
+  [new LimitExceededError("Queue full", queue, 429), "LIMIT_EXCEEDED", 429, queue],
+  [
+    new UpstreamAiError("Down", { provider: "anthropic", reason: "provider_unavailable" }),
+    "UPSTREAM_AI",
+    503,
+    { provider: "anthropic", reason: "provider_unavailable" },
+  ],
+  [
+    new UpstreamAiError("No key", { provider: "anthropic", reason: "provider_not_configured" }),
+    "UPSTREAM_AI",
+    503,
+    { provider: "anthropic", reason: "provider_not_configured" },
+  ],
+  [
+    new UpstreamAiError("Bad output", { provider: "anthropic", reason: "output_invalid" }),
+    "UPSTREAM_AI",
+    502,
+    { provider: "anthropic", reason: "output_invalid" },
+  ],
+  [new UpstreamDbError(), "UPSTREAM_DB", 503, undefined],
+  [new InternalError(), "INTERNAL", 500, undefined],
+  [
+    new InternalError("Not started", undefined, 503, { reason: "job_enqueue_failed" }),
+    "INTERNAL",
+    503,
+    { reason: "job_enqueue_failed" },
+  ],
+];
+
+describe("AppError classes (API.md section 9.1, one base class per wire code)", () => {
+  it.each(CASES)("%s maps to %s %i", (error, code, status, details) => {
+    expect(error).toBeInstanceOf(AppError);
+    expect({ code: error.code, status: error.status, details: error.details }).toEqual({
+      code,
+      status,
+      details,
+    });
+  });
+
+  it.each([
+    [new ValidationError("x", { reason: "r" }), false],
+    [new NotFoundError("Run"), false],
+    [new ConflictError("x", "r"), false],
+    [new LimitExceededError("x", limit), false],
+    [new LimitExceededError("x", queue, 429), true],
+    [new UpstreamAiError("x", { provider: "openai", reason: "output_invalid" }), true],
+    [new UpstreamDbError(), true],
+    [new UnauthorizedError(), false],
+    [new InternalError(), false],
+    [new InternalError(undefined, undefined, 503), true],
+  ] as const)("%s has retryable=%s", (error, retryable) => {
+    expect(error.retryable).toBe(retryable);
+  });
+
+  it("uses safe default messages", () => {
+    expect(new NotFoundError("Scenario").message).toBe("Scenario not found.");
+    expect(new UnauthorizedError().message).toBe("Access code required");
+    expect(new UpstreamDbError().message).toMatch(/database/i);
+    expect(new InternalError().message).toBe(INTERNAL_MESSAGE);
+  });
+
+  it("keeps the subclass relation, the cause and the class name", () => {
+    const cause = new Error("socket closed");
+    const error = new UpstreamDbError(undefined, { cause });
+
+    expect(new InvalidStateError("x", "y")).toBeInstanceOf(ConflictError);
+    expect(new InvalidStateError("x", "y").name).toBe("InvalidStateError");
+    expect(error).toBeInstanceOf(Error);
+    expect(error.cause).toBe(cause);
+    expect(error.name).toBe("UpstreamDbError");
+  });
+});
+
+describe("toEnvelope", () => {
+  it("renders the API error envelope, with details only when present", () => {
+    const notFound = new NotFoundError("Run").toEnvelope();
+    const conflict = new ConflictError(
+      "Stop the jobs first.",
+      "jobs_active",
+      "ingesting",
+    ).toEnvelope();
+
+    expect(notFound).toEqual({
+      ok: false,
+      error: { code: "NOT_FOUND", message: "Run not found." },
+    });
+    expect(notFound.error).not.toHaveProperty("details");
+    expect(conflict).toEqual({
+      ok: false,
+      error: {
+        code: "CONFLICT",
+        message: "Stop the jobs first.",
+        details: { reason: "jobs_active", status: "ingesting" },
+      },
+    });
+  });
+
+  it("never carries the cause onto the wire", () => {
+    const error = new InternalError(undefined, { cause: new Error("password=hunter2") });
+
+    expect(JSON.stringify(error.toEnvelope())).not.toContain("hunter2");
+  });
+});
+
+describe("isAppError", () => {
+  it("recognises AppError instances only", () => {
+    expect(isAppError(new NotFoundError("Run"))).toBe(true);
+    expect(isAppError(new Error("x"))).toBe(false);
+    expect(isAppError({ code: "NOT_FOUND", status: 404, message: "x" })).toBe(false);
+    expect(isAppError(undefined)).toBe(false);
+  });
+});
+
+describe("toAppError", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("returns an AppError unchanged", () => {
+    const error = new ConflictError("Busy", "jobs_active");
+
+    expect(toAppError(error)).toBe(error);
+  });
+
+  it("wraps anything else as INTERNAL 500 and keeps it as the cause", () => {
+    const cause = new Error("db socket closed");
+
+    const wrapped = toAppError(cause);
+
+    expect(wrapped).toBeInstanceOf(InternalError);
+    expect({ code: wrapped.code, status: wrapped.status, cause: wrapped.cause }).toEqual({
+      code: "INTERNAL",
+      status: 500,
+      cause,
+    });
+  });
+
+  it("hides the original message in production", () => {
+    vi.stubEnv("NODE_ENV", "production");
+
+    expect(toAppError(new Error("connect ECONNREFUSED 10.0.0.5:5432")).message).toBe(
+      INTERNAL_MESSAGE,
+    );
+  });
+
+  it("keeps the original message outside production", () => {
+    vi.stubEnv("NODE_ENV", "development");
+
+    expect(toAppError(new Error("boom")).message).toBe("boom");
+  });
+
+  it("uses the generic message for thrown values that are not errors", () => {
+    vi.stubEnv("NODE_ENV", "development");
+
+    const wrapped = toAppError("plain string");
+
+    expect(wrapped.message).toBe(INTERNAL_MESSAGE);
+    expect(wrapped.cause).toBe("plain string");
+  });
+});

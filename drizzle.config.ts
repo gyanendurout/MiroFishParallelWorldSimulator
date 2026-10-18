@@ -1,7 +1,7 @@
 import { config as loadEnvFiles } from "dotenv";
 import { defineConfig } from "drizzle-kit";
 
-import { DEFAULT_PGLITE_DIR } from "./lib/config/env";
+import { DEFAULT_PGLITE_DIR } from "./lib/config/limits";
 
 loadEnvFiles({ path: [".env.local", ".env"], quiet: true });
 

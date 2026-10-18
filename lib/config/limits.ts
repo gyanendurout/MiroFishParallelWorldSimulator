@@ -1,4 +1,9 @@
 /**
+ * Limits, defaults and derived budgets: the single source of the values `lib/config/env.ts` validates.
+ * Read effective values through `getEnv()` / `env` (they may be overridden); this file holds defaults.
+ */
+
+/**
  * Orchestration time budget (DESIGN.md section 3), in seconds.
  *
  * Inngest's checkpointing.maxRuntime only stops *new* steps from starting inside the current request;
@@ -13,3 +18,54 @@ export const ROUTE_MAX_DURATION_S = 300;
 export const STEP_BUDGET_S = 120;
 export const SAFETY_MARGIN_S = 30;
 export const CHECKPOINT_MAX_RUNTIME_S = ROUTE_MAX_DURATION_S - STEP_BUDGET_S - SAFETY_MARGIN_S;
+
+/** Default and accepted range of one numeric environment tunable; no `max` means unbounded above. */
+export type NumericTunable = {
+  readonly default: number;
+  readonly min: number;
+  readonly max?: number;
+  readonly integer: boolean;
+};
+
+/**
+ * Every numeric name in the "Env" column of ENGINE.md section 20, keyed by its environment variable.
+ * MAX_AGENTS, MAX_ROUNDS and MAX_REPLICAS are ceilings enforced by commands (FR-COST-05); their maxima
+ * are the design envelope (ARCHITECTURE.md section 9.4). Money is USD; temperatures are model settings.
+ */
+export const ENV_TUNABLES = {
+  MAX_AGENTS: { default: 300, min: 20, max: 300, integer: true },
+  MAX_ROUNDS: { default: 30, min: 1, max: 30, integer: true },
+  MAX_REPLICAS: { default: 7, min: 1, max: 7, integer: true },
+  MAX_REPLICA_COST_USD: { default: 2, min: 0.01, max: 50, integer: false },
+  MAX_RUN_GROUP_COST_USD: { default: 10, min: 0.01, max: 200, integer: false },
+  MAX_CONCURRENT_RUNS: { default: 3, min: 1, max: 10, integer: true },
+  MAX_QUEUED_RUNS: { default: 28, min: 7, max: 100, integer: true },
+  AI_CONCURRENCY: { default: 12, min: 1, max: 16, integer: true },
+  AI_MAX_RETRIES: { default: 3, min: 0, max: 5, integer: true },
+  AI_CALL_TIMEOUT_MS: { default: 60_000, min: 10_000, max: 120_000, integer: true },
+  AGENT_TEMPERATURE: { default: 0.9, min: 0, max: 1.5, integer: false },
+  ANALYST_TEMPERATURE: { default: 0.4, min: 0, max: 1.5, integer: false },
+  WRITER_TEMPERATURE: { default: 0.4, min: 0, max: 1.5, integer: false },
+  MAX_SEED_CHARS: { default: 300_000, min: 1, integer: true },
+  MAX_SEEDS: { default: 20, min: 1, integer: true },
+  MAX_ENTITIES: { default: 2_000, min: 1, integer: true },
+  CHUNK_TOKENS: { default: 3_000, min: 1_000, max: 6_000, integer: true },
+  CHUNK_OVERLAP_TOKENS: { default: 200, min: 0, max: 500, integer: true },
+  DEFAULT_MAX_ACTIVE_PER_ROUND: { default: 40, min: 5, max: 120, integer: true },
+  FEED_HALF_LIFE_HOURS: { default: 12, min: 1, max: 72, integer: false },
+} as const satisfies Readonly<Record<string, NumericTunable>>;
+
+export type EnvTunableKey = keyof typeof ENV_TUNABLES;
+
+/** Embedded PGlite data directory when PGLITE_DIR is unset. */
+export const DEFAULT_PGLITE_DIR = "./.data/pglite";
+
+/** Model per role when AI_MODEL_AGENT / AI_MODEL_ANALYST / AI_MODEL_WRITER are unset (ENGINE.md 0.4). */
+export const DEFAULT_MODELS = {
+  agent: "claude-haiku-5-5",
+  analyst: "claude-sonnet-5-5",
+  writer: "claude-sonnet-5-5",
+} as const;
+
+/** LOG_LEVEL when unset or invalid. */
+export const DEFAULT_LOG_LEVEL = "info";

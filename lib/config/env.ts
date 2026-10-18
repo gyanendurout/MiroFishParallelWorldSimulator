@@ -1,10 +1,20 @@
 import { z } from "zod";
 
+import {
+  DEFAULT_LOG_LEVEL,
+  DEFAULT_MODELS,
+  DEFAULT_PGLITE_DIR,
+  ENV_TUNABLES,
+  type EnvTunableKey,
+  type NumericTunable,
+} from "./limits";
+
 /**
- * Typed, validated server environment (DESIGN.md sections 2.6, 3, 9, 11).
+ * Typed, validated server environment (DESIGN.md sections 2.6, 3, 9, 11; ARCHITECTURE.md section 9).
  *
  * Every variable has a zero-setup default, so a fresh clone runs `pnpm dev` with an embedded PGlite
- * database, the inline job driver and the mock AI provider. `.env.example` documents each variable.
+ * database, the inline job driver and the mock AI provider. Defaults and ranges come from
+ * `lib/config/limits.ts`; `.env.example` documents each variable.
  *
  * Build-time safety: nothing is parsed at import time. `getEnv()` parses `process.env` on first call
  * and caches the result; it performs no I/O and only throws for values that are actually invalid.
@@ -13,17 +23,12 @@ import { z } from "zod";
 export const DATABASE_DRIVERS = ["postgres", "pglite"] as const;
 export const JOB_DRIVERS = ["inngest", "inline"] as const;
 export const AI_PROVIDERS = ["anthropic", "openai", "openrouter", "mock"] as const;
+export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 
 export type DatabaseDriver = (typeof DATABASE_DRIVERS)[number];
 export type JobDriver = (typeof JOB_DRIVERS)[number];
 export type AiProvider = (typeof AI_PROVIDERS)[number];
-
-export const DEFAULT_PGLITE_DIR = "./.data/pglite";
-export const DEFAULT_MODELS = {
-  agent: "claude-haiku-5-5",
-  analyst: "claude-sonnet-5-5",
-  writer: "claude-sonnet-5-5",
-} as const;
+export type LogLevel = (typeof LOG_LEVELS)[number];
 
 /** Real providers in inference priority order, with the key each one needs. */
 const PROVIDER_KEYS = [
@@ -35,9 +40,45 @@ const PROVIDER_KEYS = [
 const postgresUrl = z
   .string()
   .regex(/^postgres(ql)?:\/\//, "must be a postgres:// or postgresql:// connection string");
-const positiveInt = z.coerce.number().int().positive();
-const positiveNumber = z.coerce.number().positive();
 const nonEmpty = z.string().min(1);
+const LogLevelSchema = z.enum(LOG_LEVELS);
+
+/** A number inside the tunable's range, or its default when unset. */
+function tunable(spec: NumericTunable) {
+  const number = spec.integer ? z.coerce.number().int() : z.coerce.number();
+  const atLeastMin = number.min(spec.min);
+  return (spec.max === undefined ? atLeastMin : atLeastMin.max(spec.max)).default(spec.default);
+}
+
+/** One field per ENV_TUNABLES entry, so adding a tunable there is enough to parse it here. */
+const TUNABLE_FIELDS = Object.fromEntries(
+  Object.entries(ENV_TUNABLES).map(([key, spec]) => [key, tunable(spec)]),
+) as Record<EnvTunableKey, ReturnType<typeof tunable>>;
+
+const usdPerMillionTokens = z.number().nonnegative();
+/** Prices of one model in USD per million tokens (ENGINE.md section 16.2). */
+const ModelPriceSchema = z
+  .object({
+    input: usdPerMillionTokens,
+    output: usdPerMillionTokens,
+    cacheRead: usdPerMillionTokens,
+  })
+  .readonly();
+export type ModelPrice = z.output<typeof ModelPriceSchema>;
+
+/** AI_MODEL_PRICES_JSON: JSON text of `{ "<model id>": ModelPrice }`, exposed parsed and frozen. */
+const modelPricesJson = z
+  .string()
+  .transform((text, ctx): unknown => {
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      // Becomes an EnvValidationError naming the variable; the text itself is never echoed.
+      ctx.issues.push({ code: "custom", message: "must be valid JSON", input: text });
+      return z.NEVER;
+    }
+  })
+  .pipe(z.record(nonEmpty, ModelPriceSchema).readonly());
 
 const RawEnvSchema = z.object({
   DATABASE_DRIVER: z.enum(DATABASE_DRIVERS).optional(),
@@ -45,23 +86,20 @@ const RawEnvSchema = z.object({
   DIRECT_URL: postgresUrl.optional(),
   PGLITE_DIR: nonEmpty.default(DEFAULT_PGLITE_DIR),
   JOB_DRIVER: z.enum(JOB_DRIVERS).default("inline"),
+  INNGEST_EVENT_KEY: nonEmpty.optional(),
+  INNGEST_SIGNING_KEY: nonEmpty.optional(),
   AI_PROVIDER: z.enum(AI_PROVIDERS).optional(),
   ANTHROPIC_API_KEY: nonEmpty.optional(),
   OPENAI_API_KEY: nonEmpty.optional(),
   OPENROUTER_API_KEY: nonEmpty.optional(),
-  MODEL_AGENT: nonEmpty.default(DEFAULT_MODELS.agent),
-  MODEL_ANALYST: nonEmpty.default(DEFAULT_MODELS.analyst),
-  MODEL_WRITER: nonEmpty.default(DEFAULT_MODELS.writer),
-  AI_CONCURRENCY: positiveInt.default(12),
-  MAX_RUN_COST_USD: positiveNumber.default(10),
-  MAX_CONCURRENT_RUNS: positiveInt.default(2),
-  MAX_AGENTS: positiveInt.default(300),
-  MAX_ROUNDS: positiveInt.default(30),
-  MAX_REPLICAS: positiveInt.default(7),
-  ACCESS_CODE: nonEmpty.optional(),
+  AI_MODEL_AGENT: nonEmpty.default(DEFAULT_MODELS.agent),
+  AI_MODEL_ANALYST: nonEmpty.default(DEFAULT_MODELS.analyst),
+  AI_MODEL_WRITER: nonEmpty.default(DEFAULT_MODELS.writer),
+  AI_MODEL_PRICES_JSON: modelPricesJson.optional(),
+  ...TUNABLE_FIELDS,
+  LOG_LEVEL: LogLevelSchema.default(DEFAULT_LOG_LEVEL),
   LOG_PROMPTS: z.stringbool().default(false),
-  INNGEST_EVENT_KEY: nonEmpty.optional(),
-  INNGEST_SIGNING_KEY: nonEmpty.optional(),
+  ACCESS_CODE: z.string().min(12, "must be at least 12 characters").optional(),
 });
 
 type RawEnv = z.output<typeof RawEnvSchema>;
@@ -110,7 +148,12 @@ function inferAiProvider(raw: RawEnv): AiProvider {
   return withKey ? withKey[0] : "mock";
 }
 
-function crossFieldProblems(raw: RawEnv, driver: DatabaseDriver, provider: AiProvider): string[] {
+/** The postgres driver needs DATABASE_URL; a real provider needs its API key. */
+function requiredValueProblems(
+  raw: RawEnv,
+  driver: DatabaseDriver,
+  provider: AiProvider,
+): string[] {
   const problems: string[] = [];
   if (driver === "postgres" && !raw.DATABASE_URL) {
     problems.push("DATABASE_URL: required when DATABASE_DRIVER=postgres");
@@ -118,6 +161,27 @@ function crossFieldProblems(raw: RawEnv, driver: DatabaseDriver, provider: AiPro
   const providerKey = PROVIDER_KEYS.find(([name]) => name === provider)?.[1];
   if (providerKey && !raw[providerKey]) {
     problems.push(`${providerKey}: required when AI_PROVIDER=${provider}`);
+  }
+  return problems;
+}
+
+/** Vercel production and preview deployments: the platform sets VERCEL and runs NODE_ENV=production. */
+function isVercelDeployment(source: EnvSource): boolean {
+  return Boolean(source.VERCEL?.trim()) && source.NODE_ENV === "production";
+}
+
+/** ARCHITECTURE.md section 9.4: no durable disk for PGlite; inline jobs only without model spend. */
+function vercelProblems(raw: RawEnv, driver: DatabaseDriver, provider: AiProvider): string[] {
+  const problems: string[] = [];
+  if (driver === "pglite") {
+    problems.push(
+      "DATABASE_DRIVER: pglite cannot run on Vercel (no durable disk); set DATABASE_URL to the Supabase transaction pooler",
+    );
+  }
+  if (raw.JOB_DRIVER === "inline" && provider !== "mock") {
+    problems.push(
+      "JOB_DRIVER: inline on Vercel requires AI_PROVIDER=mock; use JOB_DRIVER=inngest with a live provider",
+    );
   }
   return problems;
 }
@@ -135,10 +199,22 @@ export function parseEnv(source: EnvSource): Env {
   const raw = parsed.data;
   const driver: DatabaseDriver = raw.DATABASE_DRIVER ?? (raw.DATABASE_URL ? "postgres" : "pglite");
   const provider = inferAiProvider(raw);
-  const problems = crossFieldProblems(raw, driver, provider);
+  const problems = [
+    ...requiredValueProblems(raw, driver, provider),
+    ...(isVercelDeployment(source) ? vercelProblems(raw, driver, provider) : []),
+  ];
   if (problems.length > 0) throw new EnvValidationError(problems);
 
   return Object.freeze({ ...raw, DATABASE_DRIVER: driver, AI_PROVIDER: provider }) as Env;
+}
+
+/**
+ * LOG_LEVEL on its own, for the logger. It never throws, so an invalid environment can still be
+ * logged: unset or invalid values mean the default, and getEnv() reports the invalid value itself.
+ */
+export function readLogLevel(source: EnvSource = process.env): LogLevel {
+  const parsed = LogLevelSchema.safeParse(source.LOG_LEVEL?.trim());
+  return parsed.success ? parsed.data : DEFAULT_LOG_LEVEL;
 }
 
 let cachedEnv: Env | undefined;

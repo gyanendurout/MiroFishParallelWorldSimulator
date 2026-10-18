@@ -2,13 +2,16 @@ import { defineConfig, devices } from "@playwright/test";
 
 import { DEFAULT_APP_NAME } from "./lib/config/app";
 
-const BASE_URL = "http://localhost:3000";
+/** Port 3100 keeps e2e away from a dev server on :3000 (TESTING.md section 4.3). */
+const PORT = 3100;
+const BASE_URL = `http://localhost:${PORT}`;
 const isCI = Boolean(process.env.CI);
 
 /**
- * E2E against `next dev` in zero-setup mode: mock AI provider, inline jobs and a PGlite directory of its
- * own (one process per PGlite directory, so it never shares ./.data/pglite with your dev server).
- * Locally an already-running server on :3000 is reused as-is; the health spec fails loudly if that
+ * E2E in zero-setup mode: mock AI provider, inline jobs and a PGlite directory of its own (one process
+ * per PGlite directory, so it never shares ./.data/pglite with your dev server). Locally the specs run
+ * against `next dev`; in CI against `next start` on the build artefact (run `pnpm build` first).
+ * Locally an already-running server on :3100 is reused as-is; the health spec fails loudly if that
  * server is not in mock/inline/pglite mode, so a real provider is never exercised by accident.
  */
 export default defineConfig({
@@ -26,7 +29,7 @@ export default defineConfig({
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    command: "pnpm dev",
+    command: isCI ? `pnpm exec next start -p ${PORT}` : `pnpm exec next dev -p ${PORT}`,
     url: `${BASE_URL}/api/health`,
     reuseExistingServer: !isCI,
     timeout: 180_000,

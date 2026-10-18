@@ -4,7 +4,7 @@
   "private": true,
   "description": "Parallel World Simulator (PWS): build a synthetic population, simulate how it reacts, and read a cited decision report.",
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.12.0 <25"
   },
   "packageManager": "pnpm@9.15.0",
   "scripts": {
@@ -17,12 +17,18 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
+    "test:unit": "vitest run lib/",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:integration": "vitest run tests/integration",
     "test:e2e": "playwright test",
+    "test:e2e:all": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
+    "test:e2e:update": "playwright test --project=chromium --update-snapshots",
+    "check:tokens": "node scripts/check-tokens.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/db-migrate.ts",
+    "db:reset": "tsx scripts/db-reset.ts",
     "db:studio": "drizzle-kit studio",
     "inngest:dev": "npx inngest-cli@latest dev -u http://localhost:3000/api/inngest",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build"
@@ -63,9 +69,12 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@ai-sdk/react": "^4.0.147",
+    "@axe-core/playwright": "^4.14.0",
     "@inngest/test": "^1.0.0",
     "@playwright/test": "^1.64.1",
     "@tailwindcss/turbopack": "^4",
+    "@testing-library/react": "^16.3.3",
     "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",
@@ -76,8 +85,10 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.2",
     "eslint-plugin-boundaries": "^7.2.0",
+    "happy-dom": "^21.0.3",
     "prettier": "^3.9.10",
     "prettier-plugin-tailwindcss": "^0.8.1",
+    "server-only": "^0.0.1",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5",
