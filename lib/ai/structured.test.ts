@@ -32,7 +32,8 @@ const reply = (text: string, finish: "stop" | "length" | "content-filter" = "sto
   usage,
   warnings: [],
 });
-type Script = () => ReturnType<typeof reply>;
+type Script = () => ReturnType<typeof reply> | Promise<ReturnType<typeof reply>>;
+type Warned = [AiWarningCode, Record<string, unknown>];
 
 const apiError = (statusCode: number, responseHeaders: Record<string, string> = {}) =>
   new APICallError({
@@ -231,6 +232,30 @@ describe("structuredCall", () => {
     expect(h.warnings).toEqual(["llm.schema_repair", "llm.fallback"]);
   });
 
+  it("keeps the reply's text out of the schema-repair and fallback warnings", async () => {
+    // Arrange: broken JSON, then JSON of the wrong types; both quote a marker the model wrote.
+    const marker = "LEAK-7731";
+    const h = harness([
+      () => reply(`{"answer": "${marker}", "score": `),
+      () => reply(JSON.stringify({ answer: 7, score: marker })),
+    ]);
+    const warned: Warned[] = [];
+
+    // Act
+    const result = await structuredCall(args({ fallback: NONE }), {
+      ...h.deps,
+      onWarning: (code, data) => void warned.push([code, data]),
+    });
+
+    // Assert
+    expect(result.status).toBe("fallback");
+    expect(warned.map(([code]) => code)).toEqual(["llm.schema_repair", "llm.fallback"]);
+    expect(JSON.stringify(warned)).not.toContain(marker);
+    expect(warned[1]?.[1]).toMatchObject({
+      issues: expect.arrayContaining([expect.stringMatching(/^answer: /)]),
+    });
+  });
+
   it("throws UpstreamAiError output_invalid (502, not retryable) without a fallback and records failed attempts", async () => {
     const h = harness([() => reply("nope")]);
 
@@ -330,6 +355,60 @@ describe("provider failures (ENGINE.md section 16.5)", () => {
     expect(h.waits).toEqual([]);
   });
 
+  it("cuts a hung try at the call's remaining budget instead of the per-try timeout", async () => {
+    // Arrange: a provider that never answers; a 50 ms budget against a 10 s per-try timeout.
+    const env = parseEnv({ ...LIVE_ENV, AI_MAX_RETRIES: "0", AI_CALL_TIMEOUT_MS: "10000" });
+    const hung = new MockLanguageModelV4({
+      doGenerate: ({ abortSignal }) =>
+        new Promise((_, reject) => {
+          abortSignal?.addEventListener("abort", () => reject(abortSignal.reason as Error));
+        }),
+    });
+    const h = harness([() => reply(VALID)], { env });
+    const models: ModelResolver = {
+      provider: "anthropic",
+      modelId: () => "claude-haiku-5-5",
+      languageModel: () => hung,
+    };
+    const started = performance.now();
+
+    // Act
+    const error: unknown = await structuredCall(args(), {
+      ...h.deps,
+      models,
+      callBudgetMs: 50,
+    }).catch((e: unknown) => e);
+
+    // Assert
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(error).toMatchObject({ details: { reason: "provider_unavailable" } });
+    expect(h.records.map((r) => r.errorCode)).toEqual(["timeout"]);
+  });
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY])(
+    "treats a call budget of %s as the 120 s default, not as no budget",
+    async (callBudgetMs) => {
+      // Arrange: the 429 asks for 25 s when only 10 s of the default budget are left.
+      const clock = { now: 0 };
+      const busy: Script = () => {
+        clock.now = 110_000;
+        throw apiError(429, { "retry-after": "25" });
+      };
+      const h = harness([busy, () => reply(VALID)], { now: () => clock.now });
+
+      // Act
+      const error: unknown = await structuredCall(args(), { ...h.deps, callBudgetMs }).catch(
+        (e: unknown) => e,
+      );
+
+      // Assert
+      expect(error).toMatchObject({
+        details: { reason: "provider_unavailable", retryAfterMs: 25_000 },
+      });
+      expect(h.calls()).toBe(1);
+    },
+  );
+
   it("retries 429 twice with backoff, halving the limiter once in the interval, then succeeds", async () => {
     const limited = failWith(apiError(429, { "retry-after": "0" }));
     const h = harness([limited, limited, () => reply(VALID)]);
@@ -403,6 +482,30 @@ describe("abort (ENGINE.md section 0.2)", () => {
     expect(h.records.map((r) => [r.status, r.errorCode])).toEqual([["failed", "schema_invalid"]]);
   });
 
+  it("writes no ledger row for a call aborted while it waits for a limiter slot", async () => {
+    // Arrange: one slot, held by a first call until the gate opens.
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const h = harness([async () => gate.then(() => reply(VALID))], {
+      limiter: createLimiter({ limit: 1, now: () => 0 }),
+    });
+    const controller = new AbortController();
+
+    // Act
+    const holding = structuredCall(args(), h.deps);
+    const queued = structuredCall(args({ signal: controller.signal }), h.deps);
+    controller.abort(reason);
+    await expect(queued).rejects.toBe(reason);
+    open();
+    await holding;
+
+    // Assert: only the call that reached the provider is in the ledger.
+    expect(h.calls()).toBe(1);
+    expect(h.records.map((r) => r.status)).toEqual(["ok"]);
+  });
+
   it("ends a backoff wait when the signal aborts", async () => {
     const controller = new AbortController();
     const h = harness([failWith(apiError(429, { "retry-after": "1" }))]);
@@ -450,6 +553,51 @@ describe("ledger records", () => {
     expect(lines).toEqual([
       expect.objectContaining({ level: "error", msg: "llm_call.record_failed" }),
     ]);
+  });
+
+  it("warns llm.ledger_write_failed with the cost, model and attempt of an unwritten row", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const h = harness([() => reply(VALID)]);
+    const warned: Warned[] = [];
+    const onCall = async (): Promise<void> => {
+      throw new Error("database unavailable");
+    };
+
+    await structuredCall(args(), {
+      ...h.deps,
+      onCall,
+      onWarning: (code, data) => void warned.push([code, data]),
+    });
+
+    expect(warned).toEqual([
+      ["llm.ledger_write_failed", { costUsd: 0.000044, model: "claude-haiku-5-5", attempt: 1 }],
+    ]);
+  });
+
+  it.each([
+    [
+      "throws",
+      (): void => {
+        throw new Error("job event write failed");
+      },
+    ],
+    [
+      "rejects",
+      async (): Promise<void> => {
+        throw new Error("job event write failed");
+      },
+    ],
+  ])("keeps retrying a 429 when the warning sink %s during the backoff", async (_, onWarning) => {
+    const stderr = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const h = harness([failWith(apiError(429, { "retry-after": "0" })), () => reply(VALID)]);
+
+    const result = await structuredCall(args(), { ...h.deps, onWarning });
+    await Promise.resolve();
+    const lines = stderr.mock.calls.map(([line]) => JSON.parse(String(line)) as { msg: string });
+
+    expect(result.status).toBe("ok");
+    expect(h.calls()).toBe(2);
+    expect(lines.map((line) => line.msg)).toContain("llm.warning_sink_failed");
   });
 
   it("keeps prompt and completion text on records only with LOG_PROMPTS", async () => {

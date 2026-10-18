@@ -31,7 +31,7 @@ type ApiResult<T> = ApiOk<T> | ApiErr;
 | `NOT_FOUND` | 404 | Id does not exist (or belongs to another scenario than the path implies) | — |
 | `CONFLICT` | 409 | Transition not allowed in the current state (§3 per route); duplicate seed; question/template locked; delete while jobs are active | `{ reason: string; status?: string }` |
 | `LIMIT_EXCEEDED` | 413 / 422 / 429 | 413: request or file over the byte cap. 422: a domain limit (agents, rounds, replicas, seed characters, events, per-replica or per-group cost cap). 429: run queue full (`MAX_QUEUED_RUNS`) or access-code throttle | `{ limit: string; max: number; actual?: number }` |
-| `UPSTREAM_AI` | 502 / 503 | 502: provider error on a synchronous call (interview chat). 503: provider not configured for a live start (`reason: "provider_not_configured"`) | `{ provider: string; reason: string }` |
+| `UPSTREAM_AI` | 502 / 503 | 502: provider error on a synchronous call (interview chat). 503: provider not configured for a live start (`reason: "provider_not_configured"`) or unavailable (`reason: "provider_unavailable"`) | `{ provider: string; reason: string; retryAfterMs?: number }` (`retryAfterMs`: the wait the provider asked for, when it sent `retry-after`) |
 | `UPSTREAM_DB` | 503 | Database unreachable, pool timeout, serialisation failure after retry | — |
 | `INTERNAL` | 500 / 503 | 500: anything unexpected. 503: the job could not be enqueued (`reason: "job_enqueue_failed"`) | `{ reason?: string }` |
 | `UNAUTHORIZED` | 401 | `ACCESS_CODE` is set and the access cookie is missing, expired or invalid (§8); wrong access code at login | — |
@@ -447,7 +447,8 @@ DTO returned by R19 and the hub log drawers: `JobEventDto = { seq: number; at: s
 | `step.started` / `step.completed` | debug / info | `{ ms?, llmCalls?, costUsd? }` |
 | `step.retry` | warn | `{ attempt, error }` |
 | `llm.backoff` | warn | `{ attempt, retryAfterMs, status: 429 \| 529 }` |
-| `llm.schema_repair` / `llm.fallback` | warn | `{ purpose, agentIndex?, issues: string[] }` |
+| `llm.schema_repair` / `llm.fallback` | warn | `{ purpose, agentIndex?, issues: string[] }` (Zod issue paths and messages only, never the reply's text) |
+| `llm.ledger_write_failed` | warn | `{ costUsd, model, attempt }` (a paid attempt whose `llm_calls` row could not be written) |
 | `turn.actions_dropped` | info | `{ agentIndex, dropped: { type, reason }[] }` |
 | `event.applied` | info | `{ ordinal, title, variables }` |
 | `cost.cap_reached` | warn | `{ costSoFarUsd, projectedBatchUsd, capUsd }` |

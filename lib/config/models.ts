@@ -59,18 +59,23 @@ export function temperatureFor(env: Env, purpose: LlmPurpose): number {
 }
 
 /**
- * Models whose API rejects sampling parameters (temperature, top_p, top_k): structuredCall omits them
- * (ENGINE.md section 0.4). Agent diversity comes from attributes-first sampling, persona specificity
- * and stubbornness, not temperature; `temperatureFor` applies to every other model.
+ * Model families whose API rejects sampling parameters (temperature, top_p, top_k): structuredCall
+ * omits them (ENGINE.md section 0.4). They match as substrings, like the AI SDK's Anthropic
+ * capability table, so dated ids (`claude-sonnet-5-5-20261001`) and gateway ids
+ * (`anthropic/claude-opus-5`) match too. Agent diversity comes from attributes-first sampling,
+ * persona specificity and stubbornness, not temperature; `temperatureFor` applies to other models.
  */
-export const MODELS_WITHOUT_SAMPLING: ReadonlySet<string> = new Set([
-  "claude-haiku-5-5",
-  "claude-sonnet-5-5",
-  "claude-opus-5-5",
-]);
+export const MODEL_FAMILIES_WITHOUT_SAMPLING: readonly string[] = [
+  "claude-haiku-5",
+  "claude-sonnet-5",
+  "claude-opus-5",
+  "claude-fable-5",
+  "claude-opus-4-7",
+  "claude-opus-4-8",
+];
 
 export function acceptsSampling(modelId: string): boolean {
-  return !MODELS_WITHOUT_SAMPLING.has(modelId);
+  return !MODEL_FAMILIES_WITHOUT_SAMPLING.some((family) => modelId.includes(family));
 }
 
 /** Direct-provider model ids accepted as run overrides (API.md section 1.6). */

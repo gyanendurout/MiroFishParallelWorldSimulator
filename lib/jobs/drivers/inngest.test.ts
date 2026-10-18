@@ -81,6 +81,24 @@ describe("Inngest error mapping (ARCHITECTURE.md section 7.5)", () => {
     expect(toInngestError(upstream)).toBe(upstream);
   });
 
+  it("waits the provider's retry-after, in whole seconds up to 300, before retrying an AI step", () => {
+    const unavailable = (retryAfterMs?: number) =>
+      new UpstreamAiError("provider busy", {
+        provider: "anthropic",
+        reason: "provider_unavailable",
+        ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+      });
+    const soon = unavailable(4_200);
+    const plain = unavailable();
+
+    const mapped = [soon, unavailable(900_000)].map(toInngestError);
+
+    expect(mapped.every((error) => error instanceof RetryAfterError)).toBe(true);
+    expect(mapped.map((error) => (error as RetryAfterError).retryAfter)).toEqual(["5", "300"]);
+    expect((mapped[0] as RetryAfterError).cause).toBe(soon);
+    expect(toInngestError(plain)).toBe(plain);
+  });
+
   it("asks Inngest to wait 30 s before retrying a 429 limit", () => {
     const limited = new LimitExceededError("slow down", { limit: "AI_CONCURRENCY", max: 12 }, 429);
 

@@ -47,4 +47,21 @@ describe("purpose settings (ENGINE.md section 0.4)", () => {
     expect(ALLOWED_MODELS.map(acceptsSampling)).toEqual([false, false, false]);
     expect(acceptsSampling("gpt-5-mini")).toBe(true);
   });
+
+  it("matches the families that reject sampling as substrings, like the SDK's capability table", () => {
+    const rejecting = [
+      "claude-haiku-5",
+      "claude-sonnet-5",
+      "claude-sonnet-5-5-20261001",
+      "claude-opus-5-5",
+      "claude-fable-5-1",
+      "claude-opus-4-7",
+      "claude-opus-4-8-20260801",
+      "anthropic/claude-opus-5",
+    ];
+    const accepting = ["claude-sonnet-4-5", "claude-opus-4-6", "claude-haiku-4-5-20251001"];
+
+    expect(rejecting.filter(acceptsSampling)).toEqual([]);
+    expect(accepting.filter((modelId) => !acceptsSampling(modelId))).toEqual([]);
+  });
 });

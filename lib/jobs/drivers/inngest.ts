@@ -7,7 +7,12 @@ import {
 } from "inngest";
 import { z, ZodError } from "zod";
 
-import { isAppError } from "@/lib/utils/errors";
+import {
+  UpstreamAiError,
+  isAppError,
+  type AppError,
+  type UpstreamAiDetails,
+} from "@/lib/utils/errors";
 import { logger } from "@/lib/utils/logger";
 
 import type {
@@ -59,14 +64,32 @@ export class InngestDriver implements JobDriver {
 
 /** How long Inngest waits before retrying a step that hit a 429 limit. */
 export const THROTTLED_RETRY_AFTER_MS = 30_000;
+/** The longest wait a provider's retry-after can impose on a step retry. */
+export const MAX_PROVIDER_RETRY_AFTER_S = 300;
+const MS_PER_SECOND = 1_000;
 
-/** Non-retryable app errors stop Inngest's retries; 429 limits wait before the retry (ARCHITECTURE.md 7.5). */
+/** The wait an unavailable AI provider asked for, in whole seconds (rounded up, at most 300). */
+function providerRetryAfterSeconds(error: AppError): number | null {
+  if (!(error instanceof UpstreamAiError)) return null;
+  const details = error.details as UpstreamAiDetails;
+  const waitMs = details.reason === "provider_unavailable" ? details.retryAfterMs : undefined;
+  if (waitMs === undefined || !(waitMs > 0)) return null;
+  return Math.min(Math.ceil(waitMs / MS_PER_SECOND), MAX_PROVIDER_RETRY_AFTER_S);
+}
+
+/**
+ * Non-retryable app errors stop Inngest's retries; 429 limits and an unavailable AI provider that
+ * sent retry-after wait before the retry (ARCHITECTURE.md 7.5).
+ */
 export function toInngestError(error: unknown): unknown {
   if (error instanceof ZodError)
     return new NonRetriableError("Invalid job input.", { cause: error });
   if (!isAppError(error)) return error;
   if (error.status === 429)
     return new RetryAfterError(error.message, THROTTLED_RETRY_AFTER_MS, { cause: error });
+  const waitSeconds = providerRetryAfterSeconds(error);
+  if (waitSeconds !== null)
+    return new RetryAfterError(error.message, waitSeconds * MS_PER_SECOND, { cause: error });
   return error.retryable ? error : new NonRetriableError(error.message, { cause: error });
 }
 
