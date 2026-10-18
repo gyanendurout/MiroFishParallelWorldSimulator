@@ -1,0 +1,202 @@
+import { desc, eq } from "drizzle-orm";
+
+import {
+  ErrorInfoSchema,
+  JobProgressSchema,
+  type ErrorInfo,
+  type JobProgress,
+} from "@/lib/engine/schemas/common";
+import type { InterviewStatus } from "@/lib/engine/schemas/enums";
+import {
+  ChatTurnSchema,
+  PanelAnswerRecordSchema,
+  PanelDefinitionSchema,
+  PanelResultsSchema,
+  type ChatTurn,
+  type PanelAnswerRecord,
+  type PanelDefinition,
+  type PanelResults,
+} from "@/lib/engine/schemas/interview";
+import { NotFoundError } from "@/lib/utils/errors";
+
+import type { Database } from "../client";
+import { interviews } from "../schema";
+import { INTERVIEW_TRANSITIONS, assertTransition } from "../transitions";
+import { firstOrThrow, parseJson, parseOptional } from "./helpers";
+import { appendStatusChange } from "./job-events";
+
+type Row = typeof interviews.$inferSelect;
+export type InterviewRecord = Omit<
+  Row,
+  "panel" | "transcript" | "answers" | "results" | "error"
+> & {
+  readonly panel: PanelDefinition | null;
+  readonly transcript: ChatTurn[];
+  readonly answers: PanelAnswerRecord[];
+  readonly results: PanelResults | null;
+  readonly error: ErrorInfo | null;
+};
+export type NewInterviewRecord = Pick<
+  typeof interviews.$inferInsert,
+  | "scenarioId"
+  | "runGroupId"
+  | "runId"
+  | "kind"
+  | "status"
+  | "agentId"
+  | "title"
+  | "panel"
+  | "agentIds"
+  | "promptVersion"
+  | "seed"
+  | "requestId"
+  | "modelIds"
+>;
+/** Raw update: no state-machine check and no status event (use transitionInterview for those). */
+export interface InterviewPatch {
+  readonly status?: InterviewStatus;
+  readonly error?: ErrorInfo | null;
+  readonly answers?: PanelAnswerRecord[];
+  readonly results?: PanelResults;
+  readonly progress?: JobProgress;
+  readonly costUsd?: number;
+}
+
+function toInterview(row: Row): InterviewRecord {
+  return {
+    ...row,
+    panel: parseOptional(PanelDefinitionSchema, row.panel, "interviews.panel"),
+    transcript: parseJson(ChatTurnSchema.array(), row.transcript, "interviews.transcript"),
+    answers: parseJson(PanelAnswerRecordSchema.array(), row.answers, "interviews.answers"),
+    results: parseOptional(PanelResultsSchema, row.results, "interviews.results"),
+    error: parseOptional(ErrorInfoSchema, row.error, "interviews.error"),
+    progress: parseOptional(JobProgressSchema, row.progress, "interviews.progress"),
+  };
+}
+
+export async function createInterview(
+  db: Database,
+  input: NewInterviewRecord,
+): Promise<InterviewRecord> {
+  const panel = input.panel ? { panel: PanelDefinitionSchema.parse(input.panel) } : {};
+  return toInterview(
+    firstOrThrow(
+      await db
+        .insert(interviews)
+        .values({ ...input, ...panel })
+        .returning(),
+      "Interview",
+    ),
+  );
+}
+
+export async function getInterview(db: Database, id: string): Promise<InterviewRecord | null> {
+  const [row] = await db.select().from(interviews).where(eq(interviews.id, id));
+  return row ? toInterview(row) : null;
+}
+
+export async function findInterviewByRequestId(
+  db: Database,
+  requestId: string,
+): Promise<InterviewRecord | null> {
+  const [row] = await db.select().from(interviews).where(eq(interviews.requestId, requestId));
+  return row ? toInterview(row) : null;
+}
+
+export async function listInterviewsByScenario(
+  db: Database,
+  scenarioId: string,
+): Promise<InterviewRecord[]> {
+  const rows = await db
+    .select()
+    .from(interviews)
+    .where(eq(interviews.scenarioId, scenarioId))
+    .orderBy(desc(interviews.createdAt));
+  return rows.map(toInterview);
+}
+
+export async function listInterviewsByRunGroup(
+  db: Database,
+  runGroupId: string,
+): Promise<InterviewRecord[]> {
+  const rows = await db
+    .select()
+    .from(interviews)
+    .where(eq(interviews.runGroupId, runGroupId))
+    .orderBy(desc(interviews.createdAt));
+  return rows.map(toInterview);
+}
+
+/** Appends chat turns under a row lock, so two quick messages cannot overwrite each other. */
+export async function appendChatTurns(
+  db: Database,
+  id: string,
+  turns: readonly ChatTurn[],
+): Promise<InterviewRecord> {
+  const checked = ChatTurnSchema.array().parse(turns);
+  return db.transaction(async (tx) => {
+    const [current] = await tx
+      .select({ transcript: interviews.transcript })
+      .from(interviews)
+      .where(eq(interviews.id, id))
+      .for("update");
+    if (!current) throw new NotFoundError("Interview");
+    const rows = await tx
+      .update(interviews)
+      .set({ transcript: [...current.transcript, ...checked] })
+      .where(eq(interviews.id, id))
+      .returning();
+    return toInterview(firstOrThrow(rows, "Interview"));
+  });
+}
+
+export async function updateInterview(
+  db: Database,
+  id: string,
+  patch: InterviewPatch,
+): Promise<InterviewRecord> {
+  const checked = {
+    ...patch,
+    ...(patch.answers ? { answers: PanelAnswerRecordSchema.array().parse(patch.answers) } : {}),
+    ...(patch.results ? { results: PanelResultsSchema.parse(patch.results) } : {}),
+    ...(patch.progress ? { progress: JobProgressSchema.parse(patch.progress) } : {}),
+  };
+  return toInterview(
+    firstOrThrow(
+      await db.update(interviews).set(checked).where(eq(interviews.id, id)).returning(),
+      "Interview",
+    ),
+  );
+}
+
+export async function transitionInterview(
+  db: Database,
+  id: string,
+  to: InterviewStatus,
+  patch: { readonly error?: ErrorInfo | null } = {},
+): Promise<InterviewRecord> {
+  return db.transaction(async (tx) => {
+    const [current] = await tx
+      .select({ status: interviews.status, scenarioId: interviews.scenarioId })
+      .from(interviews)
+      .where(eq(interviews.id, id))
+      .for("update");
+    if (!current) throw new NotFoundError("Interview");
+    assertTransition("interview", INTERVIEW_TRANSITIONS, current.status, to);
+    const rows = await tx
+      .update(interviews)
+      .set({ ...patch, status: to })
+      .where(eq(interviews.id, id))
+      .returning();
+    if (current.status !== to) {
+      await appendStatusChange(tx, {
+        scenarioId: current.scenarioId,
+        refType: "interview",
+        refId: id,
+        from: current.status,
+        to,
+      });
+    }
+    return toInterview(firstOrThrow(rows, "Interview"));
+  });
+}

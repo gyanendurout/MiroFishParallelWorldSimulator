@@ -1,0 +1,96 @@
+import { and, asc, eq, gt } from "drizzle-orm";
+
+import type { JobLevel, JobRefType } from "@/lib/engine/schemas/enums";
+
+import type { Database } from "../client";
+import { jobEvents } from "../schema";
+
+export type JobEventRecord = typeof jobEvents.$inferSelect;
+export interface NewJobEventRecord {
+  readonly scenarioId: string;
+  readonly refType: JobRefType;
+  readonly refId: string;
+  readonly runId?: string | null;
+  readonly stepId?: string | null;
+  readonly level: JobLevel;
+  readonly code: string;
+  readonly message: string;
+  readonly data?: Record<string, unknown>;
+}
+
+/** `data` is a small payload (API.md section 5.2); anything over 4 KB is replaced by a marker. */
+export const JOB_EVENT_DATA_MAX_BYTES = 4_096;
+
+function boundedData(data: Record<string, unknown> = {}): Record<string, unknown> {
+  const size = new TextEncoder().encode(JSON.stringify(data)).length;
+  return size <= JOB_EVENT_DATA_MAX_BYTES ? data : { truncated: true, bytes: size };
+}
+
+export async function appendJobEvent(
+  db: Database,
+  event: NewJobEventRecord,
+): Promise<JobEventRecord> {
+  const [row] = await db
+    .insert(jobEvents)
+    .values({ ...event, data: boundedData(event.data) })
+    .returning();
+  if (!row) throw new Error("job_events insert returned no row");
+  return row;
+}
+
+export interface StatusChange {
+  readonly scenarioId: string;
+  readonly refType: JobRefType;
+  readonly refId: string;
+  readonly runId?: string | null;
+  /** null when the aggregate was just created. */
+  readonly from: string | null;
+  readonly to: string;
+  readonly reason?: string;
+}
+
+/** The `<aggregate>.status` event with `{ from, to, reason? }` (API.md section 5.2, DATA_MODEL.md 8). */
+export async function appendStatusChange(db: Database, change: StatusChange): Promise<void> {
+  const aggregate = change.refType;
+  await appendJobEvent(db, {
+    scenarioId: change.scenarioId,
+    refType: change.refType,
+    refId: change.refId,
+    runId: change.runId ?? null,
+    level: "info",
+    code: `${aggregate}.status`,
+    message: `${aggregate.replace("_", " ")} ${change.from ?? "new"} -> ${change.to}`,
+    data: { from: change.from, to: change.to, ...(change.reason ? { reason: change.reason } : {}) },
+  });
+}
+
+export async function listJobEvents(
+  db: Database,
+  query: { refType: JobRefType; refId: string; afterSeq?: number; limit: number },
+): Promise<JobEventRecord[]> {
+  return db
+    .select()
+    .from(jobEvents)
+    .where(
+      and(
+        eq(jobEvents.refType, query.refType),
+        eq(jobEvents.refId, query.refId),
+        gt(jobEvents.seq, query.afterSeq ?? 0),
+      ),
+    )
+    .orderBy(asc(jobEvents.seq))
+    .limit(query.limit);
+}
+
+export async function listJobEventsByRun(
+  db: Database,
+  runId: string,
+  page: { readonly afterSeq?: number; readonly limit: number },
+): Promise<JobEventRecord[]> {
+  return db
+    .select()
+    .from(jobEvents)
+    .where(and(eq(jobEvents.runId, runId), gt(jobEvents.seq, page.afterSeq ?? 0)))
+    .orderBy(asc(jobEvents.seq))
+    .limit(page.limit);
+}
