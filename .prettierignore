@@ -1,0 +1,26 @@
+# Dependencies, build output, local data
+node_modules
+pnpm-lock.yaml
+.next
+out
+build
+coverage
+playwright-report
+test-results
+blob-report
+.data
+next-env.d.ts
+
+# Generated
+lib/db/migrations
+
+# Owned by other workflows (specs, research, planning); never reformat them here
+docs
+research_notes
+reports
+task_plan.md
+findings.md
+progress.md
+graphify-out
+AGENTS.md
+CLAUDE.md
