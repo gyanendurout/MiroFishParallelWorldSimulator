@@ -49,6 +49,10 @@ const ROUTES: Readonly<Record<string, Route>> = {
     res.end();
   },
   "/slow": () => undefined,
+  "/gzip-stall": (_req, res) => {
+    res.writeHead(200, { "content-type": "text/plain", "content-encoding": "gzip" });
+    res.write(gzipSync(Buffer.from("Apex costs $249")).subarray(0, 10));
+  },
 };
 
 /** The loopback test server stands in for a public host; every other address keeps the real policy. */
@@ -154,6 +158,12 @@ describe("fetchUrl transport limits", () => {
     await expect(fetchUrl(`${base}/slow`, { ...testDeps, timeoutMs: 300 })).rejects.toMatchObject(
       refused("fetch_timeout"),
     );
+  });
+
+  it("times out a compressed body that stops arriving", async () => {
+    await expect(
+      fetchUrl(`${base}/gzip-stall`, { ...testDeps, timeoutMs: 300 }),
+    ).rejects.toMatchObject(refused("fetch_timeout"));
   });
 
   it.each(["/declared-big", "/streamed-big", "/gzip-bomb"])(

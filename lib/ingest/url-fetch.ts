@@ -2,6 +2,7 @@ import { lookup } from "node:dns/promises";
 import http, { type IncomingMessage } from "node:http";
 import https from "node:https";
 import type { LookupFunction } from "node:net";
+import { pipeline } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 
 import { INGEST_LIMITS } from "@/lib/config/limits";
@@ -143,7 +144,8 @@ async function readBody(response: IncomingMessage, maxBytes: number): Promise<Bu
     deflate: createInflate,
   };
   const decoder = decoders[encoding];
-  const body = decoder ? response.pipe(decoder()) : response;
+  // pipeline, not pipe: an aborted or failed response must also fail the decoder (step 8 deadline).
+  const body = decoder ? pipeline(response, decoder(), () => undefined) : response;
   const chunks: Buffer[] = [];
   let total = 0;
   for await (const chunk of body) {
