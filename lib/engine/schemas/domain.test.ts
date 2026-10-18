@@ -1,0 +1,108 @@
+import { describe, expect, it } from "vitest";
+
+import { normalizeHandle, normalizePersonaBatch, normalizeSeedPostBatch } from "./agent";
+import { RunProgressSchema, initialRunProgress } from "./progress";
+import { RunConfigSchema } from "./run";
+import { ScenarioSettingsSchema } from "./scenario";
+
+describe("stored documents", () => {
+  it("fills scenario settings defaults and checks that shares sum to 100", () => {
+    expect(ScenarioSettingsSchema.parse({})).toEqual({
+      populationSize: 80,
+      segmentSource: "seeds",
+      defaultReportTemplate: "market_pulse",
+      defaultPreset: "standard",
+    });
+    expect(
+      ScenarioSettingsSchema.safeParse({
+        segmentSource: "library",
+        libraryShares: { NEW: 50, REG: 40 },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("starts every replica with a valid queued progress", () => {
+    const progress = initialRunProgress(new Date("2026-10-18T09:00:00Z"), 16);
+
+    expect(RunProgressSchema.parse(progress)).toMatchObject({
+      version: 0,
+      phase: "queued",
+      totalRounds: 16,
+    });
+  });
+
+  it("validates run configs against the envelope", () => {
+    const config = {
+      schedule: { kind: "preset", preset: "launch-week" },
+      replicas: 3,
+      maxActivePerRound: 40,
+      models: {
+        agent: "claude-haiku-5-5",
+        analyst: "claude-sonnet-5-5",
+        writer: "claude-sonnet-5-5",
+      },
+      preset: "standard",
+      maxCostUsd: 2,
+      maxGroupCostUsd: 10,
+    };
+
+    expect(RunConfigSchema.parse(config).narrativeEvery).toBe(4);
+    expect(RunConfigSchema.safeParse({ ...config, replicas: 9 }).success).toBe(false);
+    expect(
+      RunConfigSchema.safeParse({ ...config, schedule: { kind: "custom", hours: [49] } }).success,
+    ).toBe(false);
+  });
+});
+
+describe("persona and seed-post bridges", () => {
+  it("builds @handles of 3-20 safe characters", () => {
+    expect(normalizeHandle("@Kim Lee!!", "x")).toBe("@kim_lee");
+    expect(normalizeHandle("", "Al")).toBe("@al0");
+    expect(normalizeHandle("a".repeat(40), "x")).toBe(`@${"a".repeat(20)}`);
+  });
+
+  it("keeps requested indices once, cuts bios to 90 words and pads interests to three", () => {
+    const persona = {
+      index: 3,
+      echo: { age: 41, segmentId: "REG" },
+      name: "Kim Lee",
+      handle: "kim_lee",
+      bio: "word ".repeat(120),
+      voice: { tone: "warm", verbosity: "medium" as const, emoji: "rare" as const, slang: [] },
+      interests: ["drills"],
+      changeMyMind: "Better spin.",
+      stanceText: "Curious.",
+    };
+
+    const { personas } = normalizePersonaBatch(
+      { personas: [persona, { ...persona, name: "Duplicate" }, { ...persona, index: 99 }] },
+      { agents: [{ index: 3, fallbackInterests: ["rec-play"] }] },
+    );
+
+    expect(personas).toHaveLength(1);
+    expect(personas[0]?.bio.split(" ")).toHaveLength(90);
+    expect(personas[0]?.interests).toEqual(["drills", "rec-play", "local news"]);
+  });
+
+  it("limits seed posts by platform and drops unknown refs", () => {
+    const { posts } = normalizeSeedPostBatch(
+      {
+        posts: [
+          { ref: 1, content: "word ".repeat(100), topics: ["Gear"], sentiment: 3 },
+          { ref: 2, content: "Forum thread text", topics: [], sentiment: -0.2 },
+          { ref: 7, content: "unknown", topics: [], sentiment: 0 },
+        ],
+      },
+      {
+        posts: [
+          { ref: 1, platform: "feed" },
+          { ref: 2, platform: "forum" },
+        ],
+      },
+    );
+
+    expect(posts.map((p) => p.ref)).toEqual([1, 2]);
+    expect(Array.from(posts[0]?.content ?? "").length).toBeLessThanOrEqual(280);
+    expect(posts[0]?.sentiment).toBe(1);
+  });
+});
