@@ -74,3 +74,9 @@ For Phase 3 (routes):
 - FOLDER_STRUCTURE.md: `lib/jobs/runtime.ts`, `lib/ingest/detect.ts`, `lib/ingest/parse/markdown.ts`, `lib/db/transitions.ts`, `lib/db/repositories/helpers.ts`; remove the nonexistent `app-meta` repository (if not already done by lane fix commits).
 - ENGINE §17.6: short ids are the LAST 4 hex characters of the UUID.
 - UI_DESIGN_SYSTEM §7.5: ChartSpec names follow ENGINE §17.9.
+
+## Lane B follow-up (454fc6e) — facts for Phase 2
+- Both drivers write exactly one `error` job event through `lib/jobs/failure.ts`; `JobDefinition.onFailure` never writes it. Under Inngest the final failure is thrown as `NonRetriableError` with `cause: { step, attempt, code }`; the `code` handed to `onFailure` is the AppError code (e.g. `UPSTREAM_AI`); messages are cut to 500 chars.
+- Under Inngest a failed step surfaces to the handler as Inngest's `StepError`, while the inline driver passes the original error through. Therefore `instanceof JobCancelledError` works only inline: make cancellation a RETURN VALUE from inside the step callback (e.g. `{ cancelled: true }`) and branch on it in the handler.
+- `step.retry` events carry `{ attempt, error }` (attempt = the one about to run); `error` events carry `{ step, attempt, message }`.
+- NAT64 `64:ff9b::/96` is unwrapped and the embedded IPv4 re-checked; local-use `64:ff9b:1::/48` is blocked whole; SIIT `::ffff:0:a.b.c.d` is unwrapped.
