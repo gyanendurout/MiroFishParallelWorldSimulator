@@ -88,3 +88,16 @@ For Phase 3 (routes):
 - 5.5 models receive no sampling parameters (`acceptsSampling` in `lib/config/models.ts`); AI SDK warnings are logged once per distinct message; after a `length` stop the repair doubles `maxOutputTokens` up to 2× the purpose budget.
 - `UpstreamAiError.retryable` is true only for `provider_unavailable`. Logger redacts `promptText`/`completionText`; call records carry prompt text only when `LOG_PROMPTS` is on.
 - All exported template data is deep-frozen (`lib/templates/freeze.ts`).
+
+## T1.1 fix commit (6b6d124) — contract changes (authoritative over the Phase 1 hand-off)
+- `posts.setHotScores(runId, scores)` (run id is new). `PostQuery = { runId, round?, platform?, segmentId?, community?, threadId?, order?, cursorSeq?, limit }` with `PostOrder`; `afterSeq`/`beforeSeq` are gone; thread mode returns root + replies in seq order.
+- New `reports.findHeader(id)` → `{ id, scenarioId, status, progress } | null`; `interviews.findHeader(id)` → same plus `runId`. Registry = 96 keys + `transaction`.
+- `posts.origin_post_id` (nullable FK → posts, set null) for per-run seed copies; `NewPostRecord.originPostId`. Timestamps are `timestamptz(3)` via `timestampMs()`; all descending indexes are `DESC NULLS FIRST`; 10 FK indexes added; cost columns carry `<table>_cost_ck` (`>= 0` and not NaN); `assertSpend` throws `ValidationError`.
+- Every write-path schema failure is `ValidationError` with `{ issues }` (never a raw ZodError); `worlds.clearPopulation` throws CONFLICT `world_has_run_groups` when run groups exist; `runs.addCost`/`worlds.addCost` reject NaN/negative/infinite deltas.
+- Removed: `isTerminalRun`, `optionalTimestamp`. New exports: `timestampMs`, `costCheck`.
+- Migration 0001 was regenerated (unreleased). Local PGlite directories created before 2026-10-19 need `pnpm db:reset` (documented in DEPLOYMENT §11.1 and README).
+- Still unindexed FKs (accepted for MVP, tracked for T1.7/ROADMAP): `posts.run_event_id`, `job_events.scenario_id`, `llm_calls` world/report/interview FKs, `interviews.scenario_id`/`agent_id`, `runs.scenario_id`.
+- ENGINE §8 / §5.4 still describe world-level seed posts in feeds; docs-keeper updates them to the per-run copy model.
+
+## Ruling after the T1.2 re-review: scenario settings schemas
+- `ScenarioSettingsBaseSchema.partial()` re-applies field defaults and would clobber stored choices on PATCH/create merges. Phase 3 MUST use a defaults-free `ScenarioSettingsPatchSchema` (added in T1.7) for R1 bodies and R4 patches: `{ ...templateDefaults, ...ScenarioSettingsPatchSchema.parse(body) }`. API.md R1/R4 and the earlier ruling in this file are superseded accordingly.
