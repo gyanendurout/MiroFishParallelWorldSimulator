@@ -22,6 +22,14 @@ const LAYERS = [
 /** `no-restricted-imports` patterns use .gitignore syntax; `x/*` also covers deeper paths. */
 const restrict = (group, message) => ["error", { patterns: [{ group, message }] }];
 
+/** CONVENTIONS.md section 13. A later `no-restricted-properties` entry replaces earlier options, so blocks that add properties repeat it. */
+const PROCESS_ENV_RESTRICTION = {
+  object: "process",
+  property: "env",
+  message:
+    "Read configuration through lib/config (getEnv, env or runtime.ts); CONVENTIONS.md section 13.",
+};
+
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
@@ -41,15 +49,7 @@ const eslintConfig = defineConfig([
     files: ["**/*.{js,mjs,cjs,ts,tsx,mts}"],
     rules: {
       "no-console": "error",
-      "no-restricted-properties": [
-        "error",
-        {
-          object: "process",
-          property: "env",
-          message:
-            "Read configuration through lib/config (getEnv, env or runtime.ts); CONVENTIONS.md section 13.",
-        },
-      ],
+      "no-restricted-properties": ["error", PROCESS_ENV_RESTRICTION],
     },
   },
   { files: ["lib/utils/logger.ts", "scripts/**"], rules: { "no-console": "off" } },
@@ -82,6 +82,30 @@ const eslintConfig = defineConfig([
         ["next", "next/*", "inngest", "inngest/*", "@/lib/jobs", "@/lib/jobs/*"],
         "lib/engine is pure domain logic: no Next.js, Inngest or job-driver imports (DESIGN.md 2.3).",
       ),
+    },
+  },
+  // ENGINE §1.3 rule 1: no wall clock or Math.random in the engine and the mock generators.
+  {
+    files: ["lib/engine/**/*.ts", "lib/ai/mock/**/*.ts"],
+    ignores: ["**/*.test.ts"],
+    rules: {
+      "no-restricted-properties": [
+        "error",
+        PROCESS_ENV_RESTRICTION,
+        {
+          object: "Math",
+          property: "random",
+          message: "Use createRng from lib/engine/random (ENGINE §1.3).",
+        },
+        { object: "Date", property: "now", message: "Use ctx.clock.now() (ENGINE §1.3)." },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "NewExpression[callee.name='Date'][arguments.length=0]",
+          message: "Use ctx.clock.now() (ENGINE §1.3).",
+        },
+      ],
     },
   },
   {
