@@ -34,3 +34,17 @@ Source: gaps G1–G14 raised by the Phase 4 (UI) plan against the Phase 3 (API) 
 - **No `LlmError` class.** AI failures throw `UpstreamAiError` with reasons `output_invalid` (502), `provider_error` (502), `provider_unavailable` (503). Docs-keeper fixes ENGINE §0.2 and CONVENTIONS §5 wording.
 - **Execution order for Phase 1**: T1.2 → T1.1 on `main` (sequential), then Lane A (T1.6 → T1.3) in parallel with Lane B (T1.4 → T1.5) in separate worktrees, then T1.7 (coverage gate) on `main`.
 - **Commits by implementers**: `git commit -m "…" -- <explicit paths>` (pathspec commit) so concurrent staging can never leak another agent's files.
+
+## Lane A hand-off notes for Phase 2 (AI layer as implemented, branch worktree-agent-a3a6257363fb694fc)
+1. Use `createAiClient` once per step/request; calling `structuredCall` directly creates a new limiter and mock cache per call (no cross-call concurrency limit, spurious cache writes).
+2. Callers supply per-purpose settings: `PURPOSE_SETTINGS[p].maxOutputTokens` and `temperatureFor(env, p)`; there are no defaults.
+3. Costs come from the `onCall` ledger sink, not `result.calls` (failed attempts still cost tokens). `structuredCall` never updates run/world costs: the engine calls `runs.addCost` / `worlds.addCost` and enforces caps with `meanCost`, `projectBatchCost`, `wouldExceedCap`.
+4. Ledger rows: written after the final outcome; every attempt carries the final status plus its own `errorCode`; HTTP retries (429/529/5xx/timeouts) are not separate rows; `attempt` is 1 (original) or 2 (repair); `latencyMs` includes limiter queueing and backoff; a throwing sink rejects the call.
+5. Mock contexts are not validated: a wrong-shaped context throws a raw `TypeError` (no ledger row, no fallback). Mock repair regenerates identical output, so a schema failure in mock mode ends in fallback or `UpstreamAiError` — fix the generator, not the prompt.
+6. Determinism: `mockSeedKey(seed, purpose, round, index)` with a distinct index per agent/batch; never put ids in keys; `panel_answer` and `panel_map` share one `valueSeedKey`; `questionIds` must include Gabor-Granger rung ids (`gg@<price>`).
+7. T2.6 (G12 forum title): when `title` joins `AgentTurnLLMSchema`, add `title: null` to the mock's blank action and generate titles for forum posts, or `mock.test.ts` fails.
+8. Aborting `args.signal` surfaces as a non-retryable `provider_error` (502): check `signal.aborted` first and treat it as cancellation. Timeouts are retryable.
+9. AI SDK 7.0.143: output is parsed inside `generateText`; a non-stop finish with empty text raises `NoOutputGeneratedError`, recorded as `schema_invalid` and repaired.
+10. `structuredOutputMode: "outputFormat"` is unverified against the live API for the 5.5 models; the live smoke test checks it; `"jsonTool"` is the fallback.
+11. `@/lib/utils` and `@/lib/ai` are module groups, not barrels: import `@/lib/utils/rng`, `@/lib/ai/structured`, `@/lib/ai/mock`, etc.
+12. Known follow-ups for T1.7: `rng.ts` `weighted`/`bernoulli` untested; `exampleByKey`, `mockRng`, `LLM_ERROR_CODES` unexercised; plain `Error` guards in `lib/ai`/`lib/utils` → `InternalError` (except `lib/templates`, which may not import errors); `segment()` in the mock world generator takes 5 params; ENGINE §0.2 and CONVENTIONS §5 still say `LlmError`.
