@@ -61,3 +61,16 @@ For Phase 3 (routes):
 - Error reasons: `ValidationError` reasons `unsupported_type | no_text | corrupt_file | blocked_address | fetch_failed | fetch_timeout | unsupported_content_type`; `LimitExceededError` (413) `upload_too_large` (limit `MAX_UPLOAD_BYTES`), `response_too_large` (limit `URL_FETCH_MAX_BYTES`); malformed URL → `fetch_failed` with message "Enter a full http:// or https:// address."
 - The route rejects bodies over 4.4 MB before buffering (ARCHITECTURE §10.3); `validateUpload` only checks bytes already read. `MAX_QUEUED_RUNS` is checked by the start-run-group command via `runs.countActive()`.
 - Expected stderr noise in tests: Inngest SDK logs "Inngest function error ZodError" in the invalid-payload test; pdf.js logs "Indexing all PDF objects".
+
+## Rulings after the T1.2 fix commit (393364e)
+- Phase 3 Tasks that derive partial settings (plan lines ~2327, ~2332) MUST use `ScenarioSettingsBaseSchema.partial()`; `ScenarioSettingsSchema` is refined and Zod 4 throws on `.partial()` of a refined object. API.md R1 already says so.
+- Text cleaning strips zero-width characters including U+200C/U+200D; this splits emoji ZWJ sequences and can affect Persian/Indic text in model output. Accepted for the English-first MVP; tracked in ROADMAP (i18n).
+
+## Docs-keeper backlog (apply in Phase 6, docs only)
+- ENGINE §0.2 and CONVENTIONS §5: replace `LlmError` wording with `UpstreamAiError` (reasons `output_invalid` 502, `provider_error` 502, `provider_unavailable` 503).
+- API.md R1 example response shows `defaultSchedule`; the field is `defaultPreset`.
+- DATA_MODEL §5 table places `RiskAssessmentSchema` in `report.ts`; it lives in `narrative.ts`.
+- DATA_MODEL §1 `lib/utils/id.ts` → `ids.ts`; remove `job_events_seq_uq` and `relations.ts` mentions (if the T1.1 fix commit has not already done so).
+- FOLDER_STRUCTURE.md: `lib/jobs/runtime.ts`, `lib/ingest/detect.ts`, `lib/ingest/parse/markdown.ts`, `lib/db/transitions.ts`, `lib/db/repositories/helpers.ts`; remove the nonexistent `app-meta` repository (if not already done by lane fix commits).
+- ENGINE §17.6: short ids are the LAST 4 hex characters of the UUID.
+- UI_DESIGN_SYSTEM §7.5: ChartSpec names follow ENGINE §17.9.
