@@ -2,13 +2,14 @@ import type { z } from "zod";
 
 import type { ExampleScenarioSchema } from "@/lib/engine/schemas/templates";
 
+import { deepFreeze } from "../freeze";
 import { SUGGESTED_PANEL_MODULES } from "../question-bank";
 import { EVENT_AUTHORS as A, eventAt } from "../scenario-templates";
 
 import { GENERIC_COMPETITORS, KESTREL, MARKET_FACTS_SEED, dated } from "./shared";
 
 /** Example 3 (ENGINE.md section 3.5): a $99-$179 direct-to-consumer paddle while incumbents discount. */
-export const VALUE_CHALLENGER = {
+export const VALUE_CHALLENGER = deepFreeze({
   key: "ex3-value-challenger",
   title: "Value challenger",
   question:
@@ -21,7 +22,7 @@ export const VALUE_CHALLENGER = {
     isPublic: false,
     company: KESTREL,
   },
-  competitors: GENERIC_COMPETITORS.filter((c) => c.key !== "value-challenger"),
+  competitors: [...GENERIC_COMPETITORS],
   segmentMix: { NEW: 18, REG: 30, IMP: 20, COMP: 6, ENTH: 8, SENIOR: 6, VALUE: 10, GIFT: 2 },
   preset: "standard",
   variants: [
@@ -77,4 +78,4 @@ export const VALUE_CHALLENGER = {
     },
   ],
   suggestedPanel: [...SUGGESTED_PANEL_MODULES],
-} satisfies z.input<typeof ExampleScenarioSchema>;
+} satisfies z.input<typeof ExampleScenarioSchema>);

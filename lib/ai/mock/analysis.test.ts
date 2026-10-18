@@ -47,6 +47,16 @@ describe("mock narratives (ENGINE.md section 19)", () => {
     expect(narratives[2]?.segmentsDriving).toEqual([]);
   });
 
+  it("breaks ties in UTF-16 code-unit order, whatever the runtime locale", () => {
+    const { narratives } = mockNarratives({
+      posts: [post("p1", 0.5, "a"), post("p2", 0.5, "B")],
+      previousGroupSizes: {},
+      negShare: 0,
+    });
+
+    expect(narratives.map((n) => n.title)).toEqual(["B - positive", "a - positive"]);
+  });
+
   it("raises a price-backlash risk above 30% negative posts and a durability risk otherwise", () => {
     const negative = [post("p1", -0.6, "price"), post("p2", -0.4, "price")];
 

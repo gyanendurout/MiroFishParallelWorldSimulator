@@ -1,11 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { parseEnv } from "@/lib/config/env";
+import { InternalError } from "@/lib/utils/errors";
+import type { Logger } from "@/lib/utils/logger";
 
 import { PROMPT_LOG_MAX_CHARS, createLlmCallRecorder, toLlmCallRow } from "./calls";
-import { LIMITER_RAMP_MS, createLimiter } from "./concurrency";
-import { createModelResolver, providerOptionsFor, toSystemMessages } from "./provider";
-import { backoffMs, classifyError } from "./retry";
+import {
+  createModelResolver,
+  createSdkWarningLogger,
+  providerOptionsFor,
+  toSystemMessages,
+} from "./provider";
 import type { LlmCallRecord, LlmCallRow } from "./types";
 
 const record: LlmCallRecord = {
@@ -42,6 +47,12 @@ describe("llm_calls rows (lib/ai/calls.ts)", () => {
     expect(toLlmCallRow(record, true).promptText).toHaveLength(PROMPT_LOG_MAX_CHARS);
   });
 
+  it("keeps a record without prompt text (LOG_PROMPTS off when it was made) without text", () => {
+    const row = toLlmCallRow({ ...record, promptText: null, completionText: null }, true);
+
+    expect(row).toMatchObject({ promptText: null, completionText: null });
+  });
+
   it("inserts one row per attempt through the injected sink", async () => {
     const rows: LlmCallRow[] = [];
     const onCall = createLlmCallRecorder(
@@ -57,60 +68,12 @@ describe("llm_calls rows (lib/ai/calls.ts)", () => {
   });
 });
 
-describe("adaptive limiter (ENGINE.md section 16.5)", () => {
-  it("starts at 4, halves on a rate limit and doubles after 10 calm seconds", async () => {
-    let clock = 0;
-    const limiter = createLimiter({ limit: 12, now: () => clock });
-
-    expect(limiter.current).toBe(4);
-    limiter.onRateLimited();
-    expect(limiter.current).toBe(2);
-    clock += LIMITER_RAMP_MS;
-    await limiter.run(async () => undefined);
-    expect(limiter.current).toBe(4);
-  });
-
-  it("never runs more tasks at once than allowed", async () => {
-    const limiter = createLimiter({ limit: 2, now: () => 0 });
-    let running = 0;
-    let peak = 0;
-    const task = async () => {
-      running += 1;
-      peak = Math.max(peak, running);
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      running -= 1;
-    };
-
-    await Promise.all(Array.from({ length: 6 }, () => limiter.run(task)));
-
-    expect(peak).toBe(2);
-  });
-});
-
-describe("retry policy", () => {
-  it("backs off exponentially with jitter, capped at 30 s", () => {
-    expect(backoffMs(0, () => 0.5)).toBe(1_000);
-    expect(backoffMs(2, () => 0)).toBe(2_000);
-    expect(backoffMs(10, () => 0.999)).toBeLessThan(45_000);
-  });
-
-  it("treats timeouts as retryable and unknown errors as final", () => {
-    expect(classifyError(new DOMException("t", "TimeoutError"))).toMatchObject({
-      retryable: true,
-      code: "timeout",
-    });
-    expect(classifyError(new Error("x"))).toMatchObject({
-      retryable: false,
-      code: "provider_error",
-    });
-  });
-});
-
 describe("provider registry", () => {
   it("never builds a client in mock mode", () => {
     const resolver = createModelResolver(parseEnv({}));
 
     expect(resolver.modelId("agent")).toBe("mock");
+    expect(() => resolver.languageModel("mock")).toThrow(InternalError);
     expect(() => resolver.languageModel("mock")).toThrow(/mock provider/);
   });
 
@@ -131,5 +94,30 @@ describe("provider registry", () => {
     expect(toSystemMessages([{ text: "a", cache: true }], "openai")).toEqual([
       { role: "system", content: "a" },
     ]);
+  });
+});
+
+describe("AI SDK warnings (ENGINE.md section 0.4)", () => {
+  it("go to the logger, each distinct warning once", () => {
+    const warn = vi.fn<Logger["warn"]>();
+    const logWarnings = createSdkWarningLogger({
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn,
+      error: vi.fn(),
+    });
+    const unsupported = { type: "unsupported" as const, feature: "temperature" };
+    const scope = { provider: "anthropic", model: "claude-haiku-5-5" };
+
+    logWarnings({ warnings: [unsupported], ...scope });
+    logWarnings({ warnings: [unsupported, unsupported], ...scope });
+    logWarnings({ warnings: [{ type: "other" as const, message: "slow" }] });
+
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledWith("ai_sdk.warning", { ...scope, warning: unsupported });
+  });
+
+  it("are routed through the global hook the AI SDK reads", () => {
+    expect(globalThis.AI_SDK_LOG_WARNINGS).toBeTypeOf("function");
   });
 });

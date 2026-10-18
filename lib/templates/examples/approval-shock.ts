@@ -2,13 +2,14 @@ import type { z } from "zod";
 
 import type { ExampleScenarioSchema } from "@/lib/engine/schemas/templates";
 
+import { deepFreeze } from "../freeze";
 import { SUGGESTED_PANEL_MODULES } from "../question-bank";
 import { EVENT_AUTHORS as A, eventAt } from "../scenario-templates";
 
 import { GENERIC_COMPETITORS, KESTREL, MARKET_FACTS_SEED, dated } from "./shared";
 
 /** Example 2 (ENGINE.md section 3.5): the best-seller is investigated, then delisted for sanctioned play. */
-export const APPROVAL_SHOCK = {
+export const APPROVAL_SHOCK = deepFreeze({
   key: "ex2-delisting-shock",
   title: "Approval shock",
   question:
@@ -98,4 +99,4 @@ export const APPROVAL_SHOCK = {
     },
   ],
   suggestedPanel: [...SUGGESTED_PANEL_MODULES],
-} satisfies z.input<typeof ExampleScenarioSchema>;
+} satisfies z.input<typeof ExampleScenarioSchema>);

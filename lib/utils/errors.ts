@@ -34,7 +34,12 @@ export type LimitDetails = {
 };
 export type UpstreamAiReason =
   "provider_unavailable" | "provider_not_configured" | "output_invalid" | "provider_error";
-export type UpstreamAiDetails = { readonly provider: string; readonly reason: UpstreamAiReason };
+export type UpstreamAiDetails = {
+  readonly provider: string;
+  readonly reason: UpstreamAiReason;
+  /** How long the provider asked callers to wait (its `retry-after`), when it said. */
+  readonly retryAfterMs?: number;
+};
 export type ErrorOptions = { readonly cause?: unknown };
 
 /** The error envelope (API.md section 1.1; `ApiErr` in lib/utils/api.ts has the same shape). */
@@ -131,12 +136,21 @@ export class LimitExceededError extends AppError {
   }
 }
 
-/** 502 for a bad provider answer on a synchronous call; 503 when unavailable or not configured. */
+/**
+ * 502 for a bad provider answer (invalid output, rejected request); 503 when unavailable or not
+ * configured. Only an outage (`provider_unavailable`) is retryable: retrying cannot fix the rest.
+ */
 export class UpstreamAiError extends AppError {
   constructor(message: string, details: UpstreamAiDetails, options?: ErrorOptions) {
     const isBadAnswer = details.reason === "output_invalid" || details.reason === "provider_error";
     super(
-      { code: "UPSTREAM_AI", status: isBadAnswer ? 502 : 503, retryable: true, message, details },
+      {
+        code: "UPSTREAM_AI",
+        status: isBadAnswer ? 502 : 503,
+        retryable: details.reason === "provider_unavailable",
+        message,
+        details,
+      },
       options,
     );
     this.name = "UpstreamAiError";

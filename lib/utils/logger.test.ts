@@ -245,6 +245,20 @@ describe("redact", () => {
     });
   });
 
+  it("replaces the prompt and completion text of call records (promptText, completionText)", () => {
+    const fields = {
+      promptText: "You are…",
+      CompletionText: "Sure…",
+      promptVersion: "agent-turn@1",
+    };
+
+    expect(redact(fields)).toEqual({
+      promptText: "[redacted]",
+      CompletionText: "[redacted]",
+      promptVersion: "agent-turn@1",
+    });
+  });
+
   it("keeps numeric token counts such as inputTokens", () => {
     const fields = {
       inputTokens: 120,

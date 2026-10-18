@@ -250,7 +250,7 @@ AgentTurn { innerThought: string;  // 1 sentence
 8. **Narratives** every 4 rounds and at the end (analyst model): ≤ 5 narratives `{title, summary, stance, segmentsDriving[], representativePostIds[], momentum}` + emerging risks.
 9. Checks: cancel flag, cost caps (replica and group), round budget.
 
-Defaults: N=80 (20–300), schedule `launch-week` (16 rounds), replicas=3, maxActivePerRound=40, agent model Haiku 5.5 (temperature 0.9, one agent per call, prefix-cached persona), analyst/writer Sonnet 5.5 (temperature 0.4), concurrency 12 (adaptive on 429). Expected ≈ 450 agent calls per replica ≈ 1.6k in (mostly cached) / 250 out tokens each.
+Defaults: N=80 (20–300), schedule `launch-week` (16 rounds), replicas=3, maxActivePerRound=40, agent model Haiku 5.5 (one agent per call, prefix-cached persona), analyst/writer Sonnet 5.5, concurrency 12 (adaptive on 429). The 5.5 models take no sampling temperature, so agent diversity comes from attributes-first sampling, persona specificity and stubbornness (§4.3), never from temperature. Expected ≈ 450 agent calls per replica ≈ 1.6k in (mostly cached) / 250 out tokens each.
 
 **Run presets** (selectable in the UI and API; custom schedules allowed, 1–30 rounds of 1–48 simulated hours):
 | Preset | Agents | Replicas | Schedule | Typical cost (list prices) |
@@ -368,7 +368,7 @@ Full runbook: `docs/DEPLOYMENT.md`.
 |---|---|
 | Vercel timeout mid-step | step budget ≤ 120 s, ≤ 25 LLM calls per step, retries, DB checkpoints |
 | Provider rate limits (429) | adaptive concurrency, exponential backoff, small batches, cost/latency telemetry |
-| Homogeneous or sycophantic agents | attributes-first sampling, contrarian segment, temperature 0.9, hybrid numeric stance, diversity metrics surfaced in World tab |
+| Homogeneous or sycophantic agents | attributes-first sampling, persona specificity, stubbornness, contrarian segment, hybrid numeric stance, diversity metrics surfaced in World tab; never temperature (the 5.5 models take none) |
 | Hallucinated evidence in reports | citation validation against evidence pack; unverifiable quotes dropped |
 | Runaway cost | per-replica and per-group cost caps, global concurrent-replica cap, live cost display, mock mode |
 | Supabase pooler quirks | `prepare:false`, short transactions, `DIRECT_URL` for migrations |

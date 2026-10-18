@@ -58,6 +58,21 @@ export function temperatureFor(env: Env, purpose: LlmPurpose): number {
   }[settings.role];
 }
 
+/**
+ * Models whose API rejects sampling parameters (temperature, top_p, top_k): structuredCall omits them
+ * (ENGINE.md section 0.4). Agent diversity comes from attributes-first sampling, persona specificity
+ * and stubbornness, not temperature; `temperatureFor` applies to every other model.
+ */
+export const MODELS_WITHOUT_SAMPLING: ReadonlySet<string> = new Set([
+  "claude-haiku-5-5",
+  "claude-sonnet-5-5",
+  "claude-opus-5-5",
+]);
+
+export function acceptsSampling(modelId: string): boolean {
+  return !MODELS_WITHOUT_SAMPLING.has(modelId);
+}
+
 /** Direct-provider model ids accepted as run overrides (API.md section 1.6). */
 export const ALLOWED_MODELS: readonly string[] = [
   "claude-haiku-5-5",

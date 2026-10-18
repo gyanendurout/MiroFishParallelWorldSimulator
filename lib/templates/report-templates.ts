@@ -3,6 +3,8 @@ import { z } from "zod";
 import type { ReportTemplate } from "@/lib/engine/schemas/enums";
 import { ReportTemplateDefSchema, type ReportTemplateDef } from "@/lib/engine/schemas/templates";
 
+import { deepFreeze } from "./freeze";
+
 /** Mandatory labels (ENGINE.md section 17.7, FR-RPT-14, FR-MOCK-06), verbatim. */
 export const SYNTHETIC_EVIDENCE_LABEL =
   "synthetic evidence: directional, best for comparing options, not for absolute market sizing";
@@ -172,12 +174,12 @@ const RAW_REPORT_TEMPLATES = [
   },
 ] satisfies readonly z.input<typeof ReportTemplateDefSchema>[];
 
-export const REPORT_TEMPLATE_DEFS: readonly ReportTemplateDef[] = Object.freeze(
+export const REPORT_TEMPLATE_DEFS: readonly ReportTemplateDef[] = deepFreeze(
   z.array(ReportTemplateDefSchema).parse(RAW_REPORT_TEMPLATES),
 );
 
 /** Keyed view used by commands and the report engine (Phase 3 contract: label + ordered sections). */
-export const REPORT_TEMPLATES: Readonly<Record<ReportTemplate, ReportTemplateDef>> = Object.freeze(
+export const REPORT_TEMPLATES: Readonly<Record<ReportTemplate, ReportTemplateDef>> = deepFreeze(
   Object.fromEntries(REPORT_TEMPLATE_DEFS.map((t) => [t.id, t])) as Record<
     ReportTemplate,
     ReportTemplateDef
