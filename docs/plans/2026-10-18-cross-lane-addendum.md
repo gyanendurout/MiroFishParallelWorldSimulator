@@ -1,0 +1,29 @@
+# Cross-lane addendum (binding on all phase plans)
+
+> **For Claude:** Implementers of the tasks named below MUST apply these resolutions even when their phase plan says otherwise. Each item names the owning lane/task. Reviewers check this file too. Update `docs/API.md`, `docs/ENGINE.md`, `docs/DATA_MODEL.md` in the same commit when an item changes a contract (docs-first rule).
+
+Source: gaps G1–G14 raised by the Phase 4 (UI) plan against the Phase 3 (API) and Phase 2 (engine) plans, resolved by the coordinator on 2026-10-18.
+
+| # | Gap | Resolution | Owner |
+|---|-----|------------|-------|
+| G1 | No spend summary for the masthead cost badge | Add `getSpendSummary()` to `features/settings/queries.ts` returning `{ todayUsd, monthUsd, totalUsd }` from `llm_calls`; expose via `GET /api/health?include=spend` (data.spend) | Lane B, T3.3 |
+| G2 | Report GET (R23) lacks cited-post details for quote links | R23 response gains `citedPosts: PostDto[]` (every post id referenced by any section's `evidence`), each with `runId`, `replicaIndex`, `round` | Lane B, T3.3 |
+| G3 | Short ids: ENGINE §17.6 uses the first 4 hex chars, identical across UUID v7 | Short id = **last 4 hex characters** of the UUID, everywhere (engine Markdown export, API, UI) | Lane A (ENGINE §17.6 doc fix + export), Lane C |
+| G4 | No panel cost estimate before starting | `POST /api/interviews/panel` accepts `{ dryRun: true }` and returns `{ estimate: { calls, usd } }` without creating anything | Lane B, T3.3; estimate math from Lane A `estimatePanelCost()` |
+| G5 | Compliance items are `{ text, open }`; verdict conditions have no due dates | Accepted as-is for MVP; UI tags gating conditions; no due dates | — |
+| G6 | Scenario create (R1) and world build (R4) accept no seed | R1 accepts optional `seed` (integer, becomes `scenarios.seed`); R4 accepts optional `seed` override for the world build | Lane B, T3.2/T3.3 |
+| G7 | ChartSpec names differ between UI §7.5 and ENGINE §17.9 | ENGINE §17.9 names are canonical; UI doc §7.5 to be updated by docs-keeper | Lane C follows ENGINE; Lane D doc fix |
+| G8 | Estimate (R15) requires `worldId`; wizard needs an estimate before a world exists | R15 also accepts `{ agents, replicas, schedule }` without `worldId` and returns the same estimate shape (pure math) | Lane B, T3.3 |
+| G9 | Scenario list lacks dashboard stats | R2 list items gain `runGroupCount`, `lastRunAt`, `worldStatus`, `totalCostUsd` | Lane B, T3.2 |
+| G10 | Knowledge graph does not mark the subject entity | Graph endpoint entity DTO gains `isSubject: boolean` (matches population spec subject name/aliases; false until a world exists) | Lane B, T3.2 |
+| G11 | No per-replica final agent state | New `GET /api/runs/:id/agent-states?round=final|<n>` returning `{ agentId, segmentId, awareness, sentiment, intent, stanceText }[]` (paginated, cursor) | Lane B, T3.3 |
+| G12 | `PostDto` has no title | `posts.title` (text, nullable; forum thread roots only, ≤ 120 chars). Agent turn forum `post` action gains optional `title`; mock provider generates one; `PostDto.title` | Lane B (DB, T1.1), Lane A (ENGINE agent turn, T2.6), Lane B (DTO) |
+| G13 | Example actions deferred by Phase 3 (H7) | Lane B implements `loadExample(id)`, `tryExample(id)` (creates scenario + seeds + builds world + starts a `quick` run group in one server action) and `resetExamples()` in `features/scenarios/actions.ts` during T3.2 | Lane B, T3.2 |
+| G14 | R23 returns only `evidencePack.series`, not the chart tables API.md promises | R23 returns every table a ChartSpec may reference: `series`, `lifts`, `hist:*`, `sov:*`, `psm:*`, `gg:*`, so a report renders with no further requests (API.md R23 is authoritative) | Lane B, T3.3 (with Lane A `buildChartTables()` in the report engine) |
+
+## Additional coordination rules
+- `lib/config/limits.ts` exposes a typed `ENV_TUNABLES` table (no plain `MAX_SEEDS`-style constants); read runtime limits from `getEnv()` (e.g. `env.MAX_SEEDS`). Phase 3 Task 2 must adapt.
+- `lib/utils/errors.ts` (T1.0) is the single error module: `AppError { code, status, retryable, message, details?, cause? }` with the eight subclasses; Phase 3 Task 3 only adds `ForbiddenOriginError`, `JobEnqueueError`, `assertWithinLimit`.
+- `lib/utils/logger.ts` (T1.0) exports `createLogger(scope)` and `logger`; redaction covers `/key|secret|token|password|authorization|cookie/i` plus exact `prompt`/`completion`, nested.
+- `lib/engine/schemas/dto.ts` is created by Lane B (Phase 3) and reviewed by Lane A.
+- Engine facade must export `prepareSeed()`, `estimatePanelCost()`, `buildChartTables()`; `DefaultRunEvent` has `authorRole`.
