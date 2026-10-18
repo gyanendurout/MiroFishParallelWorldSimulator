@@ -101,3 +101,8 @@ For Phase 3 (routes):
 
 ## Ruling after the T1.2 re-review: scenario settings schemas
 - `ScenarioSettingsBaseSchema.partial()` re-applies field defaults and would clobber stored choices on PATCH/create merges. Phase 3 MUST use a defaults-free `ScenarioSettingsPatchSchema` (added in T1.7) for R1 bodies and R4 patches: `{ ...templateDefaults, ...ScenarioSettingsPatchSchema.parse(body) }`. API.md R1/R4 and the earlier ruling in this file are superseded accordingly.
+
+## Lane A re-review (1605267) — verdict READY; Phase 2 step-deadline pattern
+- `callBudgetMs` is per attempt and bounds retries/waits only; the per-try timeout is 60 s. The AI layer does not enforce a step ceiling: Phase 2 steps MUST create one `AbortController` per step and pass `AbortSignal.any([AbortSignal.timeout(stepDeadline), controller.signal])` to every call, abort on the first non-recoverable error, and treat a non-`AppError` abort reason as a transient step failure. One `createAiClient` per step (limiter, mock cache and price warnings are per client).
+- `output_invalid` is non-retryable: a single invalid reply on a no-fallback purpose fails the step (then Resume), per ARCHITECTURE §12.
+- T1.7 Part C adds: `provider_unavailable` + `details.retryAfterMs` → Inngest `RetryAfterError`; no ledger row for calls never granted a slot; warning sinks isolated; event `issues` never contain model text.
