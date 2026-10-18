@@ -35,7 +35,7 @@ CREATE TABLE "agent_follows" (
 	"followee_id" uuid NOT NULL,
 	"origin" "follow_origin" NOT NULL,
 	"round" smallint DEFAULT 0 NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "follows_uq" UNIQUE NULLS NOT DISTINCT("run_id","follower_id","followee_id"),
 	CONSTRAINT "follows_no_self" CHECK ("agent_follows"."follower_id" <> "agent_follows"."followee_id"),
 	CONSTRAINT "follows_origin_matches_run" CHECK (("agent_follows"."origin" = 'initial') = ("agent_follows"."run_id" is null))
@@ -61,7 +61,7 @@ CREATE TABLE "agents" (
 	"seed" integer NOT NULL,
 	"model" text NOT NULL,
 	"prompt_version" text NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "agents_world_index_uq" UNIQUE("world_id","index"),
 	CONSTRAINT "agents_world_handle_uq" UNIQUE("world_id","handle")
 );
@@ -76,7 +76,7 @@ CREATE TABLE "communities" (
 	"topic_tags" text[] DEFAULT '{}'::text[] NOT NULL,
 	"segment_affinity" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"member_count" integer DEFAULT 0 NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "communities_world_slug_uq" UNIQUE("world_id","slug")
 );
 --> statement-breakpoint
@@ -102,8 +102,9 @@ CREATE TABLE "interviews" (
 	"cost_usd" numeric(12, 6) DEFAULT 0 NOT NULL,
 	"error" jsonb,
 	"request_id" uuid,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "interviews_cost_ck" CHECK ("interviews"."cost_usd" >= 0 and "interviews"."cost_usd" <> 'NaN'::numeric)
 );
 --> statement-breakpoint
 ALTER TABLE "interviews" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -120,7 +121,7 @@ CREATE TABLE "entities" (
 	"source_refs" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"model" text NOT NULL,
 	"prompt_version" text NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "entities_scenario_type_name_uq" UNIQUE("scenario_id","type","normalized_name")
 );
 --> statement-breakpoint
@@ -135,7 +136,7 @@ CREATE TABLE "facts" (
 	"quote" text NOT NULL,
 	"confidence" double precision NOT NULL,
 	"salience" double precision NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
 ALTER TABLE "facts" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -148,7 +149,7 @@ CREATE TABLE "relations" (
 	"description" text DEFAULT '' NOT NULL,
 	"weight" double precision DEFAULT 1 NOT NULL,
 	"source_refs" jsonb DEFAULT '[]'::jsonb NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "relations_uq" UNIQUE("scenario_id","source_entity_id","target_entity_id","type"),
 	CONSTRAINT "relations_no_self_loop" CHECK ("relations"."source_entity_id" <> "relations"."target_entity_id")
 );
@@ -164,7 +165,7 @@ CREATE TABLE "exposures" (
 	"subject_exposed" boolean NOT NULL,
 	"subject_item_count" smallint DEFAULT 0 NOT NULL,
 	"new_item_count" smallint DEFAULT 0 NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "exposures_pk" PRIMARY KEY("run_id","round","agent_id")
 );
 --> statement-breakpoint
@@ -186,6 +187,7 @@ CREATE TABLE "posts" (
 	"parent_post_id" uuid,
 	"root_post_id" uuid,
 	"quoted_post_id" uuid,
+	"origin_post_id" uuid,
 	"title" text,
 	"content" text NOT NULL,
 	"sentiment" double precision NOT NULL,
@@ -200,7 +202,7 @@ CREATE TABLE "posts" (
 	"exposure_count" integer DEFAULT 0 NOT NULL,
 	"engagement" double precision DEFAULT 0 NOT NULL,
 	"hot_score" double precision,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "posts_seq_uq" UNIQUE NULLS NOT DISTINCT("world_id","run_id","seq"),
 	CONSTRAINT "posts_title_ck" CHECK ("posts"."title" is null or ("posts"."platform" = 'forum' and "posts"."parent_post_id" is null and char_length("posts"."title") <= 120))
 );
@@ -213,7 +215,7 @@ CREATE TABLE "reactions" (
 	"post_id" uuid NOT NULL,
 	"agent_id" uuid NOT NULL,
 	"kind" "reaction_kind" DEFAULT 'like' NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "reactions_uq" UNIQUE("run_id","post_id","agent_id","kind")
 );
 --> statement-breakpoint
@@ -243,10 +245,11 @@ CREATE TABLE "reports" (
 	"cost_usd" numeric(12, 6) DEFAULT 0 NOT NULL,
 	"error" jsonb,
 	"request_id" uuid,
-	"started_at" timestamp with time zone,
-	"completed_at" timestamp with time zone,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+	"started_at" timestamp (3) with time zone,
+	"completed_at" timestamp (3) with time zone,
+	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "reports_cost_ck" CHECK ("reports"."cost_usd" >= 0 and "reports"."cost_usd" <> 'NaN'::numeric)
 );
 --> statement-breakpoint
 ALTER TABLE "reports" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -277,7 +280,7 @@ CREATE TABLE "agent_states" (
 	"inner_thought" text,
 	"memory_note" text,
 	"memory_summary" text,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "agent_states_pk" PRIMARY KEY("run_id","agent_id","round")
 );
 --> statement-breakpoint
@@ -299,7 +302,7 @@ CREATE TABLE "narratives" (
 	"model" text NOT NULL,
 	"prompt_version" text NOT NULL,
 	"seed" integer NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "narratives_uq" UNIQUE("run_id","round","kind","ordinal")
 );
 --> statement-breakpoint
@@ -322,7 +325,7 @@ CREATE TABLE "run_events" (
 	"variables" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"reach_boost" double precision DEFAULT 1.5 NOT NULL,
 	"target_segments" text[] DEFAULT '{}'::text[] NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "run_events_uq" UNIQUE("run_group_id","ordinal")
 );
 --> statement-breakpoint
@@ -345,10 +348,11 @@ CREATE TABLE "run_groups" (
 	"cloned_from_id" uuid,
 	"error" jsonb,
 	"request_id" uuid,
-	"started_at" timestamp with time zone,
-	"completed_at" timestamp with time zone,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+	"started_at" timestamp (3) with time zone,
+	"completed_at" timestamp (3) with time zone,
+	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "run_groups_cost_ck" CHECK ("run_groups"."cost_usd" >= 0 and "run_groups"."cost_usd" <> 'NaN'::numeric)
 );
 --> statement-breakpoint
 ALTER TABLE "run_groups" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -364,10 +368,11 @@ CREATE TABLE "run_rounds" (
 	"llm_calls" integer DEFAULT 0 NOT NULL,
 	"cost_usd" numeric(12, 6) DEFAULT 0 NOT NULL,
 	"metrics" jsonb,
-	"started_at" timestamp with time zone,
-	"settled_at" timestamp with time zone,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "run_rounds_pk" PRIMARY KEY("run_id","round")
+	"started_at" timestamp (3) with time zone,
+	"settled_at" timestamp (3) with time zone,
+	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "run_rounds_pk" PRIMARY KEY("run_id","round"),
+	CONSTRAINT "run_rounds_cost_ck" CHECK ("run_rounds"."cost_usd" >= 0 and "run_rounds"."cost_usd" <> 'NaN'::numeric)
 );
 --> statement-breakpoint
 ALTER TABLE "run_rounds" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -385,18 +390,19 @@ CREATE TABLE "runs" (
 	"current_round" smallint DEFAULT 0 NOT NULL,
 	"total_rounds" smallint NOT NULL,
 	"cancel_requested" boolean DEFAULT false NOT NULL,
-	"dispatched_at" timestamp with time zone,
+	"dispatched_at" timestamp (3) with time zone,
 	"dispatch_count" smallint DEFAULT 0 NOT NULL,
 	"progress" jsonb NOT NULL,
 	"cost_usd" numeric(12, 6) DEFAULT 0 NOT NULL,
 	"llm_call_count" integer DEFAULT 0 NOT NULL,
 	"digest" text,
 	"error" jsonb,
-	"started_at" timestamp with time zone,
-	"completed_at" timestamp with time zone,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "runs_group_replica_uq" UNIQUE("run_group_id","replica_index")
+	"started_at" timestamp (3) with time zone,
+	"completed_at" timestamp (3) with time zone,
+	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "runs_group_replica_uq" UNIQUE("run_group_id","replica_index"),
+	CONSTRAINT "runs_cost_ck" CHECK ("runs"."cost_usd" >= 0 and "runs"."cost_usd" <> 'NaN'::numeric)
 );
 --> statement-breakpoint
 ALTER TABLE "runs" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -416,8 +422,8 @@ CREATE TABLE "scenarios" (
 	"example_key" text,
 	"error" jsonb,
 	"request_id" uuid,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp (3) with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
 ALTER TABLE "scenarios" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -430,7 +436,7 @@ CREATE TABLE "seed_documents" (
 	"mime_type" text,
 	"source_url" text,
 	"final_url" text,
-	"fetched_at" timestamp with time zone,
+	"fetched_at" timestamp (3) with time zone,
 	"byte_size" integer,
 	"char_count" integer NOT NULL,
 	"word_count" integer NOT NULL,
@@ -438,8 +444,8 @@ CREATE TABLE "seed_documents" (
 	"content_text" text NOT NULL,
 	"content_hash" text NOT NULL,
 	"parse_warnings" text[] DEFAULT '{}'::text[] NOT NULL,
-	"extracted_at" timestamp with time zone,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"extracted_at" timestamp (3) with time zone,
+	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "seeds_scenario_hash_uq" UNIQUE("scenario_id","content_hash")
 );
 --> statement-breakpoint
@@ -455,7 +461,7 @@ CREATE TABLE "job_events" (
 	"code" text NOT NULL,
 	"message" text NOT NULL,
 	"data" jsonb DEFAULT '{}'::jsonb NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
 ALTER TABLE "job_events" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -487,7 +493,8 @@ CREATE TABLE "llm_calls" (
 	"error_code" text,
 	"prompt_text" text,
 	"completion_text" text,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "llm_calls_cost_ck" CHECK ("llm_calls"."cost_usd" >= 0 and "llm_calls"."cost_usd" <> 'NaN'::numeric)
 );
 --> statement-breakpoint
 ALTER TABLE "llm_calls" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -509,9 +516,10 @@ CREATE TABLE "worlds" (
 	"cost_usd" numeric(12, 6) DEFAULT 0 NOT NULL,
 	"error" jsonb,
 	"request_id" uuid,
-	"built_at" timestamp with time zone,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+	"built_at" timestamp (3) with time zone,
+	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "worlds_cost_ck" CHECK ("worlds"."cost_usd" >= 0 and "worlds"."cost_usd" <> 'NaN'::numeric)
 );
 --> statement-breakpoint
 ALTER TABLE "worlds" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -540,6 +548,7 @@ ALTER TABLE "posts" ADD CONSTRAINT "posts_run_event_id_run_events_id_fk" FOREIGN
 ALTER TABLE "posts" ADD CONSTRAINT "posts_parent_post_id_posts_id_fk" FOREIGN KEY ("parent_post_id") REFERENCES "public"."posts"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "posts" ADD CONSTRAINT "posts_root_post_id_posts_id_fk" FOREIGN KEY ("root_post_id") REFERENCES "public"."posts"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "posts" ADD CONSTRAINT "posts_quoted_post_id_posts_id_fk" FOREIGN KEY ("quoted_post_id") REFERENCES "public"."posts"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "posts" ADD CONSTRAINT "posts_origin_post_id_posts_id_fk" FOREIGN KEY ("origin_post_id") REFERENCES "public"."posts"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "reactions" ADD CONSTRAINT "reactions_run_id_runs_id_fk" FOREIGN KEY ("run_id") REFERENCES "public"."runs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "reactions" ADD CONSTRAINT "reactions_post_id_posts_id_fk" FOREIGN KEY ("post_id") REFERENCES "public"."posts"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "reactions" ADD CONSTRAINT "reactions_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -568,35 +577,46 @@ ALTER TABLE "worlds" ADD CONSTRAINT "worlds_scenario_id_scenarios_id_fk" FOREIGN
 ALTER TABLE "worlds" ADD CONSTRAINT "worlds_parent_world_id_worlds_id_fk" FOREIGN KEY ("parent_world_id") REFERENCES "public"."worlds"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "follows_follower_idx" ON "agent_follows" USING btree ("world_id","follower_id");--> statement-breakpoint
 CREATE INDEX "follows_followee_idx" ON "agent_follows" USING btree ("world_id","followee_id");--> statement-breakpoint
+CREATE INDEX "follows_follower_agent_idx" ON "agent_follows" USING btree ("follower_id");--> statement-breakpoint
+CREATE INDEX "follows_followee_agent_idx" ON "agent_follows" USING btree ("followee_id");--> statement-breakpoint
 CREATE INDEX "agents_world_segment_idx" ON "agents" USING btree ("world_id","segment_id");--> statement-breakpoint
-CREATE INDEX "interviews_group_idx" ON "interviews" USING btree ("run_group_id","created_at" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "interviews_group_idx" ON "interviews" USING btree ("run_group_id","created_at" DESC NULLS FIRST);--> statement-breakpoint
 CREATE INDEX "interviews_run_idx" ON "interviews" USING btree ("run_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "interviews_request_uq" ON "interviews" USING btree ("request_id") WHERE "interviews"."request_id" is not null;--> statement-breakpoint
-CREATE INDEX "entities_salience_idx" ON "entities" USING btree ("scenario_id","salience" DESC NULLS LAST);--> statement-breakpoint
-CREATE INDEX "facts_salience_idx" ON "facts" USING btree ("scenario_id","salience" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "entities_salience_idx" ON "entities" USING btree ("scenario_id","salience" DESC NULLS FIRST);--> statement-breakpoint
+CREATE INDEX "facts_salience_idx" ON "facts" USING btree ("scenario_id","salience" DESC NULLS FIRST);--> statement-breakpoint
+CREATE INDEX "facts_seed_document_idx" ON "facts" USING btree ("seed_document_id");--> statement-breakpoint
 CREATE INDEX "relations_scenario_idx" ON "relations" USING btree ("scenario_id");--> statement-breakpoint
-CREATE INDEX "exposures_agent_idx" ON "exposures" USING btree ("run_id","agent_id","round" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "relations_source_idx" ON "relations" USING btree ("source_entity_id");--> statement-breakpoint
+CREATE INDEX "relations_target_idx" ON "relations" USING btree ("target_entity_id");--> statement-breakpoint
+CREATE INDEX "exposures_agent_fk_idx" ON "exposures" USING btree ("agent_id");--> statement-breakpoint
+CREATE INDEX "exposures_agent_idx" ON "exposures" USING btree ("run_id","agent_id","round" DESC NULLS FIRST);--> statement-breakpoint
 CREATE INDEX "posts_run_round_platform_idx" ON "posts" USING btree ("run_id","round","platform");--> statement-breakpoint
-CREATE INDEX "posts_run_seq_idx" ON "posts" USING btree ("run_id","seq" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "posts_run_seq_idx" ON "posts" USING btree ("run_id","seq" DESC NULLS FIRST);--> statement-breakpoint
 CREATE INDEX "posts_run_segment_idx" ON "posts" USING btree ("run_id","author_segment_id","round");--> statement-breakpoint
 CREATE INDEX "posts_root_idx" ON "posts" USING btree ("root_post_id");--> statement-breakpoint
 CREATE INDEX "posts_parent_idx" ON "posts" USING btree ("parent_post_id");--> statement-breakpoint
+CREATE INDEX "posts_author_idx" ON "posts" USING btree ("author_agent_id");--> statement-breakpoint
 CREATE INDEX "posts_quoted_idx" ON "posts" USING btree ("quoted_post_id");--> statement-breakpoint
+CREATE INDEX "posts_origin_idx" ON "posts" USING btree ("origin_post_id") WHERE "posts"."origin_post_id" is not null;--> statement-breakpoint
 CREATE UNIQUE INDEX "posts_event_uq" ON "posts" USING btree ("run_id","run_event_id") WHERE "posts"."run_event_id" is not null;--> statement-breakpoint
 CREATE INDEX "posts_seed_idx" ON "posts" USING btree ("world_id") WHERE "posts"."run_id" is null;--> statement-breakpoint
 CREATE INDEX "reactions_run_round_idx" ON "reactions" USING btree ("run_id","round");--> statement-breakpoint
-CREATE INDEX "reports_scenario_idx" ON "reports" USING btree ("scenario_id","created_at" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "reactions_post_idx" ON "reactions" USING btree ("post_id");--> statement-breakpoint
+CREATE INDEX "reactions_agent_idx" ON "reactions" USING btree ("agent_id");--> statement-breakpoint
+CREATE INDEX "reports_scenario_idx" ON "reports" USING btree ("scenario_id","created_at" DESC NULLS FIRST);--> statement-breakpoint
 CREATE INDEX "reports_group_idx" ON "reports" USING btree ("run_group_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "reports_request_uq" ON "reports" USING btree ("request_id") WHERE "reports"."request_id" is not null;--> statement-breakpoint
 CREATE INDEX "agent_states_round_idx" ON "agent_states" USING btree ("run_id","round");--> statement-breakpoint
+CREATE INDEX "agent_states_agent_idx" ON "agent_states" USING btree ("agent_id");--> statement-breakpoint
 CREATE INDEX "narratives_run_round_idx" ON "narratives" USING btree ("run_id","round");--> statement-breakpoint
 CREATE INDEX "run_events_round_idx" ON "run_events" USING btree ("run_group_id","round");--> statement-breakpoint
-CREATE INDEX "run_groups_scenario_idx" ON "run_groups" USING btree ("scenario_id","created_at" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "run_groups_scenario_idx" ON "run_groups" USING btree ("scenario_id","created_at" DESC NULLS FIRST);--> statement-breakpoint
 CREATE INDEX "run_groups_world_idx" ON "run_groups" USING btree ("world_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "run_groups_request_uq" ON "run_groups" USING btree ("request_id") WHERE "run_groups"."request_id" is not null;--> statement-breakpoint
 CREATE INDEX "runs_active_idx" ON "runs" USING btree ("status","dispatched_at") WHERE "runs"."status" in ('queued', 'running');--> statement-breakpoint
 CREATE INDEX "runs_world_idx" ON "runs" USING btree ("world_id");--> statement-breakpoint
-CREATE INDEX "scenarios_updated_idx" ON "scenarios" USING btree ("updated_at" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "scenarios_updated_idx" ON "scenarios" USING btree ("updated_at" DESC NULLS FIRST);--> statement-breakpoint
 CREATE UNIQUE INDEX "scenarios_example_key_uq" ON "scenarios" USING btree ("example_key") WHERE "scenarios"."example_key" is not null;--> statement-breakpoint
 CREATE UNIQUE INDEX "scenarios_request_uq" ON "scenarios" USING btree ("request_id") WHERE "scenarios"."request_id" is not null;--> statement-breakpoint
 CREATE INDEX "seeds_scenario_idx" ON "seed_documents" USING btree ("scenario_id","created_at");--> statement-breakpoint
@@ -605,5 +625,6 @@ CREATE INDEX "job_events_run_idx" ON "job_events" USING btree ("run_id","seq") W
 CREATE INDEX "llm_calls_run_idx" ON "llm_calls" USING btree ("run_id","created_at");--> statement-breakpoint
 CREATE INDEX "llm_calls_ref_idx" ON "llm_calls" USING btree ("ref_type","ref_id");--> statement-breakpoint
 CREATE INDEX "llm_calls_scenario_idx" ON "llm_calls" USING btree ("scenario_id","created_at");--> statement-breakpoint
-CREATE INDEX "worlds_scenario_idx" ON "worlds" USING btree ("scenario_id","created_at" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "llm_calls_created_idx" ON "llm_calls" USING btree ("created_at" DESC NULLS FIRST);--> statement-breakpoint
+CREATE INDEX "worlds_scenario_idx" ON "worlds" USING btree ("scenario_id","created_at" DESC NULLS FIRST);--> statement-breakpoint
 CREATE UNIQUE INDEX "worlds_request_uq" ON "worlds" USING btree ("request_id") WHERE "worlds"."request_id" is not null;

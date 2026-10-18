@@ -125,6 +125,7 @@ const REGISTRY = {
   reports: {
     insert: reports.createReport,
     findById: reports.getReport,
+    findHeader: reports.getReportHeader,
     findByRequestId: reports.findReportByRequestId,
     listByScenario: reports.listReports,
     update: reports.updateReport,
@@ -134,6 +135,7 @@ const REGISTRY = {
   interviews: {
     insert: interviews.createInterview,
     findById: interviews.getInterview,
+    findHeader: interviews.getInterviewHeader,
     findByRequestId: interviews.findInterviewByRequestId,
     listByScenario: interviews.listInterviewsByScenario,
     listByRunGroup: interviews.listInterviewsByRunGroup,

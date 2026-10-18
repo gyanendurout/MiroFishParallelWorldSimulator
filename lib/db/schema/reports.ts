@@ -6,7 +6,6 @@ import {
   jsonb,
   pgTable,
   text,
-  timestamp,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -21,7 +20,7 @@ import type {
   Verdict,
 } from "@/lib/engine/schemas/report";
 
-import { createdAt, id, updatedAt, usd, uuidList } from "./columns";
+import { costCheck, createdAt, id, timestampMs, updatedAt, usd, uuidList } from "./columns";
 import { reportStatus, reportTemplate } from "./enums";
 import { runGroups } from "./runs";
 import { scenarios } from "./scenarios";
@@ -68,16 +67,17 @@ export const reports = pgTable(
     costUsd: usd(),
     error: jsonb().$type<ErrorInfo>(),
     requestId: uuid(),
-    startedAt: timestamp({ withTimezone: true }),
-    completedAt: timestamp({ withTimezone: true }),
+    startedAt: timestampMs(),
+    completedAt: timestampMs(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
-    index("reports_scenario_idx").on(t.scenarioId, t.createdAt.desc()),
+    index("reports_scenario_idx").on(t.scenarioId, t.createdAt.desc().nullsFirst()),
     index("reports_group_idx").on(t.runGroupId),
     uniqueIndex("reports_request_uq")
       .on(t.requestId)
       .where(sql`${t.requestId} is not null`),
+    costCheck("reports", t.costUsd),
   ],
 ).enableRLS();

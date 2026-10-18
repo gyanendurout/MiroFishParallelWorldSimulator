@@ -12,18 +12,28 @@ Contents: 1 Conventions · 2 Entity-relationship overview · 3 Enums · 4 Tables
 | Topic | Rule |
 |---|---|
 | Engine | PostgreSQL 15+ semantics. Production: Supabase Postgres (`DATABASE_DRIVER=postgres`). Local/tests: PGlite 0.5.x (`DATABASE_DRIVER=pglite`, embeds Postgres 17). Every feature used here works on both (no extensions). |
-| Primary keys | `id uuid` holding a **UUID v7**, generated in the app by `newId()` from `lib/utils/id.ts` and attached in Drizzle with `.$defaultFn(newId)`. No database-side default (Postgres has no built-in v7 generator). Exceptions: composite keys on `agent_states`, `run_rounds`, `exposures`; `job_events.seq` identity. |
-| Timestamps | `created_at timestamptz not null default now()`; mutable tables also have `updated_at timestamptz not null default now()` maintained by Drizzle `.$onUpdate(() => new Date())`. Real (wall-clock) time only. **Simulated time is never a timestamp**: it is stored as integer minutes (`sim_minute`) since Day 1 00:00 (see ENGINE §6). |
+| Primary keys | `id uuid` holding a **UUID v7**, generated in the app by `newId()` from `lib/utils/ids.ts` and attached in Drizzle with `.$defaultFn(newId)`. No database-side default (Postgres has no built-in v7 generator). Exceptions: composite keys on `agent_states`, `run_rounds`, `exposures`; `job_events.seq` identity. |
+| Timestamps | Every wall-clock column is `timestamptz(3)`: millisecond precision is the precision of a JS `Date`, so values written by `now()` round-trip exactly and keyset cursors such as `(updated_at, id)` never skip a row **(T1.1 review)**. `created_at timestamptz(3) not null default now()`; mutable tables also have `updated_at timestamptz(3) not null default now()` maintained by Drizzle `.$onUpdate(() => new Date())`; optional instants (`started_at`, …) are nullable `timestamptz(3)`. The builders (`timestampMs`, `createdAt`, `updatedAt`) live in `lib/db/schema/columns.ts`; only `app_meta` (migration 0000) keeps plain `timestamptz`. Real (wall-clock) time only. **Simulated time is never a timestamp**: it is stored as integer minutes (`sim_minute`) since Day 1 00:00 (see ENGINE §6). |
 | Naming | snake_case tables (plural) and columns; Drizzle TS properties are camelCase (`casing: "snake_case"` in the Drizzle client and `drizzle.config.ts`). Enum type names are singular snake_case. |
-| JSONB | Used for flexible sub-documents only. Every JSONB column has a Zod schema in `lib/engine/schemas/` (named in §5) and is parsed at the repository boundary on read and write. Drizzle declares them `jsonb().$type<T>()` with `T = z.infer<typeof XSchema>`. |
+| JSONB | Used for flexible sub-documents only. Every JSONB column has a Zod schema in `lib/engine/schemas/` (named in §5) and is parsed at the repository boundary on read and write, except where §1.1 says otherwise. Drizzle declares them `jsonb().$type<T>()` with `T = z.infer<typeof XSchema>`. |
 | Arrays | `text[]` and `uuid[]` for small denormalised lists (topics, ids). Arrays never carry foreign keys; integrity is checked by the writer. |
-| Money | `numeric(12,6)` USD, read as string by the driver and converted with `Number()` in repositories (values stay far below 2^53). |
+| Money | `numeric(12,6)` USD; Drizzle `numeric({ mode: "number" })` maps it to a JS number (values stay far below 2^53). Every `cost_usd` column has a check `<table>_cost_ck` (`cost_usd >= 0 and cost_usd <> 'NaN'`; numeric(12,6) already refuses infinities), and `runs.addCost` / `worlds.addCost` refuse a non-finite or negative delta with `VALIDATION` before any SQL **(T1.1 review)**. |
 | Floats | `double precision` for every engine-computed number (states, sentiment, salience, engagement, scores). `real` (float4) is never used: it does not round-trip JS numbers and would break byte-identical mock runs (§9 rule 3). |
-| Foreign keys | Always `on delete cascade` from the owning aggregate downward (scenario → … → leaf). Cross-links that are not ownership use `on delete set null` (listed per table). |
+| Foreign keys | Always `on delete cascade` from the owning aggregate downward (scenario → … → leaf). Cross-links that are not ownership use `on delete set null` (listed per table). FK columns that agent, post, entity and seed cascades or hot lookups filter on lead an index (listed per table); the remaining FK columns (for example `job_events.scenario_id`, `posts.run_event_id`, `llm_calls.world_id`) are only filtered when a whole scenario is deleted and stay unindexed **(T1.1 review)**. |
 | Enums | Postgres enums (§3), declared once with `pgEnum` in `lib/db/schema/enums.ts`. Adding a value = new migration (`ALTER TYPE … ADD VALUE`); values are never removed or renamed. |
 | Soft delete | Not used (§11). |
 | Idempotency keys | Creatable aggregates carry an optional `request_id uuid` with a partial unique index (`where request_id is not null`); API replays return the existing row (API §1.5). **(spec decision)** |
 | Text limits | Enforced by Zod at the boundary, not by `varchar(n)`; columns are `text`. |
+
+### 1.1 JSONB validation at the repository boundary (exceptions to the JSONB rule)
+A failed write parse is the caller's input error (`VALIDATION`, 400, `{ issues }`, via `parseForWrite` in `lib/db/repositories/helpers.ts`); a failed read parse is a corrupt row (`INTERNAL`, `reason: corrupt_row`). Where a second parse costs more than it protects, the columns are checked once **(T1.1 review)**:
+
+| Checked | Columns | Why |
+|---|---|---|
+| On write and on read | `scenarios.settings`; `worlds.spec`, `stats`; `run_groups.aggregate`; `reports.sections`, `predictions`, `verdict`, `bottom_line`, `evidence_pack`, `audit`, `progress`; `interviews.panel`, `transcript`, `answers`, `results`, `progress` | Documents served to the API |
+| On read only | `scenarios.knowledge_stats`, `progress`, `error`; `worlds.progress`, `error`; `reports.error`; `interviews.error` | Small values built by job code: progress merges are parsed in `lib/jobs/progress.ts` (`JobProgressSchema`), `error` and `knowledge_stats` come from typed values; the read parse still catches a corrupt row |
+| On write only | `agents.attributes`, `persona`, `baseline`; `runs.config`, `progress`; `run_groups.variant`, `config`, `estimate`; `entities.source_refs`; `relations.source_refs`; `run_rounds.metrics`; `narratives.risk` | Hot or bulk engine reads of rows the repositories validated on the way in |
+| Not validated | `runs.world_vars`, `error`; `run_groups.error`; `run_events.variables`; `communities.segment_affinity`; `worlds.model_ids`, `prompt_versions`; `reports.model_ids`; `interviews.model_ids`; `app_meta.value`; `job_events.data` (≤ 4 KB; a larger payload is replaced by `{ truncated: true, bytes }`) | Free-form maps and internal metadata; a column gains a write parse with its first repository write path |
 
 ---
 
@@ -47,8 +57,8 @@ erDiagram
   worlds ||--o{ run_groups : "variants"
   run_groups ||--o{ run_events : "schedule"
   run_groups ||--o{ runs : "replicas"
-  worlds ||--o{ posts : "seed posts (run_id null)"
-  runs ||--o{ posts : "simulated posts"
+  worlds ||--o{ posts : "seed post templates (run_id null)"
+  runs ||--o{ posts : "run posts and seed-post copies"
   posts ||--o{ posts : "parent/root/quoted"
   runs ||--o{ reactions : "likes"
   runs ||--o{ exposures : "what each agent saw"
@@ -62,7 +72,7 @@ erDiagram
   scenarios ||--o{ job_events : "live log"
 ```
 
-Read paths in one sentence each: a **scenario** owns seeds and the extracted knowledge graph; a **world** is one sampled population (agents, follows, communities, seed posts) built from the scenario; a **run group** is one variant (events + variables + config) executed as R **runs** (replicas) over a world; each run writes posts, reactions, exposures, agent states, round metrics and narratives; **reports** read run groups; **interviews** read one run; **llm_calls** and **job_events** are the cost ledger and live log for everything.
+Read paths in one sentence each: a **scenario** owns seeds and the extracted knowledge graph; a **world** is one sampled population (agents, follows, communities, seed post templates) built from the scenario; a **run group** is one variant (events + variables + config) executed as R **runs** (replicas) over a world; each run writes posts, reactions, exposures, agent states, round metrics and narratives; **reports** read run groups; **interviews** read one run; **llm_calls** and **job_events** are the cost ledger and live log for everything.
 
 ---
 
@@ -108,7 +118,7 @@ Values that are deliberately **not** Postgres enums (they live inside JSONB and 
 
 ## 4. Tables
 
-Column table legend: **N** = nullable (`✓` nullable, blank = `not null`). Every table not listed otherwise has `id uuid primary key` (UUID v7) and `created_at timestamptz not null default now()`; these two rows are omitted below unless they differ. "FK → x (cascade)" means `references x(id) on delete cascade`.
+Column table legend: **N** = nullable (`✓` nullable, blank = `not null`). Every table not listed otherwise has `id uuid primary key` (UUID v7) and `created_at timestamptz(3) not null default now()`; these two rows are omitted below unless they differ. Every `timestamptz` below is `timestamptz(3)` (§1). "FK → x (cascade)" means `references x(id) on delete cascade`.
 
 ### 4.1 `scenarios` — one question and everything derived from it (schema file `scenarios.ts`)
 | Column | Type | N | Default | Notes |
@@ -143,7 +153,7 @@ Keys and indexes: `scenarios_updated_idx (updated_at desc)` (dashboard); unique 
 | final_url | text | ✓ | | After ≤ 3 validated redirects |
 | fetched_at | timestamptz | ✓ | | `kind = url` |
 | byte_size | integer | ✓ | | Original upload or response size |
-| char_count | integer | | | Of `content_text` |
+| char_count | integer | | | Of `content_text`, in UTF-16 code units (JavaScript `string.length`: a character outside the Basic Multilingual Plane, such as an emoji, counts 2), so `MAX_SEED_CHARS` is checked in the same unit |
 | word_count | integer | | | Whitespace-split count |
 | token_estimate | integer | | | `ceil(char_count / 4)` |
 | content_text | text | | | Normalised plain text (NFC, `\r\n`→`\n`, ≥ 3 blank lines collapsed to 2). Raw bytes are never stored |
@@ -181,7 +191,7 @@ Keys and indexes: unique `entities_scenario_type_name_uq (scenario_id, type, nor
 | weight | double precision | | `1` | Number of supporting extractions |
 | source_refs | jsonb | | `'[]'` | `SourceRef[]` (≤ 3) |
 
-Keys and indexes: unique `relations_uq (scenario_id, source_entity_id, target_entity_id, type)`; `relations_scenario_idx (scenario_id)`.
+Keys and indexes: unique `relations_uq (scenario_id, source_entity_id, target_entity_id, type)`; `relations_scenario_idx (scenario_id)`; `relations_source_idx (source_entity_id)` and `relations_target_idx (target_entity_id)` (entity cascades, neighbourhood lookups).
 
 ### 4.5 `facts` — atomic statements used for the world brief (`knowledge.ts`)
 | Column | Type | N | Default | Notes |
@@ -195,7 +205,7 @@ Keys and indexes: unique `relations_uq (scenario_id, source_entity_id, target_en
 | confidence | double precision | | | 0–1 (model self-rating, clamped) |
 | salience | double precision | | | Mean salience of `entity_ids` × confidence |
 
-Keys and indexes: `facts_salience_idx (scenario_id, salience desc)`.
+Keys and indexes: `facts_salience_idx (scenario_id, salience desc)`; `facts_seed_document_idx (seed_document_id)` (the set-null on seed delete).
 
 ### 4.6 `worlds` — one sampled population over a scenario (`worlds.ts`)
 | Column | Type | N | Default | Notes |
@@ -254,7 +264,7 @@ Keys and indexes: unique `agents_world_index_uq (world_id, index)`; unique `agen
 | origin | `follow_origin` | | | `initial` iff `run_id is null` |
 | round | smallint | | `0` | Round the follow happened (0 for initial) |
 
-Keys and indexes: unique `follows_uq (run_id, follower_id, followee_id) nulls not distinct`; `follows_follower_idx (world_id, follower_id)`; `follows_followee_idx (world_id, followee_id)`. A run's effective graph = initial edges ∪ edges with `run_id = this run`.
+Keys and indexes: unique `follows_uq (run_id, follower_id, followee_id) nulls not distinct`; `follows_follower_idx (world_id, follower_id)`; `follows_followee_idx (world_id, followee_id)`; `follows_follower_agent_idx (follower_id)` and `follows_followee_agent_idx (followee_id)` (agent cascades). A run's effective graph = initial edges ∪ edges with `run_id = this run`.
 
 ### 4.9 `communities` — Forum spaces (`agents.ts`)
 | Column | Type | N | Default | Notes |
@@ -342,13 +352,13 @@ Keys and indexes: unique `runs_group_replica_uq (run_group_id, replica_index)`; 
 
 Keys and indexes: unique `run_events_uq (run_group_id, ordinal)`; `run_events_round_idx (run_group_id, round)`.
 
-### 4.13 `posts` — seed posts (world-level) and simulated posts (run-level) (`posts.ts`)
+### 4.13 `posts` — seed post templates (world-level) and run posts, including the seed-post copies of each run (`posts.ts`)
 | Column | Type | N | Default | Notes |
 |---|---|---|---|---|
 | world_id | uuid | | | FK → worlds (cascade) |
-| run_id | uuid | ✓ | | FK → runs (cascade); null for `kind = seed` |
-| round | smallint | | | 0 for seed posts |
-| seq | integer | | | Deterministic reference number, unique per `(world_id, run_id)`: seed posts `1..K`; run posts `round·100000 + 1 + 4·agentIndex + actionIndex`; event posts `round·100000 + 90000 + ordinal` (ENGINE §12.1). Used in digests, mock citations and as an upsert key |
+| run_id | uuid | ✓ | | FK → runs (cascade); null only for the world-level seed **templates** (`kind = seed`); every run reads its own copies |
+| round | smallint | | | 0 for seed posts (templates and run copies) |
+| seq | integer | | | Deterministic reference number, unique per `(world_id, run_id)`: seed posts `1..K` (a run copy keeps the seq of its template); run posts `round·100000 + 1 + 4·agentIndex + actionIndex`; event posts `round·100000 + 90000 + ordinal` (ENGINE §12.1). Used in digests, mock citations and as an upsert key |
 | sim_minute | integer | | | Simulated time (seed posts: −1,440 … −1 = the day before Day 1 09:00) |
 | platform | `platform` | | | |
 | kind | `post_kind` | | | |
@@ -360,6 +370,7 @@ Keys and indexes: unique `run_events_uq (run_group_id, ordinal)`; `run_events_ro
 | parent_post_id | uuid | ✓ | | FK → posts (cascade); reply target |
 | root_post_id | uuid | ✓ | | FK → posts (cascade); thread root (null when the post is a root) |
 | quoted_post_id | uuid | ✓ | | FK → posts (cascade); repost / quote target |
+| origin_post_id | uuid | ✓ | | FK → posts (**set null**); set only on a run copy of a seed post: the world template it was materialised from |
 | title | text | ✓ | | Forum thread roots only (`platform = forum`, no parent), ≤ 120 chars (cross-lane addendum G12) |
 | content | text | | | ≤ 280 (feed) / ≤ 800 (forum) chars; empty string allowed only for `repost` |
 | sentiment | double precision | | | Self-tagged, −1..1 toward the subject |
@@ -371,7 +382,9 @@ Keys and indexes: unique `run_events_uq (run_group_id, ordinal)`; `run_events_ro
 | engagement | double precision | | `0` | E = likes + 2·replies + 3·reposts + 3·quotes, refreshed at settle |
 | hot_score | double precision | ✓ | | Forum roots only, refreshed at settle |
 
-Keys and indexes: unique `posts_seq_uq (world_id, run_id, seq) nulls not distinct`; **hot** `posts_run_round_platform_idx (run_id, round, platform)`; `posts_run_seq_idx (run_id, seq desc)` (browser pagination); `posts_run_segment_idx (run_id, author_segment_id, round)`; `posts_root_idx (root_post_id)`; `posts_parent_idx (parent_post_id)`; `posts_quoted_idx (quoted_post_id)`; partial unique `posts_event_uq (run_id, run_event_id) where run_event_id is not null` (an event is applied once per run); partial `posts_seed_idx (world_id) where run_id is null`; check posts_title_ck (title only on forum thread roots, ≤ 120 chars).
+Keys and indexes: unique `posts_seq_uq (world_id, run_id, seq) nulls not distinct`; **hot** `posts_run_round_platform_idx (run_id, round, platform)`; `posts_run_seq_idx (run_id, seq desc)` (browser pagination); `posts_run_segment_idx (run_id, author_segment_id, round)`; `posts_root_idx (root_post_id)`; `posts_parent_idx (parent_post_id)`; `posts_quoted_idx (quoted_post_id)`; `posts_author_idx (author_agent_id)` (agent cascades); partial `posts_origin_idx (origin_post_id) where origin_post_id is not null`; partial unique `posts_event_uq (run_id, run_event_id) where run_event_id is not null` (an event is applied once per run); partial `posts_seed_idx (world_id) where run_id is null` (template reads); check posts_title_ck (title only on forum thread roots, ≤ 120 chars).
+
+**Seed posts are materialised per run** (ruling 2026-10-19, T1.1 review): the world-level rows with `run_id is null` are templates only. At run `init` (Phase 2) every template is copied into the run (`run_id` set, `kind = seed`, `round = 0`, same `seq`, `origin_post_id` = the template). Replies, reactions, exposures and engagement counters always point at the copy in the run, so a run never writes a row that another run reads: `posts.recountCounters` and `posts.setHotScores` only update rows of the given run, and `posts.listInRounds` returns the rows of that run alone (its seed copies are its round-0 posts).
 
 ### 4.14 `reactions` — likes (Feed) and upvotes (Forum) (`posts.ts`)
 | Column | Type | N | Default | Notes |
@@ -382,7 +395,7 @@ Keys and indexes: unique `posts_seq_uq (world_id, run_id, seq) nulls not distinc
 | agent_id | uuid | | | FK → agents (cascade) |
 | kind | `reaction_kind` | | `'like'` | |
 
-Keys and indexes: unique `reactions_uq (run_id, post_id, agent_id, kind)` (a second like is a no-op); `reactions_run_round_idx (run_id, round)`.
+Keys and indexes: unique `reactions_uq (run_id, post_id, agent_id, kind)` (a second like is a no-op); `reactions_run_round_idx (run_id, round)`; `reactions_post_idx (post_id)` (likes per post at recount, post cascades); `reactions_agent_idx (agent_id)` (agent cascades).
 
 ### 4.15 `exposures` — what each agent saw in each round, compact (`posts.ts`)
 | Column | Type | N | Default | Notes |
@@ -397,7 +410,7 @@ Keys and indexes: unique `reactions_uq (run_id, post_id, agent_id, kind)` (a sec
 | subject_item_count | smallint | | `0` | |
 | new_item_count | smallint | | `0` | Items never shown to this agent before |
 
-Primary key `(run_id, round, agent_id)` (**hot**: run+round+agent). Secondary `exposures_agent_idx (run_id, agent_id, round desc)` (memory: last 6 exposures). No `id` column. **(spec decision)**
+Primary key `(run_id, round, agent_id)` (**hot**: run+round+agent). Secondary `exposures_agent_idx (run_id, agent_id, round desc)` (memory: last 6 exposures) and `exposures_agent_fk_idx (agent_id)` (agent cascades). No `id` column. **(spec decision)**
 
 ### 4.16 `agent_states` — numeric state per agent per round (`runs.ts`)
 | Column | Type | N | Default | Notes |
@@ -421,7 +434,7 @@ Primary key `(run_id, round, agent_id)` (**hot**: run+round+agent). Secondary `e
 | memory_note | text | ✓ | | ≤ 200 chars, from the turn |
 | memory_summary | text | ✓ | | ≤ 120 words; written only on refresh rounds; latest non-null row is current |
 
-Primary key `(run_id, agent_id, round)` (**hot**: run+agent+round). Secondary `agent_states_round_idx (run_id, round)` (metrics). No `id` column.
+Primary key `(run_id, agent_id, round)` (**hot**: run+agent+round). Secondary `agent_states_round_idx (run_id, round)` (metrics) and `agent_states_agent_idx (agent_id)` (agent cascades). No `id` column. `agentStates.listByRound` returns the rows of a round in agent `index` order (§9 rule 4), joined through `agents`.
 
 ### 4.17 `run_rounds` — per-round bookkeeping and metrics (`runs.ts`)
 | Column | Type | N | Default | Notes |
@@ -451,7 +464,7 @@ Primary key `(run_id, round)`. No `id` column.
 | summary | text | | | ≤ 400 chars |
 | stance | `narrative_stance` | | | |
 | segments_driving | text[] | | `'{}'` | Segment ids (validated against the spec) |
-| representative_post_ids | uuid[] | | `'{}'` | 1–5 ids, each validated to exist in this run (or the world's seed posts) |
+| representative_post_ids | uuid[] | | `'{}'` | 1–5 ids, each validated to exist in this run (its seed-post copies included) |
 | momentum | `narrative_momentum` | | | |
 | share_of_posts | double precision | | | 0–1 of window posts the analyst assigned to it |
 | risk | jsonb | ✓ | | `RiskAssessmentSchema` for `kind = risk` |
@@ -545,12 +558,12 @@ Keys and indexes: `interviews_group_idx (run_group_id, created_at desc)`; `inter
 | error_code | text | ✓ | | `schema_invalid`, `rate_limited`, `timeout`, `refusal`, `max_tokens`, `provider_error` |
 | prompt_text, completion_text | text | ✓ | | Only when `LOG_PROMPTS=true`; otherwise always null |
 
-Keys and indexes: **hot** `llm_calls_run_idx (run_id, created_at)`; `llm_calls_ref_idx (ref_type, ref_id)`; `llm_calls_scenario_idx (scenario_id, created_at)`. Invariant: `runs.cost_usd = Σ llm_calls.cost_usd where run_id = runs.id` (± $0.0001).
+Keys and indexes: **hot** `llm_calls_run_idx (run_id, created_at)`; `llm_calls_ref_idx (ref_type, ref_id)`; `llm_calls_scenario_idx (scenario_id, created_at)`; `llm_calls_created_idx (created_at desc)` (health report and spend summaries). Invariant: `runs.cost_usd = Σ llm_calls.cost_usd where run_id = runs.id` (± $0.0001).
 
 ### 4.22 `job_events` — structured live log (`telemetry.ts`)
 | Column | Type | N | Default | Notes |
 |---|---|---|---|---|
-| seq | bigint | | identity | `generated always as identity`, unique; cursor for log polling |
+| seq | bigint | | identity | Primary key, `generated always as identity`; cursor for log polling (no separate `id` column) |
 | scenario_id | uuid | | | FK → scenarios (cascade) |
 | ref_type | `job_ref_type` | | | |
 | ref_id | uuid | | | |
@@ -561,7 +574,7 @@ Keys and indexes: **hot** `llm_calls_run_idx (run_id, created_at)`; `llm_calls_r
 | message | text | | | Human-readable, no secrets, no prompt text |
 | data | jsonb | | `'{}'` | Small structured payload (≤ 4 KB) |
 
-Keys and indexes: **hot** `job_events_ref_idx (ref_type, ref_id, seq)`; `job_events_run_idx (run_id, seq) where run_id is not null`; unique `job_events_seq_uq (seq)`.
+Keys and indexes: **hot** `job_events_ref_idx (ref_type, ref_id, seq)`; `job_events_run_idx (run_id, seq) where run_id is not null`; primary key `seq`.
 
 ---
 
@@ -706,7 +719,9 @@ type ChatTurn = { id: string; role: "user" | "agent"; text: string; at: string; 
 | Query (who runs it) | Shape | Index |
 |---|---|---|
 | Live feed / post browser (UI poll, `GET /api/runs/:id/posts`) | `run_id = ? [and round = ?] [and platform = ?] [and author_segment_id = ?] order by seq desc limit 50` | `posts_run_round_platform_idx`, `posts_run_segment_idx`, `posts_run_seq_idx (run_id, seq desc)` |
-| Feed candidates (engine, every round) | posts of a run with `round between r−k and r` (48 h window) plus seed posts | `posts_run_round_platform_idx`, `posts_seed_idx` |
+| Feed candidates (engine, every round) | posts of a run with `round between r−k and r` (48 h window); the seed-post copies of the run are its round-0 rows (§4.13) | `posts_run_round_platform_idx` |
+| Seed templates (run `init` materialisation, world preview) | `world_id = ? and run_id is null` | `posts_seed_idx` |
+| Engagement recount (engine settle, one statement per 500 posts) | the posts of one run: likes by `post_id`, replies by `parent_post_id`, reposts and quotes by `quoted_post_id`, exposure rows of the run | `reactions_post_idx`, `posts_parent_idx`, `posts_quoted_idx`, PK `exposures` (run prefix) |
 | Thread view and cascades | `root_post_id = ?`, `parent_post_id = ?`, `quoted_post_id = ?` | `posts_root_idx`, `posts_parent_idx`, `posts_quoted_idx` |
 | Exposure write/read (engine settle) | `(run_id, round, agent_id)` upsert | PK `exposures` |
 | Agent memory (last 6 exposures) | `run_id = ? and agent_id = ? order by round desc limit 6` | `exposures_agent_idx` |
@@ -718,8 +733,9 @@ type ChatTurn = { id: string; role: "user" | "agent"; text: string; at: string; 
 | Concurrent-run cap (API, `startRunGroup`) | `count(*) where status in ('queued','running')` | `runs_active_idx` |
 | Follow graph (engine) | followers / followees of an agent within a world | `follows_follower_idx`, `follows_followee_idx` |
 | Dashboard | scenarios `order by updated_at desc` | `scenarios_updated_idx` |
+| Health and spend summaries (API §4.2) | latest `llm_calls` by `created_at` | `llm_calls_created_idx` |
 
-Every engine query is bounded by `run_id` (or `world_id`) and a round range; there are no unbounded scans.
+Every engine query is bounded by `run_id` (or `world_id`) and a round range; there are no unbounded scans. Descending keys are declared `desc nulls first`, the ordering of `ORDER BY … DESC`, so these indexes serve it (§10).
 
 ---
 
@@ -734,7 +750,7 @@ Rows for **one run group at the maximum envelope** (N = 300 population + up to 1
 | communities | 3–6 | spec | < 10 KB |
 | run_groups / runs | 1 / 7 [1 / 3] | | < 50 KB |
 | run_events | ≤ 24 (`MAX_EVENTS`) | | < 50 KB |
-| posts | ≈ 27,500 [≈ 1,100] + 75 seed posts | ≈ 130 posts per round per run at 120 active | 16 MB |
+| posts | ≈ 27,500 [≈ 1,100] + 75 seed templates + 75 seed copies per run | ≈ 130 posts per round per run at 120 active | 16 MB |
 | reactions | ≈ 25,000 [≈ 900] | ≈ 1 like per active turn | 2.5 MB |
 | exposures | 66,150 [≈ 4,000] | agents × rounds × replicas | 28 MB (uuid arrays) |
 | agent_states | 68,355 [≈ 4,300] | agents × (rounds + 1) × replicas | 19 MB |
@@ -794,7 +810,7 @@ stateDiagram-v2
 | building → ready / failed | `buildWorld` `finalize` / `onFailure` | |
 | ready/failed → queued | `rebuildWorld` (`POST /api/worlds/:id/rebuild`), `updateWorldSpec` (`PATCH /api/worlds/:id/spec`) | world has **no** run groups; otherwise the edit creates a new world version (`spec_source = edited`, `parent_world_id` set, `version + 1`, same seed unless changed) and this world and its runs are untouched |
 
-A rebuild deletes the world's agents, follows, communities and seed posts inside the `population-spec` (or `agents-batch-00`, when the spec is reused) step before writing new ones.
+A rebuild deletes the world's agents, follows, communities and seed post templates inside the `population-spec` (or `agents-batch-00`, when the spec is reused) step before writing new ones. `worlds.clearPopulation` performs that delete under a row lock on the world and refuses with `CONFLICT` (`reason: world_has_run_groups`) when the world has run groups.
 
 ### 8.3 Run group, run and round
 
@@ -811,7 +827,7 @@ stateDiagram-v2
   cancelled --> queued: resumeRunGroup
 ```
 
-The diagram is the **run** (replica) machine. The **run group** status is never set directly; `recomputeGroupStatus(groupId)` derives it inside the same transaction that changes any run (called from `init`, `finalize`, `onFailure`, the cancel path and `resumeRunGroup`):
+The diagram is the **run** (replica) machine. The **run group** status is never set directly; `recomputeGroupStatus(groupId)` derives it inside the same transaction that changes any run (called from `init`, `finalize`, `onFailure`, the cancel path and `resumeRunGroup`). The repository runs it in a transaction of its own (a savepoint inside the caller transaction), so the row lock, the status write and the `run_group.status` event stay atomic even on a bare handle:
 
 | Condition over the group's runs (first match wins) | Group status | `partial_reason` |
 |---|---|---|
@@ -832,7 +848,7 @@ The transaction that moves the group to a terminal status (`completed`, `complet
 | queued → queued (dispatched) | `dispatchQueuedRuns` (API §6.4) sets `dispatched_at` and emits `run/replica.requested`; called by `startRunGroup`, every terminal run transition and `resumeRunGroup` |
 | running → completed_partial | step boundary check: projected replica cost > `config.maxCostUsd` (`cost_cap`), projected group cost > `config.maxGroupCostUsd` (`group_cost_cap`), or the step budget guard (`step_budget`, ENGINE §16.5) |
 | running → failed | Inngest `onFailure` handler / inline driver catch, after 3 retries |
-| running/queued → cancelled | `cancelRunGroup` (optimistic cancel) sets `cancel_requested` and immediately marks every unfinished (queued or running) run `cancelled`, then recomputes the group status; steps also check the flag at each boundary and Inngest `cancelOn` stops scheduling further steps; a step already in flight finishes harmlessly (progress writes require status `running`) |
+| running/queued → cancelled | `cancelRunGroup` (optimistic cancel) sets `cancel_requested` and immediately marks every unfinished (queued or running) run `cancelled`, then recomputes the group status; steps also check the flag at each boundary and Inngest `cancelOn` stops scheduling further steps; a step already in flight finishes harmlessly (`runs.mergeProgress` ignores a merge once the run is terminal, that is `completed`, `completed_partial`, `failed` or `cancelled`; `queued` and `running` runs accept it) |
 | failed/cancelled → queued | `resumeRunGroup` (`POST /api/run-groups/:id/resume`): clears `cancel_requested` and `error`, keeps `current_round`, re-emits `run/replica.requested` |
 
 Round machine (`run_rounds.status`): `pending` (row inserted by `init` for every round) → `running` (step `round-{r}-events`) → `settled` (step `round-{r}-settle`). Resume restarts at round `current_round + 1`; partially processed rounds are recomputed from their start because every write in a round is an upsert keyed by `(run, round, …)`.
@@ -893,7 +909,8 @@ Rules that make mock mode byte-identical (ENGINE §1 has the algorithms):
 | Item | Convention |
 |---|---|
 | Versions | `drizzle-orm` 0.45.x and `drizzle-kit` 0.31.x (stable line; never mix with 1.0 RC packages) |
-| Schema files | One file per aggregate in `lib/db/schema/`: `enums.ts`, `scenarios.ts`, `seeds.ts`, `knowledge.ts` (entities, relations, facts), `worlds.ts`, `agents.ts` (agents, agent_follows, communities), `runs.ts` (run_groups, runs, run_events, agent_states, run_rounds, narratives), `posts.ts` (posts, reactions, exposures), `reports.ts`, `interviews.ts`, `telemetry.ts` (llm_calls, job_events), `relations.ts` (Drizzle `relations()` for the query builder), `index.ts` (re-exports) |
+| Schema files | One file per aggregate in `lib/db/schema/`: `enums.ts`, `scenarios.ts`, `seeds.ts`, `knowledge.ts` (entities, relations, facts), `worlds.ts`, `agents.ts` (agents, agent_follows, communities), `runs.ts` (run_groups, runs, run_events, agent_states, run_rounds, narratives), `posts.ts` (posts, reactions, exposures), `reports.ts`, `interviews.ts`, `telemetry.ts` (llm_calls, job_events), `app-meta.ts` (app_meta), `columns.ts` (shared builders: `id`, `timestampMs`, `createdAt`, `updatedAt`, `usd`, `costCheck`, array columns), `index.ts` (re-exports). No Drizzle `relations()` are declared; repositories write explicit joins |
+| Indexes | Descending keys are `.desc().nullsFirst()`: bare `.desc()` emits `DESC NULLS LAST`, which an `ORDER BY … DESC` (nulls first) cannot use **(T1.1 review)** |
 | Casing | `casing: "snake_case"` in both `drizzle()` and `drizzle.config.ts`; TS property names camelCase |
 | `drizzle.config.ts` | `defineConfig({ dialect: "postgresql", schema: "./lib/db/schema/index.ts", out: "./lib/db/migrations", casing: "snake_case", strict: true, verbose: true, dbCredentials: { url: process.env.DIRECT_URL ?? process.env.DATABASE_URL } })` |
 | Generating | `pnpm db:generate --name <snake_case_change>` → `drizzle-kit generate --name …` → `lib/db/migrations/NNNN_<name>.sql` plus `meta/_journal.json` and `meta/NNNN_snapshot.json` (0.31 layout, index prefix). One migration per change set; review the SQL; never edit an applied migration; enum additions go in their own migration; `drizzle-kit push` is not used outside throwaway prototypes |
@@ -923,7 +940,7 @@ Rules: one database per test file (`beforeAll(createTestDb)`, `afterEach(reset)`
 ## 11. Retention and deletion
 
 - **No soft delete.** Seeds are confidential and must be truly removable (FR-SCN-08, NFR-16); every artifact is immutable once complete, so reproducibility never depends on tombstones; and a `deleted_at` filter on every query plus cascade emulation would add risk for a small internal team that already confirms destructive actions.
-- **Delete scenario** (`DELETE /api/scenarios/:id`): a single `delete from scenarios where id = $1`. Postgres cascades remove, in dependency order: `seed_documents`, `entities`, `relations`, `facts`, `worlds` → (`agents`, `communities`, `agent_follows`, seed `posts`), `run_groups` → (`run_events`, `runs` → (`posts`, `reactions`, `exposures`, `agent_states`, `run_rounds`, `narratives`, simulated `agent_follows`, `interviews`, `llm_calls`)), `reports`, `interviews`, `llm_calls`, `job_events`. Nothing referencing the scenario remains. The command refuses with `CONFLICT` while any run is `queued`/`running`, a world is `building`, a report is `generating` or a panel is `running` (cancel first). **(spec decision)**
+- **Delete scenario** (`DELETE /api/scenarios/:id`): a single `delete from scenarios where id = $1`. Postgres cascades remove, in dependency order: `seed_documents`, `entities`, `relations`, `facts`, `worlds` → (`agents`, `communities`, `agent_follows`, seed post templates), `run_groups` → (`run_events`, `runs` → (`posts` including the seed-post copies, `reactions`, `exposures`, `agent_states`, `run_rounds`, `narratives`, simulated `agent_follows`, `interviews`, `llm_calls`)), `reports`, `interviews`, `llm_calls`, `job_events`. Nothing referencing the scenario remains. The command refuses with `CONFLICT` while any run is `queued`/`running`, a world is `building`, a report is `generating` or a panel is `running` (cancel first). **(spec decision)**
 - **Delete seed** (`DELETE /api/seeds/:id`): removes the row; `facts.seed_document_id` becomes null; entity `source_refs` keep the dangling id (UI shows "source deleted"); `knowledge_stale = true` if the scenario was `ready`.
 - Worlds, run groups, reports and interviews are not individually deletable in the MVP (they disappear with their scenario). **(spec decision)**
 - No automatic expiry. Inngest's own run history (24 h on the free plan, 7 days on Pro) is not part of our data; resume relies only on our tables.

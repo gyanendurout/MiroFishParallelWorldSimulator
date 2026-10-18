@@ -75,6 +75,8 @@ export const agentFollows = pgTable(
     unique("follows_uq").on(t.runId, t.followerId, t.followeeId).nullsNotDistinct(),
     index("follows_follower_idx").on(t.worldId, t.followerId),
     index("follows_followee_idx").on(t.worldId, t.followeeId),
+    index("follows_follower_agent_idx").on(t.followerId),
+    index("follows_followee_agent_idx").on(t.followeeId),
     check("follows_no_self", sql`${t.followerId} <> ${t.followeeId}`),
     check("follows_origin_matches_run", sql`(${t.origin} = 'initial') = (${t.runId} is null)`),
   ],

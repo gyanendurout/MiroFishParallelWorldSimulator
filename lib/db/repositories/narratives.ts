@@ -4,6 +4,7 @@ import { RiskAssessmentSchema } from "@/lib/engine/schemas/narrative";
 
 import type { Database } from "../client";
 import { narratives } from "../schema";
+import { parseForWrite } from "./helpers";
 
 export type NarrativeRecord = typeof narratives.$inferSelect;
 export type NewNarrativeRecord = Omit<
@@ -27,7 +28,7 @@ export async function replaceNarratives(
       ...row,
       runId,
       round,
-      risk: row.risk ? RiskAssessmentSchema.parse(row.risk) : null,
+      risk: row.risk ? parseForWrite(RiskAssessmentSchema, row.risk) : null,
     }));
     return tx.insert(narratives).values(values).returning();
   });

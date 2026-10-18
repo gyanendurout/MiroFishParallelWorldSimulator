@@ -2,10 +2,15 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { createRepositories, type Repositories } from "@/lib/db/repositories";
 import { createTestDb, type TestDatabase } from "@/lib/db/test-db";
-import { ConflictError, InvalidStateError, LimitExceededError } from "@/lib/utils/errors";
+import {
+  ConflictError,
+  InvalidStateError,
+  LimitExceededError,
+  ValidationError,
+} from "@/lib/utils/errors";
 import { newId } from "@/lib/utils/ids";
 
-import { makeScenario } from "../helpers/factories";
+import { NOW, makeRunFixture, makeScenario } from "../helpers/factories";
 
 const LIMITS = { maxSeeds: 2, maxSeedChars: 40 };
 
@@ -79,6 +84,41 @@ describe("scenario, seed and knowledge repositories", () => {
 
     expect(page1.map((s) => s.title)).toEqual(["First, edited"]);
     expect(page2.map((s) => s.title)).toEqual(["Second"]);
+  });
+
+  it("keeps the keyset cursor exact when timestamps carry sub-millisecond digits", async () => {
+    const a = await makeScenario(t.db, { title: "A" });
+    const b = await makeScenario(t.db, { title: "B" });
+    // Same millisecond, different microseconds: a JS Date cursor would skip the second row.
+    await t.client.exec(
+      `update scenarios set updated_at = '2026-10-18 09:00:00.123456+00' where id = '${a.id}';
+       update scenarios set updated_at = '2026-10-18 09:00:00.123200+00' where id = '${b.id}';`,
+    );
+
+    const page1 = await repos.scenarios.list({ limit: 1 });
+    const cursor = page1[0];
+    const page2 = cursor
+      ? await repos.scenarios.list({
+          limit: 5,
+          after: { updatedAt: cursor.updatedAt, id: cursor.id },
+        })
+      : [];
+
+    expect([...page1, ...page2].map((s) => s.title).toSorted()).toEqual(["A", "B"]);
+    expect(cursor?.updatedAt.toISOString()).toBe("2026-10-18T09:00:00.123Z");
+  });
+
+  it("rejects JSONB that fails its schema on write with VALIDATION", async () => {
+    const { runs } = await makeRunFixture(t.db);
+    const runId = runs[0]?.id ?? "";
+
+    await expect(makeScenario(t.db, { settings: { populationSize: -5 } })).rejects.toBeInstanceOf(
+      ValidationError,
+    );
+    await expect(repos.runs.mergeProgress(runId, { round: -1 }, NOW)).rejects.toBeInstanceOf(
+      ValidationError,
+    );
+    expect((await repos.runs.findById(runId))?.progress.version).toBe(0);
   });
 
   it("stores seed text with derived stats and enforces duplicates and caps", async () => {

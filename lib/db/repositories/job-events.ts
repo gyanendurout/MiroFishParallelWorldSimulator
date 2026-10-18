@@ -1,6 +1,7 @@
 import { and, asc, eq, gt } from "drizzle-orm";
 
 import type { JobLevel, JobRefType } from "@/lib/engine/schemas/enums";
+import { InternalError } from "@/lib/utils/errors";
 
 import type { Database } from "../client";
 import { jobEvents } from "../schema";
@@ -34,7 +35,7 @@ export async function appendJobEvent(
     .insert(jobEvents)
     .values({ ...event, data: boundedData(event.data) })
     .returning();
-  if (!row) throw new Error("job_events insert returned no row");
+  if (!row) throw new InternalError("The job event could not be recorded.");
   return row;
 }
 

@@ -36,6 +36,44 @@ const DATA_MODEL_TABLES = [
   "worlds",
 ];
 
+/** Foreign keys that cascades and lookups filter on; each leads an index (T1.1 review I-3). */
+const INDEXED_FOREIGN_KEYS = [
+  "agent_follows.followee_id",
+  "agent_follows.follower_id",
+  "agent_states.agent_id",
+  "exposures.agent_id",
+  "facts.seed_document_id",
+  "posts.author_agent_id",
+  "posts.origin_post_id",
+  "reactions.agent_id",
+  "reactions.post_id",
+  "relations.source_entity_id",
+  "relations.target_entity_id",
+];
+
+const DESCENDING_INDEXES = [
+  "entities_salience_idx",
+  "exposures_agent_idx",
+  "facts_salience_idx",
+  "interviews_group_idx",
+  "llm_calls_created_idx",
+  "posts_run_seq_idx",
+  "reports_scenario_idx",
+  "run_groups_scenario_idx",
+  "scenarios_updated_idx",
+  "worlds_scenario_idx",
+];
+
+const COST_TABLES = [
+  "interviews",
+  "llm_calls",
+  "reports",
+  "run_groups",
+  "run_rounds",
+  "runs",
+  "worlds",
+];
+
 function committedMigrationCount(): number {
   const journalPath = path.join(MIGRATIONS_FOLDER, "meta", "_journal.json");
   return (JSON.parse(readFileSync(journalPath, "utf8")) as Journal).entries.length;
@@ -69,6 +107,50 @@ describe("test database (in-memory PGlite + committed migrations)", () => {
 
     expect(result.rows.map((row) => row.name)).toEqual(DATA_MODEL_TABLES);
     expect(result.rows.every((row) => row.rls)).toBe(true);
+  });
+
+  it("stores every domain timestamp with millisecond precision, so JS Dates round-trip", async () => {
+    const { rows } = await testDb.client.query<{ name: string; precision: number }>(
+      `select table_name || '.' || column_name as name, datetime_precision as precision
+       from information_schema.columns
+       where table_schema = 'public' and data_type = 'timestamp with time zone'
+         and table_name <> 'app_meta'`,
+    );
+
+    expect(rows.length).toBeGreaterThanOrEqual(40);
+    expect(rows.filter((row) => row.precision !== 3)).toEqual([]);
+  });
+
+  it("declares descending index keys NULLS FIRST, so ORDER BY ... DESC can use them", async () => {
+    const { rows } = await testDb.client.query<{ name: string; definition: string }>(
+      `select indexname as name, indexdef as definition from pg_indexes
+       where schemaname = 'public' and indexdef like '% DESC%'`,
+    );
+
+    expect(rows.map((row) => row.name).toSorted()).toEqual(DESCENDING_INDEXES);
+    expect(rows.filter((row) => row.definition.includes("NULLS LAST"))).toEqual([]);
+  });
+
+  it("indexes the foreign key columns that cascades and lookups filter on", async () => {
+    const { rows } = await testDb.client.query<{ key: string }>(
+      `select t.relname || '.' || a.attname as key from pg_index i
+       join pg_class t on t.oid = i.indrelid
+       join pg_attribute a on a.attrelid = t.oid and a.attnum = i.indkey[0]
+       where t.relnamespace = 'public'::regnamespace`,
+    );
+    const leading = new Set(rows.map((row) => row.key));
+
+    expect(INDEXED_FOREIGN_KEYS.filter((key) => !leading.has(key))).toEqual([]);
+  });
+
+  it("guards every cost column with a check constraint", async () => {
+    const { rows } = await testDb.client.query<{ name: string }>(
+      "select conname as name from pg_constraint where contype = 'c' and conname like '%cost_ck'",
+    );
+
+    expect(rows.map((row) => row.name).toSorted()).toEqual(
+      COST_TABLES.map((table) => `${table}_cost_ck`),
+    );
   });
 
   it("inserts and selects app_meta rows with jsonb values and timestamps", async () => {

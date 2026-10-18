@@ -1,6 +1,6 @@
-import { index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { index, integer, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
 
-import { createdAt, id, textList } from "./columns";
+import { createdAt, id, textList, timestampMs } from "./columns";
 import { seedKind } from "./enums";
 import { scenarios } from "./scenarios";
 
@@ -18,7 +18,7 @@ export const seedDocuments = pgTable(
     mimeType: text(),
     sourceUrl: text(),
     finalUrl: text(),
-    fetchedAt: timestamp({ withTimezone: true }),
+    fetchedAt: timestampMs(),
     byteSize: integer(),
     charCount: integer().notNull(),
     wordCount: integer().notNull(),
@@ -26,7 +26,7 @@ export const seedDocuments = pgTable(
     contentText: text().notNull(),
     contentHash: text().notNull(),
     parseWarnings: textList(),
-    extractedAt: timestamp({ withTimezone: true }),
+    extractedAt: timestampMs(),
     createdAt: createdAt(),
   },
   (t) => [

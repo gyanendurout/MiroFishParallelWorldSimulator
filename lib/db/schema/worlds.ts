@@ -7,7 +7,6 @@ import {
   pgTable,
   smallint,
   text,
-  timestamp,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -16,7 +15,7 @@ import type { ErrorInfo, JobProgress } from "@/lib/engine/schemas/common";
 import type { PopulationSpec } from "@/lib/engine/schemas/population";
 import type { WorldStats } from "@/lib/engine/schemas/world";
 
-import { createdAt, id, updatedAt, usd } from "./columns";
+import { costCheck, createdAt, id, timestampMs, updatedAt, usd } from "./columns";
 import { worldSpecSource, worldStatus } from "./enums";
 import { scenarios } from "./scenarios";
 
@@ -49,14 +48,15 @@ export const worlds = pgTable(
     costUsd: usd(),
     error: jsonb().$type<ErrorInfo>(),
     requestId: uuid(),
-    builtAt: timestamp({ withTimezone: true }),
+    builtAt: timestampMs(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
-    index("worlds_scenario_idx").on(t.scenarioId, t.createdAt.desc()),
+    index("worlds_scenario_idx").on(t.scenarioId, t.createdAt.desc().nullsFirst()),
     uniqueIndex("worlds_request_uq")
       .on(t.requestId)
       .where(sql`${t.requestId} is not null`),
+    costCheck("worlds", t.costUsd),
   ],
 ).enableRLS();

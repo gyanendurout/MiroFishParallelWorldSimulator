@@ -10,7 +10,6 @@ import {
   primaryKey,
   smallint,
   text,
-  timestamp,
   unique,
   uniqueIndex,
   uuid,
@@ -24,7 +23,16 @@ import type { RunProgress } from "@/lib/engine/schemas/progress";
 import type { RunConfig, Variant } from "@/lib/engine/schemas/run";
 
 import { agents } from "./agents";
-import { createdAt, id, textList, updatedAt, usd, uuidList } from "./columns";
+import {
+  costCheck,
+  createdAt,
+  id,
+  textList,
+  timestampMs,
+  updatedAt,
+  usd,
+  uuidList,
+} from "./columns";
 import {
   eventAuthorKind,
   llmCallStatus,
@@ -64,17 +72,18 @@ export const runGroups = pgTable(
     clonedFromId: uuid().references((): AnyPgColumn => runGroups.id, { onDelete: "set null" }),
     error: jsonb().$type<ErrorInfo>(),
     requestId: uuid(),
-    startedAt: timestamp({ withTimezone: true }),
-    completedAt: timestamp({ withTimezone: true }),
+    startedAt: timestampMs(),
+    completedAt: timestampMs(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
-    index("run_groups_scenario_idx").on(t.scenarioId, t.createdAt.desc()),
+    index("run_groups_scenario_idx").on(t.scenarioId, t.createdAt.desc().nullsFirst()),
     index("run_groups_world_idx").on(t.worldId),
     uniqueIndex("run_groups_request_uq")
       .on(t.requestId)
       .where(sql`${t.requestId} is not null`),
+    costCheck("run_groups", t.costUsd),
   ],
 ).enableRLS();
 
@@ -107,15 +116,15 @@ export const runs = pgTable(
     currentRound: smallint().notNull().default(0),
     totalRounds: smallint().notNull(),
     cancelRequested: boolean().notNull().default(false),
-    dispatchedAt: timestamp({ withTimezone: true }),
+    dispatchedAt: timestampMs(),
     dispatchCount: smallint().notNull().default(0),
     progress: jsonb().$type<RunProgress>().notNull(),
     costUsd: usd(),
     llmCallCount: integer().notNull().default(0),
     digest: text(),
     error: jsonb().$type<ErrorInfo>(),
-    startedAt: timestamp({ withTimezone: true }),
-    completedAt: timestamp({ withTimezone: true }),
+    startedAt: timestampMs(),
+    completedAt: timestampMs(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -125,6 +134,7 @@ export const runs = pgTable(
       .on(t.status, t.dispatchedAt)
       .where(sql`${t.status} in ('queued', 'running')`),
     index("runs_world_idx").on(t.worldId),
+    costCheck("runs", t.costUsd),
   ],
 ).enableRLS();
 
@@ -204,6 +214,7 @@ export const agentStates = pgTable(
   (t) => [
     primaryKey({ name: "agent_states_pk", columns: [t.runId, t.agentId, t.round] }),
     index("agent_states_round_idx").on(t.runId, t.round),
+    index("agent_states_agent_idx").on(t.agentId),
   ],
 ).enableRLS();
 
@@ -222,11 +233,14 @@ export const runRounds = pgTable(
     llmCalls: integer().notNull().default(0),
     costUsd: usd(),
     metrics: jsonb().$type<RoundMetrics>(),
-    startedAt: timestamp({ withTimezone: true }),
-    settledAt: timestamp({ withTimezone: true }),
+    startedAt: timestampMs(),
+    settledAt: timestampMs(),
     createdAt: createdAt(),
   },
-  (t) => [primaryKey({ name: "run_rounds_pk", columns: [t.runId, t.round] })],
+  (t) => [
+    primaryKey({ name: "run_rounds_pk", columns: [t.runId, t.round] }),
+    costCheck("run_rounds", t.costUsd),
+  ],
 ).enableRLS();
 
 /** DATA_MODEL.md section 4.18: narratives and emerging risks. */

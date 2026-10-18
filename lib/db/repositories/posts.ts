@@ -1,17 +1,4 @@
-import {
-  and,
-  asc,
-  between,
-  desc,
-  eq,
-  gt,
-  inArray,
-  isNull,
-  lt,
-  or,
-  sql,
-  type SQL,
-} from "drizzle-orm";
+import { and, asc, between, desc, eq, gt, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 
 import type { Platform } from "@/lib/engine/schemas/enums";
 
@@ -39,6 +26,7 @@ const POST_CONTENT_COLUMNS = [
   "parentPostId",
   "rootPostId",
   "quotedPostId",
+  "originPostId",
   "title",
   "content",
   "sentiment",
@@ -78,35 +66,56 @@ export async function getPostsByIds(db: Database, ids: readonly string[]): Promi
     .orderBy(asc(posts.seq));
 }
 
+export type PostOrder = "asc" | "desc";
 export interface PostQuery {
   readonly runId: string;
   readonly round?: number;
   readonly platform?: Platform;
   readonly segmentId?: string;
-  readonly afterSeq?: number;
-  readonly beforeSeq?: number;
+  /** Forum community slug. */
+  readonly community?: string;
+  /** Thread mode: the root post and every reply under it (`order: "asc"` reads it top-down). */
+  readonly threadId?: string;
+  /** seq order, newest first by default (API.md R21). */
+  readonly order?: PostOrder;
+  /** Keyset cursor: rows strictly past this seq in `order` direction (seq is unique per run). */
+  readonly cursorSeq?: number;
   readonly limit: number;
 }
 
-/** The post browser and live feed (API R21): newest first, filtered, keyset by seq. */
+const seqCursor = (order: PostOrder, cursorSeq: number | undefined): SQL | undefined => {
+  if (cursorSeq === undefined) return undefined;
+  return order === "asc" ? gt(posts.seq, cursorSeq) : lt(posts.seq, cursorSeq);
+};
+
+/** The post browser (API R21): filters AND-ed, seq order, keyset by seq. */
 export async function listPosts(db: Database, query: PostQuery): Promise<PostRecord[]> {
+  const order = query.order ?? "desc";
+  const thread = query.threadId
+    ? or(eq(posts.id, query.threadId), eq(posts.rootPostId, query.threadId))
+    : undefined;
   const conditions = [
     eq(posts.runId, query.runId),
     query.round === undefined ? undefined : eq(posts.round, query.round),
     query.platform ? eq(posts.platform, query.platform) : undefined,
     query.segmentId ? eq(posts.authorSegmentId, query.segmentId) : undefined,
-    query.afterSeq === undefined ? undefined : gt(posts.seq, query.afterSeq),
-    query.beforeSeq === undefined ? undefined : lt(posts.seq, query.beforeSeq),
+    query.community ? eq(posts.communitySlug, query.community) : undefined,
+    thread,
+    seqCursor(order, query.cursorSeq),
   ].filter((condition): condition is SQL => condition !== undefined);
   return db
     .select()
     .from(posts)
     .where(and(...conditions))
-    .orderBy(desc(posts.seq))
+    .orderBy(order === "asc" ? asc(posts.seq) : desc(posts.seq))
     .limit(query.limit);
 }
 
-/** Feed and forum candidates (ENGINE.md section 8): run posts of a round window plus the seed posts. */
+/**
+ * Feed and forum candidates (ENGINE.md section 8): the run's own posts of a round window. Seed posts
+ * are materialised per run at `init` (round 0 copies, DATA_MODEL.md section 4.13), so the world-level
+ * templates (run_id null) are never candidates.
+ */
 export async function listRunPostsInRounds(
   db: Database,
   window: {
@@ -116,12 +125,17 @@ export async function listRunPostsInRounds(
     readonly toRound: number;
   },
 ): Promise<PostRecord[]> {
-  const runPosts = and(
-    eq(posts.runId, window.runId),
-    between(posts.round, window.fromRound, window.toRound),
-  );
-  const seedPosts = and(eq(posts.worldId, window.worldId), isNull(posts.runId));
-  return db.select().from(posts).where(or(runPosts, seedPosts)).orderBy(asc(posts.seq));
+  return db
+    .select()
+    .from(posts)
+    .where(
+      and(
+        eq(posts.worldId, window.worldId),
+        eq(posts.runId, window.runId),
+        between(posts.round, window.fromRound, window.toRound),
+      ),
+    )
+    .orderBy(asc(posts.seq));
 }
 
 /** A second like of the same post by the same agent is a no-op (reactions_uq). */
@@ -187,45 +201,67 @@ export async function listRecentExposures(
 
 /**
  * Engagement counters recomputed from rows, never incremented, so retries cannot double count
- * (ENGINE.md section 12.3): E = likes + 2 replies + 3 reposts + 3 quotes.
+ * (ENGINE.md section 12.3): E = likes + 2 replies + 3 reposts + 3 quotes. Everything is scoped to
+ * `runId`: rows of other runs and world-level seed posts (run_id null) are neither counted nor written.
  */
 export async function recountPostCounters(
   db: Database,
   runId: string,
   postIds: readonly string[],
 ): Promise<void> {
-  if (postIds.length === 0) return;
-  const likes = sql`(select count(*) from ${reactions} r where r.post_id = ${posts.id} and r.run_id = ${runId})::int`;
-  const replies = sql`(select count(*) from ${posts} c where c.parent_post_id = ${posts.id})::int`;
-  const reposts = sql`(select count(*) from ${posts} c where c.quoted_post_id = ${posts.id} and c.kind = 'repost')::int`;
-  const quotes = sql`(select count(*) from ${posts} c where c.quoted_post_id = ${posts.id} and c.kind = 'quote')::int`;
-  const seen = sql`(select count(*) from ${exposures} e where e.run_id = ${runId} and (${posts.id} = any(e.post_ids) or ${posts.id} = any(e.thread_ids) or ${posts.id} = any(e.seen_reply_ids)))::int`;
   for (const part of chunk(postIds)) {
-    await db
-      .update(posts)
-      .set({
-        likeCount: likes,
-        replyCount: replies,
-        repostCount: reposts,
-        quoteCount: quotes,
-        exposureCount: seen,
-      })
-      .where(inArray(posts.id, part));
-    await db
-      .update(posts)
-      .set({
-        engagement: sql`${posts.likeCount} + 2 * ${posts.replyCount} + 3 * ${posts.repostCount} + 3 * ${posts.quoteCount}`,
-      })
-      .where(inArray(posts.id, part));
+    const ids = sql.join(
+      part.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    );
+    await db.execute(sql`
+      with target as (select id from posts where run_id = ${runId} and id in (${ids})),
+      likes as (
+        select r.post_id as id, count(*)::int as n from reactions r
+        where r.run_id = ${runId} and r.post_id in (select id from target) group by r.post_id),
+      replies as (
+        select c.parent_post_id as id, count(*)::int as n from posts c
+        where c.run_id = ${runId} and c.parent_post_id in (select id from target) group by c.parent_post_id),
+      quoted as (
+        select c.quoted_post_id as id,
+          count(*) filter (where c.kind = 'repost')::int as reposts,
+          count(*) filter (where c.kind = 'quote')::int as quotes
+        from posts c where c.run_id = ${runId} and c.quoted_post_id in (select id from target) group by c.quoted_post_id),
+      seen as (
+        select x.id, count(distinct (e.round, e.agent_id))::int as n
+        from exposures e
+        cross join lateral unnest(e.post_ids || e.thread_ids || e.seen_reply_ids) as x(id)
+        where e.run_id = ${runId} and x.id in (select id from target) group by x.id)
+      update posts p set
+        like_count = coalesce(l.n, 0),
+        reply_count = coalesce(rp.n, 0),
+        repost_count = coalesce(q.reposts, 0),
+        quote_count = coalesce(q.quotes, 0),
+        exposure_count = coalesce(s.n, 0),
+        engagement = coalesce(l.n, 0) + 2 * coalesce(rp.n, 0) + 3 * coalesce(q.reposts, 0) + 3 * coalesce(q.quotes, 0)
+      from target t
+      left join likes l on l.id = t.id
+      left join replies rp on rp.id = t.id
+      left join quoted q on q.id = t.id
+      left join seen s on s.id = t.id
+      where p.id = t.id and p.run_id = ${runId}`);
   }
 }
 
-/** Forum hot scores are computed by the engine (ENGINE.md section 8.3) and stored here. */
+/**
+ * Forum hot scores are computed by the engine (ENGINE.md section 8.3) and stored in one statement,
+ * for the run's own posts only. Ids and scores travel as two array literals (one parameter each).
+ */
 export async function setHotScores(
   db: Database,
+  runId: string,
   scores: readonly { readonly id: string; readonly hotScore: number }[],
 ): Promise<void> {
-  for (const score of scores) {
-    await db.update(posts).set({ hotScore: score.hotScore }).where(eq(posts.id, score.id));
-  }
+  if (scores.length === 0) return;
+  const ids = `{${scores.map((score) => score.id).join(",")}}`;
+  const values = `{${scores.map((score) => String(score.hotScore)).join(",")}}`;
+  await db.execute(sql`
+    update posts p set hot_score = s.hot_score
+    from unnest(${ids}::uuid[], ${values}::float8[]) as s(id, hot_score)
+    where p.id = s.id and p.run_id = ${runId}`);
 }

@@ -9,7 +9,7 @@ import { NotFoundError } from "@/lib/utils/errors";
 import type { Database } from "../client";
 import { appMeta, runs } from "../schema";
 import { RUN_TRANSITIONS, TERMINAL_RUN_STATUSES, assertTransition } from "../transitions";
-import { firstOrThrow } from "./helpers";
+import { assertSpend, firstOrThrow, parseForWrite } from "./helpers";
 import { appendStatusChange } from "./job-events";
 
 export type RunRecord = typeof runs.$inferSelect;
@@ -39,8 +39,8 @@ export async function insertRuns(
   if (rows.length === 0) return [];
   const checked = rows.map((row) => ({
     ...row,
-    config: RunConfigSchema.parse(row.config),
-    progress: RunProgressSchema.parse(row.progress),
+    config: parseForWrite(RunConfigSchema, row.config),
+    progress: parseForWrite(RunProgressSchema, row.progress),
   }));
   return db.insert(runs).values(checked).returning();
 }
@@ -113,7 +113,7 @@ export async function mergeRunProgress(
       .for("update");
     if (!current) throw new NotFoundError("Run");
     if (TERMINAL_RUN_STATUSES.includes(current.status)) return null;
-    const progress = RunProgressSchema.parse({
+    const progress = parseForWrite(RunProgressSchema, {
       ...current.progress,
       ...patch,
       version: current.progress.version + 1,
@@ -150,6 +150,8 @@ export async function addRunCost(
   runId: string,
   delta: { readonly costUsd: number; readonly llmCalls: number },
 ): Promise<void> {
+  assertSpend(delta.costUsd, "run cost");
+  assertSpend(delta.llmCalls, "call count");
   await db
     .update(runs)
     .set({

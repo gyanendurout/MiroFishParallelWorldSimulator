@@ -165,7 +165,7 @@ pnpm install
 pnpm dev              # http://localhost:3000 · PGlite in ./.data/pglite, migrated on first use · mock provider · inline driver
 pnpm seed:examples    # optional; the dashboard's "Load examples" does the same
 ```
-No `.env` file is needed (FR-MOCK-04); the masthead shows the mock banner. Reset the local database with `pnpm db:reset` after stopping `pnpm dev`. PGlite allows one process per data directory: stop `pnpm dev` before `pnpm db:studio` or any script that opens the database, or point the second process at another `PGLITE_DIR`.
+No `.env` file is needed (FR-MOCK-04); the masthead shows the mock banner. Reset the local database with `pnpm db:reset` after stopping `pnpm dev`. A PGlite directory created before 2026-10-19 needs that reset once: the pre-release migration `0001_domain_schema` was regenerated before the first release, and an old directory cannot apply the new file (the first start fails with a "PGlite migration failed" error). PGlite allows one process per data directory: stop `pnpm dev` before `pnpm db:studio` or any script that opens the database, or point the second process at another `PGLITE_DIR`.
 
 ### 11.2 Full fidelity (real services)
 Use a Supabase **development** project (never production) and put this in `.env.local`:

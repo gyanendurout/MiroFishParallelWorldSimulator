@@ -12,6 +12,8 @@ pnpm install && pnpm dev
 
 Open http://localhost:3000. With no configuration the app uses an embedded PGlite database in `./.data/pglite`, the inline job driver and the mock AI provider; http://localhost:3000/api/health shows which drivers are active. To use a real provider or database, copy `.env.example` to `.env.local` and set the variables you need (every variable is documented there and validated in `lib/config/env.ts`).
 
+If `./.data/pglite` was created before 2026-10-19, run `pnpm db:reset` once with `pnpm dev` stopped: the pre-release domain migration was regenerated, and an old directory cannot apply the new one.
+
 To run jobs through Inngest locally, start the Dev Server with `pnpm inngest:dev` and the app with `pnpm dev:inngest` in a second terminal.
 
 ## Scripts

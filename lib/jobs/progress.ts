@@ -40,11 +40,11 @@ async function resolveRefs(repos: Repositories, subject: JobSubject): Promise<Su
       };
     case "report":
       return {
-        scenarioId: (await repos.reports.findById(subject.id))?.scenarioId ?? missing(),
+        scenarioId: (await repos.reports.findHeader(subject.id))?.scenarioId ?? missing(),
         runId: null,
       };
     case "interview": {
-      const interview = (await repos.interviews.findById(subject.id)) ?? missing();
+      const interview = (await repos.interviews.findHeader(subject.id)) ?? missing();
       return { scenarioId: interview.scenarioId, runId: interview.runId };
     }
   }
@@ -85,7 +85,7 @@ async function updateJobProgress(
       return;
     }
     case "report": {
-      const report = await repos.reports.findById(subject.id);
+      const report = await repos.reports.findHeader(subject.id);
       if (report && (report.status === "queued" || report.status === "generating"))
         await repos.reports.update(subject.id, {
           progress: merged(report.progress, patch, now),
@@ -93,7 +93,7 @@ async function updateJobProgress(
       return;
     }
     case "interview": {
-      const interview = await repos.interviews.findById(subject.id);
+      const interview = await repos.interviews.findHeader(subject.id);
       if (interview && (interview.status === "queued" || interview.status === "running"))
         await repos.interviews.update(subject.id, {
           progress: merged(interview.progress, patch, now),

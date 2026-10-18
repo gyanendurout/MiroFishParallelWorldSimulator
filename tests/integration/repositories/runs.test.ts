@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { createRepositories, type Repositories } from "@/lib/db/repositories";
 import { createTestDb, type TestDatabase } from "@/lib/db/test-db";
+import { ConflictError, ValidationError } from "@/lib/utils/errors";
 
 import {
   BASE_SEED,
@@ -150,5 +151,50 @@ describe("world, agent and run repositories", () => {
     expect(
       Math.abs(ledger.costUsd - ((await repos.runs.findById(run.id))?.costUsd ?? 0)),
     ).toBeLessThan(0.0001);
+  });
+
+  it("rejects NaN, negative and infinite spend deltas, and the database refuses them too", async () => {
+    const { world, runs } = await makeRunFixture(t.db);
+    const runId = runs[0]?.id ?? "";
+
+    for (const bad of [Number.NaN, -0.01, Number.POSITIVE_INFINITY]) {
+      await expect(repos.runs.addCost(runId, { costUsd: bad, llmCalls: 1 })).rejects.toBeInstanceOf(
+        ValidationError,
+      );
+      await expect(repos.worlds.addCost(world.id, bad)).rejects.toBeInstanceOf(ValidationError);
+    }
+    await expect(repos.runs.addCost(runId, { costUsd: 0.1, llmCalls: -1 })).rejects.toBeInstanceOf(
+      ValidationError,
+    );
+    await expect(t.client.query("update runs set cost_usd = -1")).rejects.toThrow(/runs_cost_ck/);
+    await expect(t.client.query("update worlds set cost_usd = 'NaN'")).rejects.toThrow(
+      /worlds_cost_ck/,
+    );
+    expect(await repos.runs.findById(runId)).toMatchObject({ costUsd: 0, llmCallCount: 0 });
+    expect((await repos.worlds.findById(world.id))?.costUsd).toBe(0);
+  });
+
+  it("recomputes the group status atomically even without a caller transaction", async () => {
+    const { group, runs } = await makeRunFixture(t.db);
+    for (const run of runs) {
+      await repos.runs.transition(run.id, "running");
+      await repos.runs.transition(run.id, "completed");
+    }
+
+    const results = await Promise.all([
+      repos.runGroups.recomputeStatus(group.id),
+      repos.runGroups.recomputeStatus(group.id),
+    ]);
+    const events = await repos.jobEvents.list({ refType: "run_group", refId: group.id, limit: 10 });
+
+    expect(results.filter((r) => r.changed)).toHaveLength(1);
+    expect(events.map((e) => e.data)).toEqual([{ from: "queued", to: "completed" }]);
+  });
+
+  it("refuses to clear a world's population while run groups use it", async () => {
+    const { world } = await makeRunFixture(t.db);
+
+    await expect(repos.worlds.clearPopulation(world.id)).rejects.toBeInstanceOf(ConflictError);
+    expect(await repos.agents.listByWorld(world.id)).toHaveLength(4);
   });
 });

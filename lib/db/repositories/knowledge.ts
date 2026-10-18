@@ -5,7 +5,7 @@ import { SourceRefSchema } from "@/lib/engine/schemas/knowledge";
 
 import type { Database } from "../client";
 import { entities, facts, relations } from "../schema";
-import { chunk } from "./helpers";
+import { chunk, parseForWrite } from "./helpers";
 
 export type EntityRecord = typeof entities.$inferSelect;
 export type RelationRecord = typeof relations.$inferSelect;
@@ -37,14 +37,20 @@ export async function replaceKnowledge(
     await tx.delete(entities).where(eq(entities.scenarioId, scenarioId));
     for (const part of chunk(
       owned(
-        graph.entities.map((e) => ({ ...e, sourceRefs: sourceRefs.parse(e.sourceRefs ?? []) })),
+        graph.entities.map((e) => ({
+          ...e,
+          sourceRefs: parseForWrite(sourceRefs, e.sourceRefs ?? []),
+        })),
       ),
     )) {
       await tx.insert(entities).values(part);
     }
     for (const part of chunk(
       owned(
-        graph.relations.map((r) => ({ ...r, sourceRefs: sourceRefs.parse(r.sourceRefs ?? []) })),
+        graph.relations.map((r) => ({
+          ...r,
+          sourceRefs: parseForWrite(sourceRefs, r.sourceRefs ?? []),
+        })),
       ),
     )) {
       await tx.insert(relations).values(part);

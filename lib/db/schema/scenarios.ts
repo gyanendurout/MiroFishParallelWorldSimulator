@@ -43,7 +43,7 @@ export const scenarios = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    index("scenarios_updated_idx").on(t.updatedAt.desc()),
+    index("scenarios_updated_idx").on(t.updatedAt.desc().nullsFirst()),
     uniqueIndex("scenarios_example_key_uq")
       .on(t.exampleKey)
       .where(sql`${t.exampleKey} is not null`),

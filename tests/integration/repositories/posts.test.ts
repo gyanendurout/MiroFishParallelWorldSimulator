@@ -1,10 +1,16 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { createRepositories, type NewPostRecord, type Repositories } from "@/lib/db/repositories";
+import {
+  createRepositories,
+  type NewPostRecord,
+  type PostQuery,
+  type Repositories,
+} from "@/lib/db/repositories";
 import { createTestDb, type TestDatabase } from "@/lib/db/test-db";
 import { InvalidStateError } from "@/lib/utils/errors";
+import { newId } from "@/lib/utils/ids";
 
-import { makeRunFixture } from "../helpers/factories";
+import { agentRow, makeRunFixture } from "../helpers/factories";
 
 const post = (
   worldId: string,
@@ -24,6 +30,77 @@ const post = (
   mentionsSubject: false,
   ...overrides,
 });
+
+const STATE = {
+  awareness: 0.5,
+  sentiment: 0.1,
+  intent: 0.2,
+  confidence: 0.5,
+  stanceText: "ok",
+  aware: true,
+  shadowAwareness: 0.5,
+  shadowSentiment: 0.1,
+  shadowIntent: 0.2,
+};
+
+type RunFixture = Awaited<ReturnType<typeof makeRunFixture>>;
+
+const exposure = (runId: string, agentId: string, postIds: string[], threadIds: string[] = []) => ({
+  runId,
+  round: 1,
+  agentId,
+  postIds,
+  threadIds,
+  subjectExposed: true,
+});
+
+/** A world template that both replicas also reference, one copy of it per run, and engagement. */
+async function sharedTemplateFixture(repos: Repositories, { world, runs, agents }: RunFixture) {
+  const [runA, runB] = runs.map((r) => r.id);
+  const [a0, a1, a2] = agents.map((a) => a.id);
+  if (!runA || !runB || !a0 || !a1 || !a2) throw new Error("fixture missing");
+  const [template] = await repos.posts.upsertMany([post(world.id, null, 1)]);
+  if (!template) throw new Error("template missing");
+  const seedCopy = { kind: "seed" as const, round: 0, originPostId: template.id };
+  const [copyA, copyB] = await repos.posts.upsertMany([
+    post(world.id, runA, 1, seedCopy),
+    post(world.id, runB, 1, seedCopy),
+  ]);
+  if (!copyA || !copyB) throw new Error("copies missing");
+  const replyTo = (id: string) => ({ kind: "reply" as const, parentPostId: id, rootPostId: id });
+  await repos.posts.upsertMany([
+    post(world.id, runA, 100001, replyTo(copyA.id)),
+    post(world.id, runA, 100005, replyTo(template.id)),
+    post(world.id, runB, 100001, replyTo(template.id)),
+  ]);
+  await repos.posts.upsertReactions([
+    { runId: runA, round: 1, postId: copyA.id, agentId: a1 },
+    { runId: runB, round: 1, postId: copyB.id, agentId: a2 },
+    { runId: runB, round: 1, postId: template.id, agentId: a2 },
+  ]);
+  await repos.posts.upsertExposures([
+    exposure(runA, a0, [copyA.id], [copyA.id]),
+    exposure(runA, a1, [copyA.id, template.id]),
+    exposure(runB, a2, [copyB.id, template.id]),
+  ]);
+  return { runA, runB, ids: [template.id, copyA.id, copyB.id] as const };
+}
+
+/** like, reply, repost, quote, exposure counts and engagement of each post, in the order given. */
+async function counters(repos: Repositories, ids: readonly string[]) {
+  const rows = await repos.posts.findByIds(ids);
+  return ids.map((id) => {
+    const p = rows.find((row) => row.id === id);
+    return [
+      p?.likeCount,
+      p?.replyCount,
+      p?.repostCount,
+      p?.quoteCount,
+      p?.exposureCount,
+      p?.engagement,
+    ];
+  });
+}
 
 describe("posts, rounds and agent-state repositories", () => {
   let t: TestDatabase;
@@ -67,12 +144,13 @@ describe("posts, rounds and agent-state repositories", () => {
     ).rejects.toThrow();
   });
 
-  it("returns feed candidates from the round window plus the world's seed posts", async () => {
+  it("returns feed candidates from the run's own round window, its seed copies included", async () => {
     const { world, runs } = await makeRunFixture(t.db);
     const [runA, runB] = runs.map((r) => r.id);
     if (!runA || !runB) throw new Error("runs missing");
+    const [template] = await repos.posts.upsertMany([post(world.id, null, 1)]);
     await repos.posts.upsertMany([
-      post(world.id, null, 1),
+      post(world.id, runA, 1, { kind: "seed", round: 0, originPostId: template?.id }),
       post(world.id, runA, 100001),
       post(world.id, runB, 100001),
       post(world.id, runA, 300001, { round: 3 }),
@@ -86,9 +164,10 @@ describe("posts, rounds and agent-state repositories", () => {
     });
 
     expect(candidates.map((p) => [p.seq, p.runId])).toEqual([
-      [1, null],
+      [1, runA],
       [100001, runA],
     ]);
+    expect(candidates[0]?.originPostId).toBe(template?.id);
   });
 
   it("recounts engagement from rows: likes + 2 replies + 3 reposts + 3 quotes", async () => {
@@ -114,6 +193,89 @@ describe("posts, rounds and agent-state repositories", () => {
       quoteCount: 0,
       engagement: 6,
     });
+  });
+
+  it("recounts only rows of the given run and never writes world-level seed templates", async () => {
+    const { runA, runB, ids } = await sharedTemplateFixture(repos, await makeRunFixture(t.db));
+    const [template, copyA, copyB] = ids;
+
+    await repos.posts.recountCounters(runA, [template, copyA]);
+    await repos.posts.recountCounters(runB, [template, copyB]);
+    const aThenB = await counters(repos, ids);
+    await repos.posts.recountCounters(runB, [template, copyB]);
+    await repos.posts.recountCounters(runA, [template, copyA]);
+
+    expect(await counters(repos, ids)).toEqual(aThenB);
+    expect(aThenB).toEqual([
+      [0, 0, 0, 0, 0, 0],
+      [1, 1, 0, 0, 2, 3],
+      [1, 0, 0, 0, 1, 1],
+    ]);
+  });
+
+  it("filters the post browser by community and thread and pages in either order", async () => {
+    const { world, runs } = await makeRunFixture(t.db);
+    const runId = runs[0]?.id ?? "";
+    const forum = (seq: number, community: string, overrides: Partial<NewPostRecord> = {}) =>
+      post(world.id, runId, seq, { platform: "forum", communitySlug: community, ...overrides });
+    const [root] = await repos.posts.upsertMany([forum(100001, "gear-talk", { title: "Apex?" })]);
+    if (!root) throw new Error("root missing");
+    const reply = { kind: "reply" as const, parentPostId: root.id, rootPostId: root.id };
+    await repos.posts.upsertMany([
+      forum(100005, "value-hunters", { title: "Deals" }),
+      post(world.id, runId, 100009),
+      forum(200001, "gear-talk", reply),
+      forum(200005, "gear-talk", reply),
+    ]);
+    const seqs = async (query: Omit<PostQuery, "runId">) =>
+      (await repos.posts.list({ runId, ...query })).map((p) => p.seq);
+
+    expect(await seqs({ community: "gear-talk", limit: 10 })).toEqual([200005, 200001, 100001]);
+    expect(await seqs({ threadId: root.id, order: "asc", limit: 10 })).toEqual([
+      100001, 200001, 200005,
+    ]);
+    expect(await seqs({ limit: 2 })).toEqual([200005, 200001]);
+    expect(await seqs({ cursorSeq: 200001, limit: 2 })).toEqual([100009, 100005]);
+    expect(await seqs({ order: "asc", cursorSeq: 100005, limit: 2 })).toEqual([100009, 200001]);
+  });
+
+  it("stores hot scores for the run's own posts only", async () => {
+    const { world, runs } = await makeRunFixture(t.db);
+    const [runA, runB] = runs.map((r) => r.id);
+    if (!runA || !runB) throw new Error("runs missing");
+    const [mine, theirs] = await repos.posts.upsertMany([
+      post(world.id, runA, 100001, { platform: "forum", title: "Mine" }),
+      post(world.id, runB, 100001, { platform: "forum", title: "Theirs" }),
+    ]);
+    if (!mine || !theirs) throw new Error("posts missing");
+
+    await repos.posts.setHotScores(runA, [
+      { id: mine.id, hotScore: 2.5 },
+      { id: theirs.id, hotScore: 9 },
+    ]);
+    const stored = new Map(
+      (await repos.posts.findByIds([mine.id, theirs.id])).map((p) => [p.id, p.hotScore]),
+    );
+
+    expect(stored.get(mine.id)).toBe(2.5);
+    expect(stored.get(theirs.id)).toBeNull();
+  });
+
+  it("lists a round's agent states in agent index order, not id order", async () => {
+    const { world, runs } = await makeRunFixture(t.db, { agents: 0 });
+    const runId = runs[0]?.id ?? "";
+    const ids = Array.from({ length: 4 }, () => newId());
+    const byIndex = ids.toReversed();
+    const agents = await repos.agents.upsertMany(
+      byIndex.map((id, index) => agentRow(world.id, index, { id })),
+    );
+    await repos.agentStates.upsertMany(
+      agents.map((agent) => ({ runId, agentId: agent.id, round: 1, ...STATE })),
+    );
+
+    const listed = await repos.agentStates.listByRound(runId, 1);
+
+    expect(listed.map((s) => s.agentId)).toEqual(byIndex);
   });
 
   it("walks rounds pending -> running -> settled and refuses to skip a step", async () => {

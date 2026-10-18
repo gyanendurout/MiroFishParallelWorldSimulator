@@ -23,7 +23,10 @@ import { worlds } from "./worlds";
 
 const postRef = () => uuid().references((): AnyPgColumn => posts.id, { onDelete: "cascade" });
 
-/** DATA_MODEL.md section 4.13: seed posts (run_id null) and simulated posts. */
+/**
+ * DATA_MODEL.md section 4.13: world-level seed templates (run_id null) and run posts. Each run reads
+ * its own copies of the seed posts (round 0, `origin_post_id` = template), so runs never share a row.
+ */
 export const posts = pgTable(
   "posts",
   {
@@ -45,6 +48,8 @@ export const posts = pgTable(
     parentPostId: postRef(),
     rootPostId: postRef(),
     quotedPostId: postRef(),
+    /** Run copies of seed posts: the world-level template they were materialised from. */
+    originPostId: uuid().references((): AnyPgColumn => posts.id, { onDelete: "set null" }),
     /** Forum thread roots only, at most 120 chars (cross-lane addendum G12). */
     title: text(),
     content: text().notNull(),
@@ -65,11 +70,15 @@ export const posts = pgTable(
   (t) => [
     unique("posts_seq_uq").on(t.worldId, t.runId, t.seq).nullsNotDistinct(),
     index("posts_run_round_platform_idx").on(t.runId, t.round, t.platform),
-    index("posts_run_seq_idx").on(t.runId, t.seq.desc()),
+    index("posts_run_seq_idx").on(t.runId, t.seq.desc().nullsFirst()),
     index("posts_run_segment_idx").on(t.runId, t.authorSegmentId, t.round),
     index("posts_root_idx").on(t.rootPostId),
     index("posts_parent_idx").on(t.parentPostId),
+    index("posts_author_idx").on(t.authorAgentId),
     index("posts_quoted_idx").on(t.quotedPostId),
+    index("posts_origin_idx")
+      .on(t.originPostId)
+      .where(sql`${t.originPostId} is not null`),
     uniqueIndex("posts_event_uq")
       .on(t.runId, t.runEventId)
       .where(sql`${t.runEventId} is not null`),
@@ -104,6 +113,8 @@ export const reactions = pgTable(
   (t) => [
     unique("reactions_uq").on(t.runId, t.postId, t.agentId, t.kind),
     index("reactions_run_round_idx").on(t.runId, t.round),
+    index("reactions_post_idx").on(t.postId),
+    index("reactions_agent_idx").on(t.agentId),
   ],
 ).enableRLS();
 
@@ -128,6 +139,7 @@ export const exposures = pgTable(
   },
   (t) => [
     primaryKey({ name: "exposures_pk", columns: [t.runId, t.round, t.agentId] }),
-    index("exposures_agent_idx").on(t.runId, t.agentId, t.round.desc()),
+    index("exposures_agent_fk_idx").on(t.agentId),
+    index("exposures_agent_idx").on(t.runId, t.agentId, t.round.desc().nullsFirst()),
   ],
 ).enableRLS();

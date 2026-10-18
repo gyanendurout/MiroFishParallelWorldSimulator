@@ -9,7 +9,7 @@ import type { ActivityTier } from "@/lib/engine/schemas/enums";
 
 import type { Database } from "../client";
 import { agentFollows, agents, communities } from "../schema";
-import { chunk, excludedSet } from "./helpers";
+import { chunk, excludedSet, parseForWrite } from "./helpers";
 
 export type AgentRecord = typeof agents.$inferSelect;
 export type NewAgentRecord = Omit<typeof agents.$inferInsert, "createdAt">;
@@ -20,9 +20,9 @@ export type NewCommunityRecord = Omit<typeof communities.$inferInsert, "id" | "c
 
 const checkedAgent = (agent: NewAgentRecord): NewAgentRecord => ({
   ...agent,
-  attributes: AgentAttributesSchema.parse(agent.attributes),
-  persona: PersonaProfileSchema.parse(agent.persona),
-  baseline: AgentBaselineSchema.parse(agent.baseline),
+  attributes: parseForWrite(AgentAttributesSchema, agent.attributes),
+  persona: parseForWrite(PersonaProfileSchema, agent.persona),
+  baseline: parseForWrite(AgentBaselineSchema, agent.baseline),
 });
 
 /** Upsert on (world_id, index): a retried agents-batch step overwrites the same rows. */

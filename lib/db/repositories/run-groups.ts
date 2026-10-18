@@ -10,7 +10,7 @@ import { NotFoundError } from "@/lib/utils/errors";
 import type { Database } from "../client";
 import { runEvents, runGroups, runs } from "../schema";
 import { deriveGroupStatus, type RunOutcome } from "../transitions";
-import { firstOrThrow, parseOptional } from "./helpers";
+import { firstOrThrow, parseForWrite, parseOptional } from "./helpers";
 import { appendStatusChange } from "./job-events";
 import { insertRuns, type RunRecord } from "./runs";
 
@@ -42,9 +42,9 @@ const toGroup = (row: RunGroupRow): RunGroupRecord => ({
 
 const checkedGroup = (group: NewRunGroupRecord): NewRunGroupRecord => ({
   ...group,
-  config: RunConfigSchema.parse(group.config),
-  variant: VariantSchema.parse(group.variant),
-  estimate: CostEstimateSchema.parse(group.estimate),
+  config: parseForWrite(RunConfigSchema, group.config),
+  variant: parseForWrite(VariantSchema, group.variant),
+  estimate: parseForWrite(CostEstimateSchema, group.estimate),
 });
 
 /** Plain insert of the group row; commands add replicas and events in the same transaction. */
@@ -147,7 +147,7 @@ export async function updateRunGroup(
   },
 ): Promise<RunGroupRecord> {
   const aggregate = patch.aggregate
-    ? { aggregate: GroupAggregateSchema.parse(patch.aggregate) }
+    ? { aggregate: parseForWrite(GroupAggregateSchema, patch.aggregate) }
     : {};
   const rows = await db
     .update(runGroups)
@@ -167,23 +167,32 @@ export async function recomputeGroupStatus(
   db: Database,
   groupId: string,
 ): Promise<{ group: RunGroupRecord; previous: RunOutcome; changed: boolean }> {
-  const [locked] = await db.select().from(runGroups).where(eq(runGroups.id, groupId)).for("update");
-  if (!locked) throw new NotFoundError("Run group");
-  const replicas = await db
-    .select({ status: runs.status, partialReason: runs.partialReason })
-    .from(runs)
-    .where(eq(runs.runGroupId, groupId));
-  const next = deriveGroupStatus(replicas);
-  const previous: RunOutcome = { status: locked.status, partialReason: locked.partialReason };
-  const changed = next.status !== previous.status || next.partialReason !== previous.partialReason;
-  if (!changed) return { group: toGroup(locked), previous, changed };
-  const rows = await db.update(runGroups).set(next).where(eq(runGroups.id, groupId)).returning();
-  await appendStatusChange(db, {
-    scenarioId: locked.scenarioId,
-    refType: "run_group",
-    refId: groupId,
-    from: previous.status,
-    to: next.status,
+  // Lock, read, write and event are one unit: inside the caller's transaction this is a savepoint and the
+  // lock lasts to the outer commit; on a bare handle it is a transaction of its own.
+  return db.transaction(async (tx) => {
+    const [locked] = await tx
+      .select()
+      .from(runGroups)
+      .where(eq(runGroups.id, groupId))
+      .for("update");
+    if (!locked) throw new NotFoundError("Run group");
+    const replicas = await tx
+      .select({ status: runs.status, partialReason: runs.partialReason })
+      .from(runs)
+      .where(eq(runs.runGroupId, groupId));
+    const next = deriveGroupStatus(replicas);
+    const previous: RunOutcome = { status: locked.status, partialReason: locked.partialReason };
+    const changed =
+      next.status !== previous.status || next.partialReason !== previous.partialReason;
+    if (!changed) return { group: toGroup(locked), previous, changed };
+    const rows = await tx.update(runGroups).set(next).where(eq(runGroups.id, groupId)).returning();
+    await appendStatusChange(tx, {
+      scenarioId: locked.scenarioId,
+      refType: "run_group",
+      refId: groupId,
+      from: previous.status,
+      to: next.status,
+    });
+    return { group: toGroup(firstOrThrow(rows, "Run group")), previous, changed };
   });
-  return { group: toGroup(firstOrThrow(rows, "Run group")), previous, changed };
 }

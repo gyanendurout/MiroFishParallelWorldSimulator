@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { bigint, index, integer, jsonb, pgTable, smallint, text, uuid } from "drizzle-orm/pg-core";
 
-import { createdAt, id, usd } from "./columns";
+import { costCheck, createdAt, id, usd } from "./columns";
 import { jobLevel, jobRefType, llmCallStatus, llmPurpose, llmRole } from "./enums";
 import { interviews } from "./interviews";
 import { reports } from "./reports";
@@ -48,6 +48,8 @@ export const llmCalls = pgTable(
     index("llm_calls_run_idx").on(t.runId, t.createdAt),
     index("llm_calls_ref_idx").on(t.refType, t.refId),
     index("llm_calls_scenario_idx").on(t.scenarioId, t.createdAt),
+    index("llm_calls_created_idx").on(t.createdAt.desc().nullsFirst()),
+    costCheck("llm_calls", t.costUsd),
   ],
 ).enableRLS();
 

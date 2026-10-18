@@ -58,10 +58,13 @@ export async function makeWorld(db: Database, scenarioId: string) {
   });
 }
 
+/** AgentAttributesSchema caps age at 90, so large fixtures stay valid. */
+const MAX_AGENT_AGE = 90;
+
 const agentAttributes = (index: number): NewAgentRecord["attributes"] => ({
   segmentId: index % 2 === 0 ? "REG" : "VALUE",
   isSkeptic: index % 2 === 1,
-  age: 30 + index,
+  age: Math.min(30 + index, MAX_AGENT_AGE),
   region: "US-South",
   incomeBand: "middle",
   experience: "intermediate",

@@ -10,7 +10,7 @@ import type {
 } from "@/lib/engine/schemas/interview";
 
 import { agents } from "./agents";
-import { createdAt, id, updatedAt, usd, uuidList } from "./columns";
+import { costCheck, createdAt, id, updatedAt, usd, uuidList } from "./columns";
 import { interviewKind, interviewStatus } from "./enums";
 import { runGroups, runs } from "./runs";
 import { scenarios } from "./scenarios";
@@ -59,10 +59,11 @@ export const interviews = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    index("interviews_group_idx").on(t.runGroupId, t.createdAt.desc()),
+    index("interviews_group_idx").on(t.runGroupId, t.createdAt.desc().nullsFirst()),
     index("interviews_run_idx").on(t.runId),
     uniqueIndex("interviews_request_uq")
       .on(t.requestId)
       .where(sql`${t.requestId} is not null`),
+    costCheck("interviews", t.costUsd),
   ],
 ).enableRLS();

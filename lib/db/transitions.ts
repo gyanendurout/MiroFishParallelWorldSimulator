@@ -71,13 +71,13 @@ export function assertTransition<S extends string>(
   );
 }
 
+/** Statuses in which a replica no longer runs; only `failed` and `cancelled` resume (DATA_MODEL.md 8.3). */
 export const TERMINAL_RUN_STATUSES: readonly RunStatus[] = [
   "completed",
   "completed_partial",
   "failed",
   "cancelled",
 ];
-export const isTerminalRun = (status: RunStatus): boolean => TERMINAL_RUN_STATUSES.includes(status);
 
 export interface RunOutcome {
   readonly status: RunStatus;

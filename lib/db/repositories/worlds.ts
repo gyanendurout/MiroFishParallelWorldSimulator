@@ -9,12 +9,12 @@ import {
 import type { WorldSpecSource, WorldStatus } from "@/lib/engine/schemas/enums";
 import { PopulationSpecSchema, type PopulationSpec } from "@/lib/engine/schemas/population";
 import { WorldStatsSchema, type WorldStats } from "@/lib/engine/schemas/world";
-import { NotFoundError } from "@/lib/utils/errors";
+import { ConflictError, NotFoundError } from "@/lib/utils/errors";
 
 import type { Database } from "../client";
-import { agents, communities, posts, worlds } from "../schema";
+import { agents, communities, posts, runGroups, worlds } from "../schema";
 import { WORLD_TRANSITIONS, assertTransition } from "../transitions";
-import { firstOrThrow, parseOptional } from "./helpers";
+import { assertSpend, firstOrThrow, parseForWrite, parseOptional } from "./helpers";
 import { appendStatusChange } from "./job-events";
 
 type Row = typeof worlds.$inferSelect;
@@ -62,8 +62,8 @@ const checked = <T extends { spec?: PopulationSpec | null; stats?: WorldStats | 
   value: T,
 ): T => ({
   ...value,
-  ...(value.spec ? { spec: PopulationSpecSchema.parse(value.spec) } : {}),
-  ...(value.stats ? { stats: WorldStatsSchema.parse(value.stats) } : {}),
+  ...(value.spec ? { spec: parseForWrite(PopulationSpecSchema, value.spec) } : {}),
+  ...(value.stats ? { stats: parseForWrite(WorldStatsSchema, value.stats) } : {}),
 });
 
 export async function createWorld(db: Database, input: NewWorldRecord): Promise<WorldRecord> {
@@ -104,6 +104,7 @@ export async function updateWorld(
 
 /** Adds this step's model spend to `worlds.cost_usd` (never recomputed from scratch). */
 export async function addWorldCost(db: Database, id: string, usd: number): Promise<void> {
+  assertSpend(usd, "world cost");
   await db
     .update(worlds)
     .set({ costUsd: sql`${worlds.costUsd} + ${usd}` })
@@ -143,9 +144,30 @@ export async function transitionWorld(
   });
 }
 
-/** Rebuild (DATA_MODEL.md section 8.2): agents (and their follows), communities and seed posts go. */
+/**
+ * Rebuild (DATA_MODEL.md section 8.2): agents (and their follows), communities and seed posts go.
+ * A world with run groups is never cleared (its runs read that population); a rebuild then creates a
+ * new world version instead. The world row lock serialises this with run-group creation.
+ */
 export async function clearWorldPopulation(db: Database, worldId: string): Promise<void> {
   await db.transaction(async (tx) => {
+    const [world] = await tx
+      .select({ id: worlds.id })
+      .from(worlds)
+      .where(eq(worlds.id, worldId))
+      .for("update");
+    if (!world) throw new NotFoundError("World");
+    const [group] = await tx
+      .select({ id: runGroups.id })
+      .from(runGroups)
+      .where(eq(runGroups.worldId, worldId))
+      .limit(1);
+    if (group) {
+      throw new ConflictError(
+        "This world has run groups, so a rebuild creates a new world version instead.",
+        "world_has_run_groups",
+      );
+    }
     await tx.delete(posts).where(and(eq(posts.worldId, worldId), isNull(posts.runId)));
     await tx.delete(communities).where(eq(communities.worldId, worldId));
     await tx.delete(agents).where(eq(agents.worldId, worldId));

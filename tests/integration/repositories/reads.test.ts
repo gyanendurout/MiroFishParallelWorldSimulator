@@ -236,7 +236,7 @@ describe("repository lookups, lists and patches", () => {
       },
     ]);
 
-    await repos.posts.setHotScores([{ id: post?.id ?? "", hotScore: 2.5 }]);
+    await repos.posts.setHotScores(runId, [{ id: post?.id ?? "", hotScore: 2.5 }]);
 
     expect(
       (await repos.runRounds.listRange(runId, { from: 2, to: 3 })).map((r) => r.round),

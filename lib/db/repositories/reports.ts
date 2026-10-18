@@ -25,7 +25,7 @@ import { NotFoundError } from "@/lib/utils/errors";
 import type { Database } from "../client";
 import { reports } from "../schema";
 import { REPORT_TRANSITIONS, assertTransition } from "../transitions";
-import { firstOrThrow, parseJson, parseOptional } from "./helpers";
+import { firstOrThrow, parseForWrite, parseJson, parseOptional } from "./helpers";
 import { appendStatusChange } from "./job-events";
 
 type Row = typeof reports.$inferSelect;
@@ -90,13 +90,15 @@ function checkedPatch(patch: ReportPatch): ReportPatch {
   return {
     ...patch,
     ...(patch.predictions
-      ? { predictions: PredictionSchema.array().parse(patch.predictions) }
+      ? { predictions: parseForWrite(PredictionSchema.array(), patch.predictions) }
       : {}),
-    ...(patch.verdict ? { verdict: VerdictSchema.parse(patch.verdict) } : {}),
-    ...(patch.bottomLine ? { bottomLine: BottomLineSchema.parse(patch.bottomLine) } : {}),
-    ...(patch.evidencePack ? { evidencePack: EvidencePackSchema.parse(patch.evidencePack) } : {}),
-    ...(patch.audit ? { audit: ReportAuditSchema.parse(patch.audit) } : {}),
-    ...(patch.progress ? { progress: JobProgressSchema.parse(patch.progress) } : {}),
+    ...(patch.verdict ? { verdict: parseForWrite(VerdictSchema, patch.verdict) } : {}),
+    ...(patch.bottomLine ? { bottomLine: parseForWrite(BottomLineSchema, patch.bottomLine) } : {}),
+    ...(patch.evidencePack
+      ? { evidencePack: parseForWrite(EvidencePackSchema, patch.evidencePack) }
+      : {}),
+    ...(patch.audit ? { audit: parseForWrite(ReportAuditSchema, patch.audit) } : {}),
+    ...(patch.progress ? { progress: parseForWrite(JobProgressSchema, patch.progress) } : {}),
   };
 }
 
@@ -107,6 +109,28 @@ export async function createReport(db: Database, input: NewReportRecord): Promis
 export async function getReport(db: Database, id: string): Promise<ReportRecord | null> {
   const [row] = await db.select().from(reports).where(eq(reports.id, id));
   return row ? toReport(row) : null;
+}
+
+export interface ReportHeader {
+  readonly id: string;
+  readonly scenarioId: string;
+  readonly status: ReportStatus;
+  readonly progress: JobProgress | null;
+}
+
+/** Id, owner, status and progress only: job progress writes never parse the whole document. */
+export async function getReportHeader(db: Database, id: string): Promise<ReportHeader | null> {
+  const [row] = await db
+    .select({
+      id: reports.id,
+      scenarioId: reports.scenarioId,
+      status: reports.status,
+      progress: reports.progress,
+    })
+    .from(reports)
+    .where(eq(reports.id, id));
+  if (!row) return null;
+  return { ...row, progress: parseOptional(JobProgressSchema, row.progress, "reports.progress") };
 }
 
 export async function findReportByRequestId(
@@ -145,7 +169,7 @@ export async function upsertReportSection(
   id: string,
   section: ReportSection,
 ): Promise<ReportRecord> {
-  const checked = ReportSectionSchema.parse(section);
+  const checked = parseForWrite(ReportSectionSchema, section);
   return db.transaction(async (tx) => {
     const [current] = await tx
       .select({ sections: reports.sections })

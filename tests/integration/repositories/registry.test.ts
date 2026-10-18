@@ -13,22 +13,98 @@ import {
   makeWorld,
 } from "../helpers/factories";
 
-/** The methods API commands call (Phase 3 plan section 1.2); each must be a bound function. */
-const COMMAND_METHODS: Readonly<Record<string, readonly string[]>> = {
-  scenarios: ["insert", "findById", "findByRequestId", "update", "remove"],
-  seeds: ["insert", "findById", "listByScenario", "remove"],
-  worlds: ["insert", "findById", "findByRequestId", "update", "listByScenario"],
-  agents: ["findById"],
-  communities: ["listByWorld"],
-  runGroups: ["insert", "findById", "findByRequestId", "update", "listByScenario"],
-  runs: ["insertMany", "findById", "listByGroup", "update", "countActive"],
+/**
+ * Every registry method (the Phase 1 hand-off plus the T1.1 review's `findHeader` projections), the
+ * keys commands and jobs call; each must be a bound function and nothing else may be registered.
+ */
+const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
+  scenarios: [
+    "insert",
+    "findById",
+    "findByRequestId",
+    "findByExampleKey",
+    "list",
+    "update",
+    "transition",
+    "remove",
+  ],
+  seeds: ["insert", "insertChecked", "findById", "listByScenario", "remove", "markExtracted"],
+  knowledge: ["replace", "listEntities", "listRelations", "listFacts"],
+  worlds: [
+    "insert",
+    "findById",
+    "findByRequestId",
+    "listByScenario",
+    "update",
+    "addCost",
+    "transition",
+    "clearPopulation",
+  ],
+  agents: ["upsertMany", "listByWorld", "findById", "findByIds", "insertFollows", "listFollows"],
+  communities: ["upsertMany", "listByWorld"],
+  runGroups: [
+    "insert",
+    "createWithReplicas",
+    "findById",
+    "findByRequestId",
+    "listByScenario",
+    "update",
+    "recomputeStatus",
+  ],
+  runs: [
+    "insertMany",
+    "findById",
+    "listByGroup",
+    "update",
+    "transition",
+    "mergeProgress",
+    "requestCancel",
+    "isCancelRequested",
+    "addCost",
+    "countActive",
+    "claimDispatchSlots",
+    "listDispatchedQueued",
+  ],
   runEvents: ["insertMany", "listByGroup"],
-  narratives: ["listByRun"],
-  reports: ["insert", "findById", "findByRequestId", "update", "listByScenario"],
-  interviews: ["insert", "findById", "findByRequestId", "update", "listByScenario"],
-  llmCalls: ["lastOutcomes"],
-  jobEvents: ["append", "appendStatus", "listByRun"],
+  runRounds: ["insertPending", "update", "listRange"],
+  agentStates: ["upsertMany", "listByRound", "historyOf"],
+  narratives: ["replaceRound", "listByRun"],
+  posts: [
+    "upsertMany",
+    "findByIds",
+    "list",
+    "listInRounds",
+    "upsertReactions",
+    "upsertExposures",
+    "listRecentExposures",
+    "recountCounters",
+    "setHotScores",
+  ],
+  reports: [
+    "insert",
+    "findById",
+    "findHeader",
+    "findByRequestId",
+    "listByScenario",
+    "update",
+    "upsertSection",
+    "transition",
+  ],
+  interviews: [
+    "insert",
+    "findById",
+    "findHeader",
+    "findByRequestId",
+    "listByScenario",
+    "listByRunGroup",
+    "appendTurns",
+    "update",
+    "transition",
+  ],
+  llmCalls: ["insertMany", "sumByRun", "lastOutcomes"],
+  jobEvents: ["append", "appendStatus", "list", "listByRun"],
 };
+const REGISTRY_METHOD_COUNT = 96;
 
 describe("repository registry (ARCHITECTURE.md section 7.3)", () => {
   let t: TestDatabase;
@@ -41,15 +117,21 @@ describe("repository registry (ARCHITECTURE.md section 7.3)", () => {
   afterEach(() => t.reset());
   afterAll(() => t.close());
 
-  it("binds every method commands call, plus transaction()", () => {
-    const registry = repos as unknown as Record<string, Record<string, unknown>>;
-    const missing = Object.entries(COMMAND_METHODS).flatMap(([aggregate, methods]) =>
-      methods
-        .filter((m) => typeof registry[aggregate]?.[m] !== "function")
-        .map((m) => `${aggregate}.${m}`),
+  it("binds exactly the registry methods, each as a function, plus transaction()", () => {
+    const registry = repos as unknown as Record<string, unknown>;
+    const bound = Object.entries(registry)
+      .filter(([key]) => key !== "transaction")
+      .flatMap(([aggregate, methods]) =>
+        Object.entries(methods as Record<string, unknown>).map(
+          ([name, fn]) => [`${aggregate}.${name}`, typeof fn] as const,
+        ),
+      );
+    const expected = Object.entries(REGISTRY_METHODS).flatMap(([aggregate, methods]) =>
+      methods.map((name) => [`${aggregate}.${name}`, "function"] as const),
     );
 
-    expect(missing).toEqual([]);
+    expect(bound.toSorted()).toEqual(expected.toSorted());
+    expect(bound).toHaveLength(REGISTRY_METHOD_COUNT);
     expect(typeof repos.transaction).toBe("function");
   });
 

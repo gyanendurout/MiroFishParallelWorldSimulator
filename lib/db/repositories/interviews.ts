@@ -22,7 +22,7 @@ import { NotFoundError } from "@/lib/utils/errors";
 import type { Database } from "../client";
 import { interviews } from "../schema";
 import { INTERVIEW_TRANSITIONS, assertTransition } from "../transitions";
-import { firstOrThrow, parseJson, parseOptional } from "./helpers";
+import { firstOrThrow, parseForWrite, parseJson, parseOptional } from "./helpers";
 import { appendStatusChange } from "./job-events";
 
 type Row = typeof interviews.$inferSelect;
@@ -78,7 +78,7 @@ export async function createInterview(
   db: Database,
   input: NewInterviewRecord,
 ): Promise<InterviewRecord> {
-  const panel = input.panel ? { panel: PanelDefinitionSchema.parse(input.panel) } : {};
+  const panel = input.panel ? { panel: parseForWrite(PanelDefinitionSchema, input.panel) } : {};
   return toInterview(
     firstOrThrow(
       await db
@@ -93,6 +93,36 @@ export async function createInterview(
 export async function getInterview(db: Database, id: string): Promise<InterviewRecord | null> {
   const [row] = await db.select().from(interviews).where(eq(interviews.id, id));
   return row ? toInterview(row) : null;
+}
+
+export interface InterviewHeader {
+  readonly id: string;
+  readonly scenarioId: string;
+  readonly runId: string;
+  readonly status: InterviewStatus;
+  readonly progress: JobProgress | null;
+}
+
+/** Id, owners, status and progress only: job progress writes never parse transcripts or answers. */
+export async function getInterviewHeader(
+  db: Database,
+  id: string,
+): Promise<InterviewHeader | null> {
+  const [row] = await db
+    .select({
+      id: interviews.id,
+      scenarioId: interviews.scenarioId,
+      runId: interviews.runId,
+      status: interviews.status,
+      progress: interviews.progress,
+    })
+    .from(interviews)
+    .where(eq(interviews.id, id));
+  if (!row) return null;
+  return {
+    ...row,
+    progress: parseOptional(JobProgressSchema, row.progress, "interviews.progress"),
+  };
 }
 
 export async function findInterviewByRequestId(
@@ -133,7 +163,7 @@ export async function appendChatTurns(
   id: string,
   turns: readonly ChatTurn[],
 ): Promise<InterviewRecord> {
-  const checked = ChatTurnSchema.array().parse(turns);
+  const checked = parseForWrite(ChatTurnSchema.array(), turns);
   return db.transaction(async (tx) => {
     const [current] = await tx
       .select({ transcript: interviews.transcript })
@@ -157,9 +187,11 @@ export async function updateInterview(
 ): Promise<InterviewRecord> {
   const checked = {
     ...patch,
-    ...(patch.answers ? { answers: PanelAnswerRecordSchema.array().parse(patch.answers) } : {}),
-    ...(patch.results ? { results: PanelResultsSchema.parse(patch.results) } : {}),
-    ...(patch.progress ? { progress: JobProgressSchema.parse(patch.progress) } : {}),
+    ...(patch.answers
+      ? { answers: parseForWrite(PanelAnswerRecordSchema.array(), patch.answers) }
+      : {}),
+    ...(patch.results ? { results: parseForWrite(PanelResultsSchema, patch.results) } : {}),
+    ...(patch.progress ? { progress: parseForWrite(JobProgressSchema, patch.progress) } : {}),
   };
   return toInterview(
     firstOrThrow(

@@ -152,14 +152,17 @@ lib/
 │   ├── client.ts · client.test.ts   postgres.js (pooler, prepare false, pool 5) or PGlite (auto-migrated, cached on globalThis)  [S]
 │   ├── paths.ts            MIGRATIONS_FOLDER                                                           [S]
 │   ├── test-db.ts          createTestDb(): isolated in-memory PGlite with the committed migrations     [S]
+│   ├── transitions.ts      state machines of DATA_MODEL.md §8 (canTransition, assertTransition, deriveGroupStatus)
 │   ├── schema/
 │   │   ├── index.ts        barrel re-exporting every schema module (drizzle-kit entry)                [S]
 │   │   ├── app-meta.ts     key/value metadata (example seeding), migration smoke table               [S]
+│   │   ├── columns.ts      shared column builders (id, timestampMs, createdAt, updatedAt, usd, costCheck, arrays)
 │   │   └── <aggregate>.ts  one module per aggregate as named in DATA_MODEL.md §4 (scenarios, seeds, knowledge, worlds, agents, runs, posts, reports, interviews, telemetry), plus enums.ts
-│   ├── migrations/         drizzle-kit SQL + meta/_journal.json, committed, never edited after merge  [S] (0000_init.sql)
+│   ├── migrations/         drizzle-kit SQL + meta/_journal.json, committed, never edited after merge  [S] (0000_init.sql, 0001_domain_schema.sql)
 │   └── repositories/
 │       ├── index.ts        createRepositories(db): one object per aggregate
-│       └── <aggregate>.ts  query modules: scenarios, seed-documents, knowledge, worlds, agents, run-groups, runs, posts, rounds, narratives, reports, interviews, llm-calls, job-events, app-meta
+│       ├── helpers.ts      JSONB parsing (parseForWrite, parseJson), firstOrThrow, chunk, excludedSet, assertSpend
+│       └── <aggregate>.ts  query modules: scenarios, seed-documents, knowledge, worlds, agents, run-groups, runs, posts, rounds, narratives, reports, interviews, llm-calls, job-events
 ├── ai/
 │   ├── provider.ts         AI SDK registry (anthropic, openai, openrouter; real clients built lazily) + mock
 │   ├── structured.ts       structured call: Output.object, explicit maxOutputTokens, repair retry, 429 backoff, llm_calls callback

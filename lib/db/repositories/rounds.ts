@@ -5,9 +5,9 @@ import { RoundMetricsSchema, type RoundMetrics } from "@/lib/engine/schemas/metr
 import { NotFoundError } from "@/lib/utils/errors";
 
 import type { Database } from "../client";
-import { agentStates, runRounds } from "../schema";
+import { agentStates, agents, runRounds } from "../schema";
 import { ROUND_TRANSITIONS, assertTransition } from "../transitions";
-import { chunk, excludedSet, firstOrThrow } from "./helpers";
+import { chunk, excludedSet, firstOrThrow, parseForWrite } from "./helpers";
 
 export type RoundRecord = typeof runRounds.$inferSelect;
 export type AgentStateRecord = typeof agentStates.$inferSelect;
@@ -52,7 +52,9 @@ export async function updateRound(
       .for("update");
     if (!current) throw new NotFoundError(`Round ${round} of the run`);
     if (patch.status) assertTransition("round", ROUND_TRANSITIONS, current.status, patch.status);
-    const metrics = patch.metrics ? { metrics: RoundMetricsSchema.parse(patch.metrics) } : {};
+    const metrics = patch.metrics
+      ? { metrics: parseForWrite(RoundMetricsSchema, patch.metrics) }
+      : {};
     return firstOrThrow(
       await tx
         .update(runRounds)
@@ -127,11 +129,13 @@ export async function listAgentStates(
   runId: string,
   round: number,
 ): Promise<AgentStateRecord[]> {
-  return db
-    .select()
+  const rows = await db
+    .select({ state: agentStates })
     .from(agentStates)
+    .innerJoin(agents, eq(agents.id, agentStates.agentId))
     .where(and(eq(agentStates.runId, runId), eq(agentStates.round, round)))
-    .orderBy(asc(agentStates.agentId));
+    .orderBy(asc(agents.index));
+  return rows.map((row) => row.state);
 }
 
 /** One agent's trajectory, newest round first (interviews, resume, memory). */

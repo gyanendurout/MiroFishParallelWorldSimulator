@@ -2,12 +2,31 @@ import { sql, type SQL } from "drizzle-orm";
 import type { PgTable, PgUpdateSetSource } from "drizzle-orm/pg-core";
 import type { z } from "zod";
 
-import { InternalError, NotFoundError } from "@/lib/utils/errors";
+import { InternalError, NotFoundError, ValidationError } from "@/lib/utils/errors";
 
 /**
- * JSONB is validated at the repository boundary (CONVENTIONS.md section 5): writes are parsed with
- * the strict schema before they reach SQL, reads are parsed again so corrupt rows surface as INTERNAL.
+ * JSONB is validated at the repository boundary (CONVENTIONS.md section 5; which columns are checked
+ * on read, on write or both is listed in DATA_MODEL.md section 1.1). A write that fails its strict
+ * schema is the caller's input error (VALIDATION, 400).
  */
+export function parseForWrite<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  const issues = parsed.error.issues.map((issue) => ({
+    path: issue.path.map(String).join("."),
+    message: issue.message,
+    code: issue.code,
+  }));
+  throw new ValidationError(
+    "The data to store does not match its schema.",
+    { issues },
+    {
+      cause: parsed.error,
+    },
+  );
+}
+
+/** Reads are parsed again so corrupt rows surface as INTERNAL instead of reaching callers. */
 export function parseJson<T>(schema: z.ZodType<T>, value: unknown, where: string): T {
   const parsed = schema.safeParse(value);
   if (parsed.success) return parsed.data;
@@ -51,4 +70,16 @@ export function excludedSet<T extends PgTable>(
 ): PgUpdateSetSource<T> {
   const entries = keys.map((key) => [key, sql.raw(`excluded."${snake(key)}"`)] as const);
   return Object.fromEntries(entries) as Record<string, SQL> as PgUpdateSetSource<T>;
+}
+
+/**
+ * A spend delta (USD or call count) is finite and non-negative: a NaN in numeric(12,6) would make
+ * every cap comparison false. The `<table>_cost_ck` checks refuse the same values in the database.
+ */
+export function assertSpend(value: number, what: string): void {
+  if (Number.isFinite(value) && value >= 0) return;
+  throw new ValidationError(`The ${what} must be a finite, non-negative number.`, {
+    reason: "invalid_amount",
+    field: what,
+  });
 }

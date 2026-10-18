@@ -14,7 +14,7 @@ import { NotFoundError } from "@/lib/utils/errors";
 import type { Database } from "../client";
 import { scenarios } from "../schema";
 import { SCENARIO_TRANSITIONS, assertTransition } from "../transitions";
-import { firstOrThrow, parseJson, parseOptional } from "./helpers";
+import { firstOrThrow, parseForWrite, parseJson, parseOptional } from "./helpers";
 import { appendStatusChange } from "./job-events";
 
 type Row = typeof scenarios.$inferSelect;
@@ -69,7 +69,7 @@ export async function createScenario(
   db: Database,
   input: NewScenarioRecord,
 ): Promise<ScenarioRecord> {
-  const settings = ScenarioSettingsSchema.parse(input.settings ?? {});
+  const settings = parseForWrite(ScenarioSettingsSchema, input.settings ?? {});
   const rows = await db
     .insert(scenarios)
     .values({ ...input, settings })
@@ -137,7 +137,8 @@ export async function updateScenario(
   patch: ScenarioPatch,
 ): Promise<ScenarioRecord> {
   const { settings, ...rest } = patch;
-  const parsed = settings === undefined ? {} : { settings: ScenarioSettingsSchema.parse(settings) };
+  const parsed =
+    settings === undefined ? {} : { settings: parseForWrite(ScenarioSettingsSchema, settings) };
   const rows = await db
     .update(scenarios)
     .set({ ...rest, ...parsed })

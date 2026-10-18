@@ -46,7 +46,7 @@ export const entities = pgTable(
   },
   (t) => [
     unique("entities_scenario_type_name_uq").on(t.scenarioId, t.type, t.normalizedName),
-    index("entities_salience_idx").on(t.scenarioId, t.salience.desc()),
+    index("entities_salience_idx").on(t.scenarioId, t.salience.desc().nullsFirst()),
   ],
 ).enableRLS();
 
@@ -73,6 +73,8 @@ export const relations = pgTable(
   (t) => [
     unique("relations_uq").on(t.scenarioId, t.sourceEntityId, t.targetEntityId, t.type),
     index("relations_scenario_idx").on(t.scenarioId),
+    index("relations_source_idx").on(t.sourceEntityId),
+    index("relations_target_idx").on(t.targetEntityId),
     check("relations_no_self_loop", sql`${t.sourceEntityId} <> ${t.targetEntityId}`),
   ],
 ).enableRLS();
@@ -91,5 +93,8 @@ export const facts = pgTable(
     salience: doublePrecision().notNull(),
     createdAt: createdAt(),
   },
-  (t) => [index("facts_salience_idx").on(t.scenarioId, t.salience.desc())],
+  (t) => [
+    index("facts_salience_idx").on(t.scenarioId, t.salience.desc().nullsFirst()),
+    index("facts_seed_document_idx").on(t.seedDocumentId),
+  ],
 ).enableRLS();
