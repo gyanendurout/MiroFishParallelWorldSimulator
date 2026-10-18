@@ -16,5 +16,6 @@ export * from "./progress";
 export * from "./report";
 export * from "./run";
 export * from "./scenario";
+export * from "./templates";
 export * from "./turn";
 export * from "./world";
