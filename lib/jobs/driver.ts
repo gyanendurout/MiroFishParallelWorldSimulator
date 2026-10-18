@@ -64,7 +64,10 @@ export interface JobDefinition<N extends JobEventName = JobEventName, E = unknow
     progress: ProgressReporter;
     engine: E;
   }): Promise<JobOutcome>;
-  /** After the last attempt: aggregate failed with ErrorInfo, error job event, follow-up transitions. */
+  /**
+   * After the last attempt: aggregate failed with ErrorInfo, follow-up transitions. The driver has
+   * already written the job's single `error` job event; onFailure never writes another.
+   */
   onFailure(ctx: {
     event: JobEvent<N>;
     error: { code: string; message: string };

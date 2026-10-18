@@ -112,6 +112,33 @@ describe("progress reporter and step guards (ARCHITECTURE.md section 7.2)", () =
     ).rejects.toBeInstanceOf(NotFoundError);
   });
 
+  it("logs panel events with the interview's scenario and run", async () => {
+    const { scenario, group, runs } = await makeRunFixture(t.db);
+    const runId = runs[0]?.id ?? "";
+    const panel = await repos.interviews.insert({
+      scenarioId: scenario.id,
+      runGroupId: group.id,
+      runId,
+      kind: "panel",
+      status: "queued",
+      title: "Panel",
+      promptVersion: "panel-answer@1",
+      seed: 1000,
+    });
+
+    await reporter({ kind: "interview", id: panel.id }).log("info", "panel.batch", "Batch done");
+    await reporter({ kind: "interview", id: panel.id }).log("info", "panel.batch", "Batch two");
+
+    const events = await repos.jobEvents.list({ refType: "interview", refId: panel.id, limit: 10 });
+    expect(events.map((e) => [e.scenarioId, e.runId, e.message])).toEqual([
+      [scenario.id, runId, "Batch done"],
+      [scenario.id, runId, "Batch two"],
+    ]);
+    await expect(
+      reporter({ kind: "interview", id: newId() }).log("info", "x", "y"),
+    ).rejects.toBeInstanceOf(NotFoundError);
+  });
+
   it("flags stalled running subjects and stops cancelled runs at the step boundary", async () => {
     const { group, runs } = await makeRunFixture(t.db);
     const runId = runs[0]?.id ?? "";

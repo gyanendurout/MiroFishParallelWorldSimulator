@@ -193,10 +193,12 @@ lib/
 │   └── examples/           load (idempotent by example key, FR-EX-05)                                   (doc decision)
 ├── jobs/
 │   ├── inngest.ts          Inngest client: id parallel-world-simulator, checkpointing.maxRuntime 150s   [S]
-│   ├── driver.ts           JobDriver, StepContext, JobDefinition contract + getJobDriver()
+│   ├── driver.ts           JobDriver, StepContext, JobDefinition contract + getJobDriver() (re-exported from runtime.ts)
+│   ├── runtime.ts          getJobDriver() / resetJobDriver(): the process-wide driver for JOB_DRIVER, cached on globalThis
 │   ├── events.ts           event payload schemas and deterministic event ids (API.md §6.1)
 │   ├── dispatch.ts         dispatchQueuedRuns: FIFO slots up to MAX_CONCURRENT_RUNS (API.md §6.4)
 │   ├── progress.ts         ProgressReporter (RunProgress, JobProgress), job_events writer, assertNotCancelled
+│   ├── failure.ts          the driver layer's single `error` job event per failed job and onFailure's { code, message }
 │   ├── functions/
 │   │   ├── index.ts        jobDefinitions (driver-neutral) and functions (Inngest adapters for the route)  [S] (empty list)
 │   │   └── extract-knowledge.ts · build-world.ts · start-run-group.ts · run-simulation.ts · generate-report.ts · run-panel.ts
@@ -204,10 +206,11 @@ lib/
 │       ├── inngest.ts      toInngestFunction(definition), InngestDriver
 │       └── inline.ts       InlineDriver: FIFO, one attempt per step (API.md §6.5), drain(), failOnce() for tests
 ├── ingest/
-│   ├── parse/              index.ts (dispatch) · pdf.ts (unpdf) · docx.ts (mammoth raw text) · text.ts · html.ts (linkedom + Readability)   [S] (folder)
+│   ├── parse/              index.ts (dispatch) · pdf.ts (unpdf) · docx.ts (mammoth raw text) · markdown.ts (front matter and images dropped) · text.ts · html.ts (linkedom + Readability)   [S] (folder)
+│   ├── detect.ts           upload type detection: extension, declared MIME and magic bytes must agree
 │   ├── url-fetch.ts        SSRF-guarded fetch (ARCHITECTURE §10.2)
 │   ├── ip-policy.ts        node:net BlockList of disallowed IPv4 and IPv6 ranges
-│   ├── upload.ts           size, MIME and magic-byte validation, DOCX size check
+│   ├── upload.ts           size cap and file-name sanitising, then detect.ts (validateUpload)
 │   └── chunk.ts            ~3,000-token chunks with 200-token overlap
 ├── templates/
 │   ├── index.ts · scenario-templates.ts (7) · report-templates.ts (5) · question-bank.ts · example-library.ts (8 segments + actor overlay, ENGINE §3.4)

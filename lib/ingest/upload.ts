@@ -14,14 +14,34 @@ export interface ValidatedUpload {
   readonly bytes: Uint8Array;
 }
 
-/** File names are display metadata only: no path segments, no control characters, 200 characters. */
+/** Longest stored file name (ARCHITECTURE.md section 10.3). */
+const MAX_FILENAME_CHARS = 200;
+
+/**
+ * Code point ranges stripped from file names: C0 controls, DEL and C1 controls, and the bidi
+ * embeddings, overrides and isolates (U+202A-U+202E, U+2066-U+2069), which can make "fdp.txt" after
+ * a right-to-left override display as "txt.pdf".
+ */
+const STRIPPED_CODE_POINTS: readonly (readonly [number, number])[] = [
+  [0x0000, 0x001f],
+  [0x007f, 0x009f],
+  [0x202a, 0x202e],
+  [0x2066, 0x2069],
+];
+
+const isStripped = (ch: string): boolean => {
+  const code = ch.codePointAt(0) ?? 0;
+  return STRIPPED_CODE_POINTS.some(([from, to]) => code >= from && code <= to);
+};
+
+/** File names are display metadata only: no path segments, no control or bidi characters. */
 export function sanitizeFilename(name: string): string {
   const base = name.split(/[\\/]/).at(-1) ?? "";
   const clean = Array.from(base)
-    .filter((ch) => (ch.codePointAt(0) ?? 0) >= 0x20 && ch !== "\u007f")
+    .filter((ch) => !isStripped(ch))
     .join("")
     .trim()
-    .slice(0, 200);
+    .slice(0, MAX_FILENAME_CHARS);
   return clean || "upload";
 }
 

@@ -70,4 +70,26 @@ describe("validateUpload", () => {
     });
     expect(sanitizeFilename("/\u0001")).toBe("upload");
   });
+
+  it("strips bidi controls, so a right-to-left override cannot disguise the extension", () => {
+    const spoofed = "report\u202Efdp.txt";
+
+    expect(validateUpload({ bytes: bytes("Kestrel"), filename: spoofed })).toMatchObject({
+      kind: "text",
+      safeName: "reportfdp.txt",
+      stem: "reportfdp",
+    });
+    expect(sanitizeFilename("a\u202Ab\u202Dc\u2066d\u2067e\u2068f\u2069.md")).toBe("abcdef.md");
+  });
+
+  it("strips C1 control characters but keeps other non-ASCII letters", () => {
+    expect(sanitizeFilename("Café\u0080 \u0085brief\u009f.md")).toBe("Café brief.md");
+  });
+
+  it("keeps a dot file's whole name as its title", () => {
+    expect(validateUpload({ bytes: bytes("x"), filename: ".md" })).toMatchObject({
+      safeName: ".md",
+      stem: ".md",
+    });
+  });
 });

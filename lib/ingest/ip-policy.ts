@@ -3,8 +3,8 @@ import { BlockList, isIP } from "node:net";
 /**
  * Addresses a URL seed may never reach (ARCHITECTURE.md section 10.2 step 4; a superset of API.md
  * section 1.6). IPv4 and IPv6 use separate lists: a BlockList IPv6 subnet over ::ffff:0:0/96 would
- * also match every plain IPv4 address, so IPv4-mapped and NAT64 addresses are unwrapped and their
- * embedded IPv4 is checked instead.
+ * also match every plain IPv4 address, so IPv4-mapped, SIIT-translated and NAT64 (64:ff9b::/96)
+ * addresses are unwrapped and their embedded IPv4 is checked instead.
  */
 const IPV4_BLOCKED = [
   "0.0.0.0/8",
@@ -23,9 +23,13 @@ const IPV4_BLOCKED = [
   "224.0.0.0/4",
   "240.0.0.0/4",
 ] as const;
-/** ::/96 covers ::, ::1 and the deprecated IPv4-compatible form. */
+/**
+ * ::/96 covers ::, ::1 and the deprecated IPv4-compatible form. 64:ff9b:1::/48 is RFC 8215's local-use
+ * NAT64 prefix: it translates to whatever IPv4 the local network chooses, so all of it is blocked.
+ */
 const IPV6_BLOCKED = [
   "::/96",
+  "64:ff9b:1::/48",
   "100::/64",
   "2001::/23",
   "2001:db8::/32",
@@ -66,14 +70,18 @@ function hextets(address: string): number[] | null {
   return groups.length === 8 ? groups.map((g) => parseInt(g, 16)) : null;
 }
 
-/** The IPv4 inside ::ffff:a.b.c.d (mapped) or 64:ff9b::a.b.c.d (NAT64), else null. */
+/**
+ * The IPv4 inside ::ffff:a.b.c.d (mapped), ::ffff:0:a.b.c.d (SIIT translated, RFC 2765) or
+ * 64:ff9b::a.b.c.d (NAT64 well-known prefix), else null.
+ */
 export function embeddedIPv4(address: string): string | null {
   const h = hextets(address);
   if (!h) return null;
   const zero = (from: number, to: number) => h.slice(from, to).every((g) => g === 0);
   const mapped = zero(0, 5) && h[5] === 0xffff;
+  const translated = zero(0, 4) && h[4] === 0xffff && h[5] === 0;
   const nat64 = h[0] === 0x64 && h[1] === 0xff9b && zero(2, 6);
-  if (!mapped && !nat64) return null;
+  if (!mapped && !translated && !nat64) return null;
   const [hi = 0, lo = 0] = [h[6], h[7]];
   return `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
 }
