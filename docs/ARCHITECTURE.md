@@ -376,7 +376,8 @@ export interface StepContext {
   sendEvent(name: string, events: JobEvent | readonly JobEvent[]): Promise<void>;
 }
 
-export type JobSubject = { kind: "scenario" | "world" | "run" | "report" | "interview"; id: string };
+/** `run_group`: start-run-group logs against its group (job_events.ref_type run_group); update() is a no-op for it, replicas carry progress. */
+export type JobSubject = { kind: "scenario" | "world" | "run_group" | "run" | "report" | "interview"; id: string };
 
 export interface ProgressReporter {
   /** Writes RunProgress (API.md §5.1) or JobProgress (DM §5); a no-op once the subject is terminal. */

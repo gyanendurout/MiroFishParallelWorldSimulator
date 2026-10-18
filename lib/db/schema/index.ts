@@ -12,5 +12,6 @@ export * from "./reports";
 export * from "./runs";
 export * from "./scenarios";
 export * from "./seeds";
+export * from "./staging";
 export * from "./telemetry";
 export * from "./worlds";

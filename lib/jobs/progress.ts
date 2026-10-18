@@ -34,6 +34,11 @@ async function resolveRefs(repos: Repositories, subject: JobSubject): Promise<Su
         scenarioId: (await repos.worlds.findById(subject.id))?.scenarioId ?? missing(),
         runId: null,
       };
+    case "run_group":
+      return {
+        scenarioId: (await repos.runGroups.findById(subject.id))?.scenarioId ?? missing(),
+        runId: null,
+      };
     case "run":
       return {
         scenarioId: (await repos.runs.findById(subject.id))?.scenarioId ?? missing(),
@@ -111,6 +116,10 @@ async function updateJobProgress(
     }
     case "run":
       await repos.runs.mergeProgress(subject.id, patch as Partial<RunProgress>, now);
+      return;
+    case "run_group":
+      // A group has no progress column: its replicas report progress (plan decision D45).
+      return;
   }
 }
 

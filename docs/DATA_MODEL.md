@@ -12,7 +12,7 @@ Contents: 1 Conventions · 2 Entity-relationship overview · 3 Enums · 4 Tables
 | Topic | Rule |
 |---|---|
 | Engine | PostgreSQL 15+ semantics. Production: Supabase Postgres (`DATABASE_DRIVER=postgres`). Local/tests: PGlite 0.5.x (`DATABASE_DRIVER=pglite`, embeds Postgres 17). Every feature used here works on both (no extensions). |
-| Primary keys | `id uuid` holding a **UUID v7**, generated in the app by `newId()` from `lib/utils/ids.ts` and attached in Drizzle with `.$defaultFn(newId)`. No database-side default (Postgres has no built-in v7 generator). Exceptions: composite keys on `agent_states`, `run_rounds`, `exposures`; `job_events.seq` identity. |
+| Primary keys | `id uuid` holding a **UUID v7**, generated in the app by `newId()` from `lib/utils/ids.ts` and attached in Drizzle with `.$defaultFn(newId)`. No database-side default (Postgres has no built-in v7 generator). Exceptions: composite keys on `agent_states`, `run_rounds`, `exposures`, `kg_chunk_extractions`; `job_events.seq` identity. |
 | Timestamps | Every wall-clock column is `timestamptz(3)`: millisecond precision is the precision of a JS `Date`, so values written by `now()` round-trip exactly and keyset cursors such as `(updated_at, id)` never skip a row **(T1.1 review)**. `created_at timestamptz(3) not null default now()`; mutable tables also have `updated_at timestamptz(3) not null default now()` maintained by Drizzle `.$onUpdate(() => new Date())`; optional instants (`started_at`, …) are nullable `timestamptz(3)`. The builders (`timestampMs`, `createdAt`, `updatedAt`) live in `lib/db/schema/columns.ts`; only `app_meta` (migration 0000) keeps plain `timestamptz`. Real (wall-clock) time only. **Simulated time is never a timestamp**: it is stored as integer minutes (`sim_minute`) since Day 1 00:00 (see ENGINE §6). |
 | Naming | snake_case tables (plural) and columns; Drizzle TS properties are camelCase (`casing: "snake_case"` in the Drizzle client and `drizzle.config.ts`). Enum type names are singular snake_case. |
 | JSONB | Used for flexible sub-documents only. Every JSONB column has a Zod schema in `lib/engine/schemas/` (named in §5) and is parsed at the repository boundary on read and write, except where §1.1 says otherwise. Drizzle declares them `jsonb().$type<T>()` with `T = z.infer<typeof XSchema>`. |
@@ -30,10 +30,10 @@ A failed write parse is the caller's input error (`VALIDATION`, 400, `{ issues }
 
 | Checked | Columns | Why |
 |---|---|---|
-| On write and on read | `scenarios.settings`; `worlds.spec`, `stats`; `run_groups.aggregate`; `reports.sections`, `predictions`, `verdict`, `bottom_line`, `evidence_pack`, `audit`, `progress`; `interviews.panel`, `transcript`, `answers`, `results`, `progress` | Documents served to the API |
+| On write and on read | `scenarios.settings`; `worlds.spec`, `stats`; `run_groups.aggregate`; `reports.sections`, `predictions`, `verdict`, `bottom_line`, `evidence_pack`, `audit`, `progress`; `interviews.panel`, `transcript`, `answers`, `results`, `progress`; `kg_chunk_extractions.extraction` | Documents served to the API; staged extractions that `merge-entities` reads back (§4.3a) |
 | On read only | `scenarios.knowledge_stats`, `progress`, `error`; `worlds.progress`, `error`; `reports.error`; `interviews.error` | Small values built by job code: progress merges are parsed in `lib/jobs/progress.ts` (`JobProgressSchema`), `error` and `knowledge_stats` come from typed values; the read parse still catches a corrupt row |
-| On write only | `agents.attributes`, `persona`, `baseline`; `runs.config`, `progress`; `run_groups.variant`, `config`, `estimate`; `entities.source_refs`; `relations.source_refs`; `run_rounds.metrics`; `narratives.risk` | Hot or bulk engine reads of rows the repositories validated on the way in |
-| Not validated | `runs.world_vars`, `error`; `run_groups.error`; `run_events.variables`; `communities.segment_affinity`; `worlds.model_ids`, `prompt_versions`; `reports.model_ids`; `interviews.model_ids`; `app_meta.value`; `job_events.data` (≤ 4 KB; a larger payload is replaced by `{ truncated: true, bytes }`) | Free-form maps and internal metadata; a column gains a write parse with its first repository write path |
+| On write only | `agents.attributes`, `persona`, `baseline`; `runs.config`, `progress`, `world_vars` (written by `runs.updateState`; replicas are inserted with the `'{}'` default); `run_groups.variant`, `config`, `estimate`; `entities.source_refs`; `relations.source_refs`; `run_rounds.metrics`; `narratives.risk` | Hot or bulk engine reads of rows the repositories validated on the way in |
+| Not validated | `runs.error`; `run_groups.error`; `run_events.variables`; `communities.segment_affinity`; `worlds.model_ids`, `prompt_versions`; `reports.model_ids`; `interviews.model_ids`; `app_meta.value`; `job_events.data` (≤ 4 KB; a larger payload is replaced by `{ truncated: true, bytes }`) | Free-form maps and internal metadata; a column gains a write parse with its first repository write path |
 
 ---
 
@@ -49,6 +49,8 @@ erDiagram
   scenarios ||--o{ facts : "knowledge"
   entities ||--o{ relations : "source/target"
   seed_documents ||--o{ facts : "quoted in"
+  scenarios ||--o{ kg_chunk_extractions : "extraction staging"
+  seed_documents ||--o{ kg_chunk_extractions : "per chunk"
   scenarios ||--o{ worlds : "builds"
   worlds ||--o{ agents : "population"
   worlds ||--o{ communities : "forum spaces"
@@ -179,6 +181,19 @@ Keys and indexes: unique `seeds_scenario_hash_uq (scenario_id, content_hash)` (d
 | prompt_version | text | | | e.g. `kg-extract@3` |
 
 Keys and indexes: unique `entities_scenario_type_name_uq (scenario_id, type, normalized_name)`; `entities_salience_idx (scenario_id, salience desc)`. At most `MAX_ENTITIES` (2,000) rows per scenario.
+
+### 4.3a `kg_chunk_extractions` — per-chunk extraction staging (`staging.ts`)
+The output of one analyst call per chunk (ENGINE §2.2), written by the parallel `extract-batch-NN` steps and read back by `merge-entities` (ENGINE §2.3), so parallel steps never pass extractions to each other through step results; `finalize` deletes the scenario's rows once the merged graph (§4.3–4.5) is stored (Phase 2 plan decision D4). No `id` column.
+| Column | Type | N | Default | Notes |
+|---|---|---|---|---|
+| scenario_id | uuid | | | FK → scenarios (cascade) |
+| seed_document_id | uuid | | | FK → seed_documents (cascade) |
+| chunk_index | integer | | | Chunk ordinal within its seed (ENGINE §2.1) |
+| extraction | jsonb | | | `KgExtractionSchema` (§5), parsed on write and on read |
+| model | text | | | Analyst model id or `mock` |
+| prompt_version | text | | | e.g. `kg-extract@1` |
+
+Keys and indexes: primary key `kg_chunk_extractions_pk (scenario_id, seed_document_id, chunk_index)`: a retried `extract-batch-NN` step upserts its own rows (extraction, model and prompt version are replaced); `kg_chunk_extractions_seed_idx (seed_document_id)` (seed cascades). `knowledge.listStaging` returns a scenario's rows by seed document id (UUID v7, creation order), then chunk index; `knowledge.clearStaging` deletes them.
 
 ### 4.4 `relations` — typed edges between entities (`knowledge.ts`)
 | Column | Type | N | Default | Notes |
@@ -590,6 +605,7 @@ Zod schemas live in `lib/engine/schemas/*.ts` and are the single source; TS type
 | `scenarios.knowledge_stats` | `KnowledgeStatsSchema` (`knowledge.ts`) | below |
 | `*.error` | `ErrorInfoSchema` (`common.ts`) | below |
 | `entities.source_refs`, `relations.source_refs` | `SourceRefSchema.array()` (`knowledge.ts`) | below |
+| `kg_chunk_extractions.extraction` | `KgExtractionSchema` (`knowledge.ts`) | ENGINE §2.2 |
 | `worlds.spec` | `PopulationSpecSchema` (`population.ts`) | ENGINE §3.1 |
 | `worlds.stats` | `WorldStatsSchema` (`world.ts`) | below |
 | `worlds.progress` | `JobProgressSchema` | below |
@@ -723,6 +739,7 @@ type ChatTurn = { id: string; role: "user" | "agent"; text: string; at: string; 
 | Live feed / post browser (UI poll, `GET /api/runs/:id/posts`) | `run_id = ? [and round = ?] [and platform = ?] [and author_segment_id = ?] order by seq desc limit 50` | `posts_run_round_platform_idx`, `posts_run_segment_idx`, `posts_run_seq_idx (run_id, seq desc)` |
 | Feed candidates (engine, every round) | posts of a run with `round between r−k and r` (48 h window); the seed-post copies of the run are its round-0 rows (§4.13) | `posts_run_round_platform_idx` |
 | Seed templates (run `init` materialisation, world preview) | `world_id = ? and run_id is null` | `posts_seed_idx` |
+| Extraction staging (engine `merge-entities`) | `scenario_id = ? order by seed_document_id, chunk_index` | PK `kg_chunk_extractions` |
 | Engagement recount (engine settle, one statement per 500 posts) | the posts of one run: likes by `post_id`, replies by `parent_post_id`, reposts and quotes by `quoted_post_id`, exposure rows of the run | `reactions_post_idx`, `posts_parent_idx`, `posts_quoted_idx`, PK `exposures` (run prefix) |
 | Thread view and cascades | `root_post_id = ?`, `parent_post_id = ?`, `quoted_post_id = ?` | `posts_root_idx`, `posts_parent_idx`, `posts_quoted_idx` |
 | Exposure write/read (engine settle) | `(run_id, round, agent_id)` upsert | PK `exposures` |
@@ -730,6 +747,7 @@ type ChatTurn = { id: string; role: "user" | "agent"; text: string; at: string; 
 | Agent state history (interviews, resume) | `run_id = ? and agent_id = ? [and round = ?]` | PK `agent_states` |
 | Round metrics (settle) | all agent states of `(run_id, round)` | `agent_states_round_idx` |
 | Cost so far / audit (engine, UI) | `sum(cost_usd) where run_id = ?` | `llm_calls_run_idx` |
+| Spend of one owner (engine: scenario, world, report and interview totals) | `sum(cost_usd) where ref_type = ? and ref_id = ? [and step_id like '<prefix>%']` | `llm_calls_ref_idx` |
 | Live log (UI poll) | `ref_type = ? and ref_id = ? and seq > ? order by seq` | `job_events_ref_idx` |
 | Run log drawer | `run_id = ? and seq > ?` | `job_events_run_idx` |
 | Concurrent-run cap (API, `startRunGroup`) | `count(*) where status in ('queued','running')` | `runs_active_idx` |
@@ -912,7 +930,7 @@ Rules that make mock mode byte-identical (ENGINE §1 has the algorithms):
 | Item | Convention |
 |---|---|
 | Versions | `drizzle-orm` 0.45.x and `drizzle-kit` 0.31.x (stable line; never mix with 1.0 RC packages) |
-| Schema files | One file per aggregate in `lib/db/schema/`: `enums.ts`, `scenarios.ts`, `seeds.ts`, `knowledge.ts` (entities, relations, facts), `worlds.ts`, `agents.ts` (agents, agent_follows, communities), `runs.ts` (run_groups, runs, run_events, agent_states, run_rounds, narratives), `posts.ts` (posts, reactions, exposures), `reports.ts`, `interviews.ts`, `telemetry.ts` (llm_calls, job_events), `app-meta.ts` (app_meta), `columns.ts` (shared builders: `id`, `timestampMs`, `createdAt`, `updatedAt`, `usd`, `costCheck`, array columns), `index.ts` (re-exports). No Drizzle `relations()` are declared; repositories write explicit joins |
+| Schema files | One file per aggregate in `lib/db/schema/`: `enums.ts`, `scenarios.ts`, `seeds.ts`, `knowledge.ts` (entities, relations, facts), `staging.ts` (kg_chunk_extractions), `worlds.ts`, `agents.ts` (agents, agent_follows, communities), `runs.ts` (run_groups, runs, run_events, agent_states, run_rounds, narratives), `posts.ts` (posts, reactions, exposures), `reports.ts`, `interviews.ts`, `telemetry.ts` (llm_calls, job_events), `app-meta.ts` (app_meta), `columns.ts` (shared builders: `id`, `timestampMs`, `createdAt`, `updatedAt`, `usd`, `costCheck`, array columns), `index.ts` (re-exports). No Drizzle `relations()` are declared; repositories write explicit joins |
 | Indexes | Descending keys are `.desc().nullsFirst()`: bare `.desc()` emits `DESC NULLS LAST`, which an `ORDER BY … DESC` (nulls first) cannot use **(T1.1 review)** |
 | Casing | `casing: "snake_case"` in both `drizzle()` and `drizzle.config.ts`; TS property names camelCase |
 | `drizzle.config.ts` | `defineConfig({ dialect: "postgresql", schema: "./lib/db/schema/index.ts", out: "./lib/db/migrations", casing: "snake_case", strict: true, verbose: true, dbCredentials: { url: process.env.DIRECT_URL ?? process.env.DATABASE_URL } })` |
@@ -943,7 +961,7 @@ Rules: one database per test file (`beforeAll(createTestDb)`, `afterEach(reset)`
 ## 11. Retention and deletion
 
 - **No soft delete.** Seeds are confidential and must be truly removable (FR-SCN-08, NFR-16); every artifact is immutable once complete, so reproducibility never depends on tombstones; and a `deleted_at` filter on every query plus cascade emulation would add risk for a small internal team that already confirms destructive actions.
-- **Delete scenario** (`DELETE /api/scenarios/:id`): a single `delete from scenarios where id = $1`. Postgres cascades remove, in dependency order: `seed_documents`, `entities`, `relations`, `facts`, `worlds` → (`agents`, `communities`, `agent_follows`, seed post templates), `run_groups` → (`run_events`, `runs` → (`posts` including the seed-post copies, `reactions`, `exposures`, `agent_states`, `run_rounds`, `narratives`, simulated `agent_follows`, `interviews`, `llm_calls`)), `reports`, `interviews`, `llm_calls`, `job_events`. Nothing referencing the scenario remains. The command refuses with `CONFLICT` while any run is `queued`/`running`, a world is `building`, a report is `generating` or a panel is `running` (cancel first). **(spec decision)**
-- **Delete seed** (`DELETE /api/seeds/:id`): removes the row; `facts.seed_document_id` becomes null; entity `source_refs` keep the dangling id (UI shows "source deleted"); `knowledge_stale = true` if the scenario was `ready`.
+- **Delete scenario** (`DELETE /api/scenarios/:id`): a single `delete from scenarios where id = $1`. Postgres cascades remove, in dependency order: `seed_documents`, `kg_chunk_extractions`, `entities`, `relations`, `facts`, `worlds` → (`agents`, `communities`, `agent_follows`, seed post templates), `run_groups` → (`run_events`, `runs` → (`posts` including the seed-post copies, `reactions`, `exposures`, `agent_states`, `run_rounds`, `narratives`, simulated `agent_follows`, `interviews`, `llm_calls`)), `reports`, `interviews`, `llm_calls`, `job_events`. Nothing referencing the scenario remains. The command refuses with `CONFLICT` while any run is `queued`/`running`, a world is `building`, a report is `generating` or a panel is `running` (cancel first). **(spec decision)**
+- **Delete seed** (`DELETE /api/seeds/:id`): removes the row and its staged extractions (`kg_chunk_extractions`, cascade); `facts.seed_document_id` becomes null; entity `source_refs` keep the dangling id (UI shows "source deleted"); `knowledge_stale = true` if the scenario was `ready`.
 - Worlds, run groups, reports and interviews are not individually deletable in the MVP (they disappear with their scenario). **(spec decision)**
 - No automatic expiry. Inngest's own run history (24 h on the free plan, 7 days on Pro) is not part of our data; resume relies only on our tables.

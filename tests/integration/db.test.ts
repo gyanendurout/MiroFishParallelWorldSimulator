@@ -21,6 +21,7 @@ const DATA_MODEL_TABLES = [
   "facts",
   "interviews",
   "job_events",
+  "kg_chunk_extractions",
   "llm_calls",
   "narratives",
   "posts",

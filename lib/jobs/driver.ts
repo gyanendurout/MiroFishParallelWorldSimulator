@@ -31,7 +31,7 @@ export interface StepContext {
 }
 
 export type JobSubject = {
-  readonly kind: "scenario" | "world" | "run" | "report" | "interview";
+  readonly kind: "scenario" | "world" | "run_group" | "run" | "report" | "interview";
   readonly id: string;
 };
 

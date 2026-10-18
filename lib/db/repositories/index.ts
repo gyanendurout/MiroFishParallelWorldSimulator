@@ -9,10 +9,12 @@ import * as narratives from "./narratives";
 import * as posts from "./posts";
 import * as reports from "./reports";
 import * as rounds from "./rounds";
+import * as runData from "./run-data";
 import * as runGroups from "./run-groups";
 import * as runs from "./runs";
 import * as scenarios from "./scenarios";
 import * as seeds from "./seed-documents";
+import * as staging from "./staging";
 import * as worlds from "./worlds";
 
 /** A database handle or an open transaction; every repository function takes it first. */
@@ -47,6 +49,9 @@ const REGISTRY = {
     listEntities: knowledge.listEntities,
     listRelations: knowledge.listRelations,
     listFacts: knowledge.listFacts,
+    upsertStaging: staging.upsertStaging,
+    listStaging: staging.listStaging,
+    clearStaging: staging.clearStaging,
   },
   worlds: {
     insert: worlds.createWorld,
@@ -78,6 +83,7 @@ const REGISTRY = {
     listByScenario: runGroups.listRunGroups,
     update: runGroups.updateRunGroup,
     recomputeStatus: runGroups.recomputeGroupStatus,
+    addRunCost: runData.addGroupCostOfRun,
   },
   runs: {
     insertMany: runs.insertRuns,
@@ -93,6 +99,7 @@ const REGISTRY = {
     countActive: runs.countActiveRuns,
     claimDispatchSlots: runs.claimDispatchSlots,
     listDispatchedQueued: runs.listDispatchedQueuedRuns,
+    updateState: runData.updateRunState,
   },
   runEvents: {
     insertMany: runGroups.insertRunEvents,
@@ -102,6 +109,7 @@ const REGISTRY = {
     insertPending: rounds.insertPendingRounds,
     update: rounds.updateRound,
     listRange: rounds.listRoundRange,
+    reset: runData.resetRunRound,
   },
   agentStates: {
     upsertMany: rounds.upsertAgentStates,
@@ -121,6 +129,8 @@ const REGISTRY = {
     upsertExposures: posts.upsertExposures,
     listRecentExposures: posts.listRecentExposures,
     recountCounters: posts.recountPostCounters,
+    listReactions: runData.listRunReactions,
+    listExposures: runData.listRunExposures,
     setHotScores: posts.setHotScores,
     listTemplates: posts.listSeedTemplates,
     materializeSeeds: posts.materializeSeedPosts,
@@ -152,6 +162,9 @@ const REGISTRY = {
     insertMany: llmCalls.insertLlmCalls,
     sumByRun: llmCalls.sumRunCost,
     lastOutcomes: llmCalls.lastCallOutcomes,
+    listByRun: runData.listRunLlmCalls,
+    costsByRun: runData.listRunCallCosts,
+    sumByRef: runData.sumLedger,
   },
   jobEvents: {
     append: jobEvents.appendJobEvent,
@@ -206,8 +219,10 @@ export type * from "./narratives";
 export type * from "./posts";
 export type * from "./reports";
 export type * from "./rounds";
+export type * from "./run-data";
 export type * from "./run-groups";
 export type * from "./runs";
 export type * from "./scenarios";
 export type * from "./seed-documents";
+export type * from "./staging";
 export type * from "./worlds";

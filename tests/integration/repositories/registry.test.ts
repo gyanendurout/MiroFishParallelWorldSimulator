@@ -14,9 +14,10 @@ import {
 } from "../helpers/factories";
 
 /**
- * Every registry method (the Phase 1 hand-off, the T1.1 review's `findHeader` projections and the
- * T1.7 closeout's seed copies, progress writes and run header), the keys commands and jobs call;
- * each must be a bound function and nothing else may be registered.
+ * Every registry method (the Phase 1 hand-off, the T1.1 review's `findHeader` projections, the
+ * T1.7 closeout's seed copies, progress writes and run header, and the Phase 2 gap fills of T2.1c:
+ * knowledge staging, run reads, ledger sums, group spend, run state and the round reset), the keys
+ * commands and jobs call; each must be a bound function and nothing else may be registered.
  */
 const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
   scenarios: [
@@ -30,7 +31,15 @@ const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
     "remove",
   ],
   seeds: ["insert", "insertChecked", "findById", "listByScenario", "remove", "markExtracted"],
-  knowledge: ["replace", "listEntities", "listRelations", "listFacts"],
+  knowledge: [
+    "replace",
+    "listEntities",
+    "listRelations",
+    "listFacts",
+    "upsertStaging",
+    "listStaging",
+    "clearStaging",
+  ],
   worlds: [
     "insert",
     "findById",
@@ -51,6 +60,7 @@ const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
     "listByScenario",
     "update",
     "recomputeStatus",
+    "addRunCost",
   ],
   runs: [
     "insertMany",
@@ -66,9 +76,10 @@ const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
     "countActive",
     "claimDispatchSlots",
     "listDispatchedQueued",
+    "updateState",
   ],
   runEvents: ["insertMany", "listByGroup"],
-  runRounds: ["insertPending", "update", "listRange"],
+  runRounds: ["insertPending", "update", "listRange", "reset"],
   agentStates: ["upsertMany", "listByRound", "historyOf"],
   narratives: ["replaceRound", "listByRun"],
   posts: [
@@ -80,6 +91,8 @@ const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
     "upsertExposures",
     "listRecentExposures",
     "recountCounters",
+    "listReactions",
+    "listExposures",
     "setHotScores",
     "listTemplates",
     "materializeSeeds",
@@ -107,10 +120,10 @@ const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
     "setProgress",
     "transition",
   ],
-  llmCalls: ["insertMany", "sumByRun", "lastOutcomes"],
+  llmCalls: ["insertMany", "sumByRun", "lastOutcomes", "listByRun", "costsByRun", "sumByRef"],
   jobEvents: ["append", "appendStatus", "list", "listByRun"],
 };
-const REGISTRY_METHOD_COUNT = 101;
+const REGISTRY_METHOD_COUNT = 112;
 
 describe("repository registry (ARCHITECTURE.md section 7.3)", () => {
   let t: TestDatabase;
