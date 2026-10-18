@@ -1,0 +1,104 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  INJECTION_TEXT,
+  SAMPLE_HTML,
+  SAMPLE_MARKDOWN,
+  buildDocx,
+  buildPdf,
+  buildScannedPdf,
+  bytes,
+} from "@/tests/fixtures/ingest/build";
+
+import { parseDocument } from "./index";
+import { normalizeSeedText } from "./text";
+
+const reason = (value: string) => ({ code: "VALIDATION", details: { reason: value } });
+
+describe("normalizeSeedText (DATA_MODEL.md section 4.2)", () => {
+  it("applies NFC, LF line ends, no trailing spaces and at most two blank lines", () => {
+    expect(normalizeSeedText("Café  \r\nline\r\n\r\n\r\n\r\n\r\nend \n")).toBe(
+      "Café\nline\n\n\nend",
+    );
+  });
+});
+
+describe("parseDocument", () => {
+  it("keeps plain text verbatim, including instructions aimed at the model", async () => {
+    await expect(parseDocument({ kind: "text", bytes: bytes(INJECTION_TEXT) })).resolves.toEqual({
+      title: null,
+      text: INJECTION_TEXT,
+      warnings: [],
+    });
+  });
+
+  it("rejects text that is not UTF-8, contains NUL bytes or is blank", async () => {
+    await expect(
+      parseDocument({ kind: "text", bytes: new Uint8Array([0xc3, 0x28]) }),
+    ).rejects.toMatchObject(reason("unsupported_type"));
+    await expect(parseDocument({ kind: "text", bytes: bytes("a\u0000b") })).rejects.toMatchObject(
+      reason("unsupported_type"),
+    );
+    await expect(parseDocument({ kind: "text", bytes: bytes(" \n\n ") })).rejects.toMatchObject(
+      reason("no_text"),
+    );
+  });
+
+  it("drops front matter and images from Markdown and takes the first heading as title", async () => {
+    const doc = await parseDocument({ kind: "markdown", bytes: bytes(SAMPLE_MARKDOWN) });
+
+    expect(doc.title).toBe("Kestrel Apex launch brief");
+    expect(doc.text).toBe(
+      "# Kestrel Apex launch brief\n\n\nThe **Apex** paddle costs $249 and ships on 3 March.\n\n\nRetail partners: Fieldhouse and Rally Supply.",
+    );
+    expect(doc.warnings).toEqual(["images ignored"]);
+  });
+
+  it("extracts the text layer of a PDF", async () => {
+    const doc = await parseDocument({
+      kind: "pdf",
+      bytes: buildPdf(["Kestrel launch brief", "The Apex costs $249."]),
+    });
+
+    expect(doc.text).toContain("Kestrel launch brief");
+    expect(doc.text).toContain("The Apex costs $249.");
+  });
+
+  it("asks for OCR when a PDF has no text layer and reports unreadable PDFs", async () => {
+    await expect(parseDocument({ kind: "pdf", bytes: buildScannedPdf() })).rejects.toMatchObject(
+      reason("no_text"),
+    );
+    await expect(
+      parseDocument({ kind: "pdf", bytes: bytes("%PDF-1.4 truncated") }),
+    ).rejects.toMatchObject(reason("corrupt_file"));
+  });
+
+  it("extracts paragraphs from a Word file and reports ignored images", async () => {
+    const docx = buildDocx(["Kestrel launch brief", "The Apex costs $249."], {
+      "word/media/image1.png": "png",
+    });
+
+    await expect(parseDocument({ kind: "docx", bytes: docx })).resolves.toEqual({
+      title: null,
+      text: "Kestrel launch brief\n\nThe Apex costs $249.",
+      warnings: ["1 image ignored"],
+    });
+  });
+
+  it("refuses a Word file whose entries expand past 50 MB", async () => {
+    const bomb = buildDocx(["x"], {}, { "word/document.xml": 60 * 1024 * 1024 });
+
+    await expect(parseDocument({ kind: "docx", bytes: bomb })).rejects.toMatchObject(
+      reason("corrupt_file"),
+    );
+  });
+
+  it("keeps only the main article of an HTML page, one paragraph per block", async () => {
+    const doc = await parseDocument({ kind: "html", bytes: bytes(SAMPLE_HTML) });
+
+    expect(doc.title).toMatch(/^Kestrel review/);
+    expect(doc.text).toContain("The Apex paddle from Kestrel costs $249");
+    expect(doc.text).not.toMatch(/window\.track|color: red|Deals|Copyright/);
+    expect(doc.text.split("\n\n").length).toBeGreaterThanOrEqual(3);
+  });
+});

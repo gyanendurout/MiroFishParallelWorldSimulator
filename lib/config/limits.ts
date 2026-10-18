@@ -69,3 +69,27 @@ export const DEFAULT_MODELS = {
 
 /** LOG_LEVEL when unset or invalid. */
 export const DEFAULT_LOG_LEVEL = "info";
+
+/** Job progress timing (ARCHITECTURE.md sections 9.3 and 11); fixed, not environment-tunable. */
+export const JOB_LIMITS = {
+  /** Clients poll job progress at this interval while it changes (API.md section 1.4). */
+  pollIntervalMs: 2_500,
+  /** A running subject whose progress has not moved for this long is reported as stalled. */
+  stallThresholdMs: 300_000,
+} as const;
+
+/** Seed ingest bounds (API.md section 1.6, ARCHITECTURE.md sections 10.2-10.3); fixed, not env. */
+export const INGEST_LIMITS = {
+  /** Upload body cap, below Vercel's 4.5 MB request-body limit. */
+  maxUploadBytes: 4_194_304,
+  /** Sum of the uncompressed sizes of all DOCX entries (zip-bomb guard). */
+  maxDocxUncompressedBytes: 52_428_800,
+  urlFetchTimeoutMs: 10_000,
+  /** Cap on the decompressed response body. */
+  urlFetchMaxBytes: 5_242_880,
+  urlFetchMaxRedirects: 3,
+  urlFetchPorts: [80, 443, 8080, 8443],
+  urlFetchContentTypes: ["text/html", "application/xhtml+xml", "text/plain", "text/markdown"],
+  /** Token estimate used for chunking (ENGINE.md section 2.1). */
+  charsPerToken: 4,
+} as const satisfies Readonly<Record<string, number | readonly (number | string)[]>>;

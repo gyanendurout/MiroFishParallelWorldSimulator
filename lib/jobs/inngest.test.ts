@@ -24,6 +24,10 @@ describe("inngest client", () => {
     expect(CHECKPOINTING).toEqual({ maxRuntime: `${CHECKPOINT_MAX_RUNTIME_S}s` });
   });
 
+  it("checkpoints for 150 s: the 300 s route cap minus a 120 s step and a 30 s margin", () => {
+    expect(CHECKPOINTING).toEqual({ maxRuntime: "150s" });
+  });
+
   it("serves no functions until the engine lands", () => {
     expect(functions).toEqual([]);
   });
