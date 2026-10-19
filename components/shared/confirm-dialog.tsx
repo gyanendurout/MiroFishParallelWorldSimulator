@@ -7,6 +7,7 @@ import {
   useState,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -75,10 +76,69 @@ function useInlineConfirm(onConfirm: ConfirmAction) {
     // Esc is the safe choice here and must not also close an enclosing sheet or dialog.
     event.preventDefault();
     event.stopPropagation();
-    revert();
+    // Once the action runs there is nothing left to cancel: the question stays until it settles.
+    if (phase !== "pending") revert();
   };
 
   return { phase, setPhase, triggerRef, safeRef, groupRef, revert, confirm, onKeyDown };
+}
+
+type InlineQuestionProps = Readonly<{
+  question: string;
+  consequence?: string;
+  safeLabel: string;
+  confirmLabel: string;
+  confirmIcon?: ReactNode;
+  pending: boolean;
+  groupRef: RefObject<HTMLDivElement | null>;
+  safeRef: RefObject<HTMLButtonElement | null>;
+  onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
+  onSafe: () => void;
+  onConfirm: () => void;
+}>;
+
+/** The question that replaces the trigger: the consequence, the safe button (focused) and the outcome button. */
+function InlineQuestion({
+  question,
+  consequence,
+  safeLabel,
+  confirmLabel,
+  confirmIcon,
+  pending,
+  groupRef,
+  safeRef,
+  onKeyDown,
+  onSafe,
+  onConfirm,
+}: InlineQuestionProps) {
+  return (
+    <div
+      ref={groupRef}
+      role="group"
+      aria-label={question}
+      onKeyDown={onKeyDown}
+      className="flex animate-in flex-wrap items-center gap-3 rounded-md border border-border bg-card px-3 py-2 duration-(--dur-fade) fade-in"
+    >
+      <p className="text-sm">
+        <span className="font-semibold">{question}</span>
+        {consequence ? ` ${consequence}` : null}
+      </p>
+      <div className="flex gap-2">
+        <Button ref={safeRef} size="sm" variant="secondary" disabled={pending} onClick={onSafe}>
+          {safeLabel}
+        </Button>
+        <Button
+          size="sm"
+          variant="destructive"
+          icon={confirmIcon}
+          loading={pending}
+          onClick={onConfirm}
+        >
+          {confirmLabel}
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 /** In-context, recoverable confirmations (cancel run, remove seed, discard draft). Esc = safe; reverts after 10 s. */
@@ -86,11 +146,8 @@ export function ConfirmInline({
   triggerLabel,
   triggerIcon,
   triggerVariant = "destructive-outline",
-  question,
-  consequence,
-  safeLabel,
-  confirmLabel,
   onConfirm,
+  ...question
 }: ConfirmInlineProps) {
   const { phase, setPhase, triggerRef, safeRef, groupRef, revert, confirm, onKeyDown } =
     useInlineConfirm(onConfirm);
@@ -108,38 +165,16 @@ export function ConfirmInline({
     );
   }
   return (
-    <div
-      ref={groupRef}
-      role="group"
-      aria-label={question}
+    <InlineQuestion
+      {...question}
+      confirmIcon={triggerIcon}
+      pending={phase === "pending"}
+      groupRef={groupRef}
+      safeRef={safeRef}
       onKeyDown={onKeyDown}
-      className="flex animate-in flex-wrap items-center gap-3 rounded-md border border-border bg-card px-3 py-2 duration-(--dur-fade) fade-in"
-    >
-      <p className="text-sm">
-        <span className="font-semibold">{question}</span>
-        {consequence ? ` ${consequence}` : null}
-      </p>
-      <div className="flex gap-2">
-        <Button
-          ref={safeRef}
-          size="sm"
-          variant="secondary"
-          disabled={phase === "pending"}
-          onClick={revert}
-        >
-          {safeLabel}
-        </Button>
-        <Button
-          size="sm"
-          variant="destructive"
-          icon={triggerIcon}
-          loading={phase === "pending"}
-          onClick={() => void confirm()}
-        >
-          {confirmLabel}
-        </Button>
-      </div>
-    </div>
+      onSafe={revert}
+      onConfirm={() => void confirm()}
+    />
   );
 }
 
@@ -150,23 +185,16 @@ type ConfirmDialogProps = Readonly<{
   consequence: string;
   keepLabel: string;
   confirmLabel: string;
+  /** Must not throw: show failures with notify.error inside. The caller closes the dialog when it succeeds. */
   onConfirm: ConfirmAction;
 }>;
 
-/** Irreversible deletes: consequence with numbers + "I understand" + destructive button named by outcome; Keep focused. */
-export function ConfirmDialog({
-  open,
-  onOpenChange,
-  title,
-  consequence,
-  keepLabel,
-  confirmLabel,
-  onConfirm,
-}: ConfirmDialogProps) {
+/** "I understand" and the pending state; while the action runs, Keep, Esc and outside presses wait for it. */
+function useConfirmDialog(onOpenChange: (open: boolean) => void, onConfirm: ConfirmAction) {
   const [understood, setUnderstood] = useState(false);
   const [pending, setPending] = useState(false);
-  const keepRef = useRef<HTMLButtonElement>(null);
   const close = (next: boolean) => {
+    if (pending && !next) return;
     if (!next) setUnderstood(false);
     onOpenChange(next);
   };
@@ -179,6 +207,17 @@ export function ConfirmDialog({
       setUnderstood(false);
     }
   };
+  return { understood, setUnderstood, pending, close, confirm };
+}
+
+/** Irreversible deletes: consequence with numbers + "I understand" + destructive button named by outcome; Keep focused. */
+export function ConfirmDialog(props: ConfirmDialogProps) {
+  const { open, title, consequence, keepLabel, confirmLabel } = props;
+  const { understood, setUnderstood, pending, close, confirm } = useConfirmDialog(
+    props.onOpenChange,
+    props.onConfirm,
+  );
+  const keepRef = useRef<HTMLButtonElement>(null);
   return (
     <Dialog open={open} onOpenChange={close}>
       <DialogContent showCloseButton={false} initialFocus={keepRef}>
@@ -191,12 +230,13 @@ export function ConfirmDialog({
             type="checkbox"
             className="size-4 accent-foreground"
             checked={understood}
+            disabled={pending}
             onChange={(event) => setUnderstood(event.target.checked)}
           />
           I understand
         </label>
         <DialogFooter>
-          <Button ref={keepRef} variant="secondary" onClick={() => close(false)}>
+          <Button ref={keepRef} variant="secondary" disabled={pending} onClick={() => close(false)}>
             {keepLabel}
           </Button>
           <Button

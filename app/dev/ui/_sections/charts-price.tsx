@@ -30,12 +30,23 @@ function PsmSpecimen() {
   const table = {
     caption: "Price sensitivity curves",
     columns: [
-      { key: "price", label: "Price" },
-      ...PSM_LINES.map((line) => ({ key: line.key, label: line.label, numeric: true })),
+      { key: "price", label: "Price", sortKey: "price__sort" },
+      ...PSM_LINES.map((line) => ({
+        key: line.key,
+        label: line.label,
+        numeric: true,
+        sortKey: `${line.key}__sort`,
+      })),
     ],
     rows: PSM_CURVES.map((curve) => ({
       price: formatPrice(curve.price),
-      ...Object.fromEntries(PSM_LINES.map((line) => [line.key, formatPercent(curve[line.key])])),
+      price__sort: curve.price,
+      ...Object.fromEntries(
+        PSM_LINES.flatMap((line) => [
+          [line.key, formatPercent(curve[line.key])],
+          [`${line.key}__sort`, curve[line.key]],
+        ]),
+      ),
     })),
   };
   const { pmc, opp, ipp, pme } = PSM_POINTS;
@@ -74,13 +85,15 @@ function GaborGrangerSpecimen() {
   const table = {
     caption: "Gabor-Granger ladder",
     columns: [
-      { key: "price", label: "Price" },
-      { key: "demand", label: "Would buy", numeric: true },
+      { key: "price", label: "Price", sortKey: "price__sort" },
+      { key: "demand", label: "Would buy", numeric: true, sortKey: "demand__sort" },
       { key: "revenue", label: "Revenue index", numeric: true },
     ],
     rows: rows.map((row) => ({
       price: formatPrice(row.price),
+      price__sort: row.price,
       demand: formatPercent(row.demand),
+      demand__sort: row.demand,
       revenue: row.revenue,
     })),
   };

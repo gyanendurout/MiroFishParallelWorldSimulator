@@ -80,6 +80,34 @@ describe("helpers", () => {
     expect(sortRows(rows, "name", "ascending").map((r) => r.name)).toEqual(["a", "b"]);
   });
 
+  it("orders text with numbers naturally and keeps missing values last in both directions", () => {
+    const rows: Readonly<Record<string, string | number>>[] = [
+      { day: "Day 10", raw: 0.3 },
+      { day: "Day 2", raw: 0.1 },
+      { day: "—" },
+      { day: "Day 1", raw: 0.2 },
+    ];
+
+    expect(sortRows(rows, "day", "ascending").map((r) => r.day)).toEqual([
+      "Day 1",
+      "Day 2",
+      "Day 10",
+      "—",
+    ]);
+    expect(sortRows(rows, "raw", "ascending").map((r) => r.day)).toEqual([
+      "Day 2",
+      "Day 1",
+      "Day 10",
+      "—",
+    ]);
+    expect(sortRows(rows, "raw", "descending").map((r) => r.day)).toEqual([
+      "Day 10",
+      "Day 1",
+      "Day 2",
+      "—",
+    ]);
+  });
+
   it("draws a sparkline that breaks on missing values", () => {
     expect(sparklinePath(sparklinePoints([0, 1], 10, 10, 0))).toBe("M0,10L10,0");
     expect(sparklinePath(sparklinePoints([0, null, 1], 10, 10, 0))).toBe("M0,10M10,0");

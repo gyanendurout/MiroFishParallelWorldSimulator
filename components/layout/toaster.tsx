@@ -35,6 +35,7 @@ export function Toaster() {
           toast: "font-sans shadow-float!",
           description: "text-ink-2!",
           actionButton: "rounded-md! border! border-border-strong! bg-secondary! text-foreground!",
+          closeButton: "border-border! bg-popover! text-muted-foreground! hover:text-foreground!",
         },
       }}
     />

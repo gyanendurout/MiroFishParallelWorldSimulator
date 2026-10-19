@@ -193,3 +193,34 @@ describe("identity and likelihood", () => {
     expect(confidenceLevel(value)).toBe(level);
   });
 });
+
+describe("number edge cases", () => {
+  it("rounds halves away from zero, the same on both sides of it", () => {
+    expect(formatSentiment(0.005)).toBe("+0.01");
+    expect(formatSentiment(-0.005)).toBe(`${MINUS}0.01`);
+    expect(formatScoreDelta(0.015)).toBe("▲ 0.02");
+    expect(formatScoreDelta(-0.015)).toBe("▼ 0.02");
+  });
+
+  it.each([
+    ["formatPercent", formatPercent],
+    ["formatSignedPercent", formatSignedPercent],
+    ["formatSentiment", formatSentiment],
+    ["formatScoreDelta", formatScoreDelta],
+    ["formatPrice", formatPrice],
+    ["formatUsd", formatUsd],
+    ["formatCount", formatCount],
+    ["formatCompactCount", formatCompactCount],
+  ] as const)("%s shows a dash for a number that is not there", (_, format) => {
+    expect(format(Number.NaN)).toBe("—");
+    expect(format(Number.POSITIVE_INFINITY)).toBe("—");
+  });
+
+  it("never prints a negative zero price", () => {
+    expect(formatPrice(-0)).toBe("$0");
+  });
+
+  it("keeps emoji whole in initials", () => {
+    expect(initialsOf("😀 Smile")).toBe("😀S");
+  });
+});

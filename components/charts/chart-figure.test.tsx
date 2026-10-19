@@ -15,7 +15,7 @@ const TABLE = {
   rows: [{ day: "Day 1", value: "8.0%" }],
 };
 
-function renderFigure(state: "ready" | "loading" = "ready") {
+function renderFigure(state: "ready" | "loading" | "error" | "empty" = "ready") {
   render(
     <ChartFigure
       title="Awareness doubled after the price reveal"
@@ -59,4 +59,14 @@ describe("ChartFigure (UI §5.6, §7.4)", () => {
 
     expect(screen.queryByText("plot")).toBeNull();
   });
+
+  it.each(["loading", "error", "empty"] as const)(
+    "offers no table view or CSV while %s, when there is nothing to show",
+    (state) => {
+      renderFigure(state);
+
+      expect(screen.queryByRole("button", { name: "Table view" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Download CSV" })).toBeNull();
+    },
+  );
 });

@@ -35,13 +35,23 @@ export function DistributionFigure(props: DistributionFigureProps) {
   }));
   const columns = [
     { key: "label", label: "Group" },
-    ...SENTIMENT_BINS.map((label, bin) => ({ key: `b${bin}`, label, numeric: true })),
+    ...SENTIMENT_BINS.map((label, bin) => ({
+      key: `b${bin}`,
+      label,
+      numeric: true,
+      sortKey: `b${bin}__sort`,
+    })),
     { key: "n", label: "n", numeric: true },
   ];
   const tableRows = rows.map((row) => ({
     label: row.label,
     n: row.n,
-    ...Object.fromEntries(row.hist.map((share, bin) => [`b${bin}`, formatPercent(share)])),
+    ...Object.fromEntries(
+      row.hist.flatMap((share, bin) => [
+        [`b${bin}`, formatPercent(share)],
+        [`b${bin}__sort`, share],
+      ]),
+    ),
   }));
   return (
     <ChartFigure

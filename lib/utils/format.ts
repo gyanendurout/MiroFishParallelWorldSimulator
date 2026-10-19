@@ -43,8 +43,11 @@ const clock = (minute: number): string => {
   const ofDay = minuteOfDay(minute);
   return `${pad2(Math.floor(ofDay / MINUTES_PER_HOUR))}:${pad2(ofDay % MINUTES_PER_HOUR)}`;
 };
+/** Halves round away from zero, so +0.005 and −0.005 both move one step out (Math.round alone is lopsided). */
 const roundTo = (value: number, digits: number): number =>
-  Math.round(value * 10 ** digits) / 10 ** digits;
+  (Math.sign(value) * Math.round(Math.abs(value) * 10 ** digits)) / 10 ** digits;
+/** What a number formatter shows for NaN or ±Infinity, instead of "NaN%" or "$NaN". */
+const MISSING = "—";
 
 /**
  * Display label of a simulated minute (ENGINE.md section 6.1): minute 0 is Day 1 00:00, so 3,460 is
@@ -93,6 +96,7 @@ function percentNumber(share: number): string {
 
 /** 34% · 4.5% · 0% (share in 0..1) */
 export function formatPercent(share: number): string {
+  if (!Number.isFinite(share)) return MISSING;
   return `${percentNumber(share)}%`;
 }
 
@@ -103,6 +107,7 @@ export function formatPercentRange(low: number, high: number): string {
 
 /** +8% · −13% · 0% */
 export function formatSignedPercent(share: number): string {
+  if (!Number.isFinite(share)) return MISSING;
   const body = percentNumber(Math.abs(share));
   if (body === "0") return "0%";
   return `${share > 0 ? "+" : MINUS}${body}%`;
@@ -117,6 +122,7 @@ export function formatPointsDelta(delta: number): string {
 
 /** +0.32 · −0.18 (true minus) · 0.00 */
 export function formatSentiment(value: number): string {
+  if (!Number.isFinite(value)) return MISSING;
   const rounded = roundTo(value, 2);
   if (rounded === 0) return "0.00";
   return `${rounded > 0 ? "+" : MINUS}${Math.abs(rounded).toFixed(2)}`;
@@ -124,6 +130,7 @@ export function formatSentiment(value: number): string {
 
 /** ▲ 0.04 · ▼ 0.04 · 0.00 (change of a signed score) */
 export function formatScoreDelta(delta: number): string {
+  if (!Number.isFinite(delta)) return MISSING;
   const rounded = roundTo(delta, 2);
   if (rounded === 0) return "0.00";
   return `${rounded > 0 ? "▲" : "▼"} ${Math.abs(rounded).toFixed(2)}`;
@@ -138,16 +145,19 @@ export function formatSentimentRange(low: number, high: number): string {
 
 /** 1,284 */
 export function formatCount(n: number): string {
+  if (!Number.isFinite(n)) return MISSING;
   return integer.format(n);
 }
 
 /** Tiles only: 1,284 · 12.9K */
 export function formatCompactCount(n: number): string {
+  if (!Number.isFinite(n)) return MISSING;
   return Math.abs(n) < COMPACT_FROM ? integer.format(n) : compact.format(n);
 }
 
 /** $1.84 · < $0.01 for tiny non-zero amounts */
 export function formatUsd(amount: number): string {
+  if (!Number.isFinite(amount)) return MISSING;
   return amount > 0 && amount < SMALLEST_CENT ? "< $0.01" : usd.format(amount);
 }
 
@@ -158,7 +168,9 @@ export function formatUsdPrecise(amount: number): string {
 
 /** Product price: $219 · $219.50 */
 export function formatPrice(amount: number): string {
-  return Number.isInteger(amount) ? `$${integer.format(amount)}` : usd.format(amount);
+  if (!Number.isFinite(amount)) return MISSING;
+  const value = amount === 0 ? 0 : amount; // −0 would print "$-0"
+  return Number.isInteger(value) ? `$${integer.format(value)}` : usd.format(value);
 }
 
 /** 42 s · 4 min 12 s · 2 h · 1 h 5 min */
@@ -237,9 +249,11 @@ export function shortId(id: string): string {
 export function initialsOf(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return "?";
-  const first = words[0] ?? "";
-  const last = words.at(-1) ?? "";
-  const letters = words.length === 1 ? first.slice(0, 2) : `${first.charAt(0)}${last.charAt(0)}`;
+  // Code points, not UTF-16 units, so an emoji or astral letter is never split into half a surrogate pair.
+  const first = Array.from(words[0] ?? "");
+  const last = Array.from(words.at(-1) ?? "");
+  const letters =
+    words.length === 1 ? first.slice(0, 2).join("") : `${first[0] ?? ""}${last[0] ?? ""}`;
   return letters.toUpperCase();
 }
 

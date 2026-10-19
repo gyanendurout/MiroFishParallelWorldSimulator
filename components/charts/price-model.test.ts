@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { psmMarkers, revenueRows, spreadLabels } from "./price-model";
+import { markerLabelPosition, psmMarkers, revenueRows } from "./price-model";
 
 const CURVES = [100, 200, 300].map((price) => ({
   price,
@@ -38,35 +38,21 @@ describe("revenueRows (Gabor-Granger revenue index p·D(p), peak = 100)", () => 
   });
 });
 
-describe("spreadLabels (end labels never overlap)", () => {
-  it("pushes labels apart to the minimum gap, keeping their order", () => {
-    const spread = spreadLabels(
-      [
-        { key: "tooCheap", value: 0.01 },
-        { key: "bargain", value: 0.03 },
-        { key: "tooExpensive", value: 0.86 },
-        { key: "gettingExpensive", value: 0.99 },
-      ],
-      0.08,
-    );
-
-    expect(spread).toEqual({
-      tooCheap: 0.01,
-      bargain: 0.09,
-      tooExpensive: 0.86,
-      gettingExpensive: 0.99,
-    });
+describe("markerLabelPosition (marker labels stay inside the plot)", () => {
+  it("alternates above and below in price order mid-plot", () => {
+    expect([0, 1, 2, 3].map((index) => markerLabelPosition(index, 0.4))).toEqual([
+      "top",
+      "bottom",
+      "top",
+      "bottom",
+    ]);
   });
 
-  it("leaves well-separated labels where they are", () => {
-    expect(
-      spreadLabels(
-        [
-          { key: "a", value: 0.2 },
-          { key: "b", value: 0.6 },
-        ],
-        0.08,
-      ),
-    ).toEqual({ a: 0.2, b: 0.6 });
+  it("puts a marker near 0% label above it, clear of the price axis", () => {
+    expect(markerLabelPosition(1, 0.02)).toBe("top");
+  });
+
+  it("puts a marker near 100% label below it, inside the plot", () => {
+    expect(markerLabelPosition(0, 0.97)).toBe("bottom");
   });
 });

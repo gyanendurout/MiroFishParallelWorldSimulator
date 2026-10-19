@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   endLabelMargin,
+  endLabelSpecs,
   endLabelText,
   trajectoryTable,
   zeroLabelSide,
@@ -20,20 +21,21 @@ const line = (label: string, medians: readonly (number | null)[]): TrajectorySer
 
 describe("end labels (UI §7.3 direct labels at line ends)", () => {
   it("writes the series name and its last value", () => {
-    expect(endLabelText("Club players", 0.58, "share", false)).toBe("Club players 58%");
+    expect(endLabelText("Club players", 0.58, "share")).toBe("Club players 58%");
   });
 
-  it("keeps only the value in a narrow plot, where the legend names the series", () => {
-    expect(endLabelText("Club players", 0.58, "share", true)).toBe("58%");
+  it("places one label per series at its last known point, names included", () => {
+    const series = [line("Club players", [0.1, 0.58, null]), line("Coaches", [null, null])];
+
+    expect(endLabelSpecs(series, "share")).toEqual([
+      { key: "Club players", text: "Club players 58%", x: 1, value: 0.58 },
+    ]);
   });
 
   it("reserves room for the longest end label so none is clipped", () => {
     const series = [line("All", [0.1, 0.2]), line("Mean sentiment", [0.1, 0.13])];
 
-    expect(endLabelMargin(series, "score", false)).toBeGreaterThanOrEqual(
-      estimateTextWidth("Mean sentiment +0.13", 12),
-    );
-    expect(endLabelMargin(series, "score", true)).toBeLessThan(
+    expect(endLabelMargin(series, "score")).toBeGreaterThanOrEqual(
       estimateTextWidth("Mean sentiment +0.13", 12),
     );
   });
@@ -68,14 +70,22 @@ describe("trajectoryTable (table twin of a trajectory)", () => {
       ],
     });
 
-    expect(table.columns.map((column) => column.label)).toEqual([
-      "Time",
-      "All agents",
-      "All agents 10–90%",
+    expect(table.columns).toEqual([
+      { key: "x", label: "Time", sortKey: "x__sort" },
+      { key: "all", label: "All agents", numeric: true, sortKey: "all__sort" },
+      { key: "all__band", label: "All agents 10–90%", sortKey: "all__band__sort" },
     ]);
+    // Display strings for the table and CSV, raw values (never shown) for sorting.
     expect(table.rows).toEqual([
-      { x: "Day 1 · morning", all: "8.0%", all__band: "6.0–10%" },
-      { x: "Day 1 · afternoon", all: "12%", all__band: "—" },
+      {
+        x: "Day 1 · morning",
+        x__sort: 540,
+        all: "8.0%",
+        all__sort: 0.08,
+        all__band: "6.0–10%",
+        all__band__sort: 0.06,
+      },
+      { x: "Day 1 · afternoon", x__sort: 900, all: "12%", all__sort: 0.12, all__band: "—" },
     ]);
   });
 });

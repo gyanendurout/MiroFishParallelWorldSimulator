@@ -83,7 +83,23 @@ export function interpolateAt(points: readonly Point[], x: number): number | nul
   return left.y + ((x - left.x) / (right.x - left.x)) * (right.y - left.y);
 }
 
-/** Table-twin sorting: numbers numerically, everything else by locale-aware text. */
+const naturalText = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const MISSING_CELLS = new Set(["", "—"]);
+type SortCell = string | number | undefined;
+
+const isMissing = (cell: SortCell): boolean =>
+  cell === undefined ||
+  (typeof cell === "number" ? Number.isNaN(cell) : MISSING_CELLS.has(cell.trim()));
+
+function compareCells(left: SortCell, right: SortCell): number {
+  if (typeof left === "number" && typeof right === "number") return left - right;
+  return naturalText.compare(String(left), String(right));
+}
+
+/**
+ * Table-twin sorting: numbers numerically, text naturally ("Day 2" before "Day 10"), missing cells ("—", empty)
+ * last in either direction. Formatted columns sort by the raw field their column names in `sortKey`.
+ */
 export function sortRows<T extends Readonly<Record<string, string | number>>>(
   rows: readonly T[],
   key: string,
@@ -91,10 +107,11 @@ export function sortRows<T extends Readonly<Record<string, string | number>>>(
 ): T[] {
   const sign = direction === "ascending" ? 1 : -1;
   return rows.toSorted((a, b) => {
-    const left = a[key];
-    const right = b[key];
-    if (typeof left === "number" && typeof right === "number") return sign * (left - right);
-    return sign * String(left ?? "").localeCompare(String(right ?? ""));
+    const left: SortCell = a[key];
+    const right: SortCell = b[key];
+    if (isMissing(left) || isMissing(right))
+      return Number(isMissing(left)) - Number(isMissing(right));
+    return sign * compareCells(left, right);
   });
 }
 

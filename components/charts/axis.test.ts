@@ -6,6 +6,7 @@ import {
   niceTicks,
   thinTicksToFit,
   tickLabel,
+  valueDomain,
   valueTicks,
 } from "./axis";
 
@@ -18,6 +19,13 @@ describe("value ticks (UI §7.3: clean ticks, compact from 1,000)", () => {
   it("finds nice steps", () => {
     expect(niceTicks(0, 37)).toEqual([0, 10, 20, 30, 40]);
     expect(niceTicks(149, 299)).toEqual([100, 150, 200, 250, 300]);
+  });
+
+  it("keeps counts and indexes on whole-number ticks, even on an empty chart", () => {
+    expect(valueTicks("count", valueDomain("count"))).toEqual([0, 1]);
+    expect(valueTicks("count", valueDomain("count", [0, 3]))).toEqual([0, 1, 2, 3]);
+    expect(valueTicks("index", valueDomain("index", [0, 9]))).toEqual([0, 5, 10]);
+    expect(valueTicks("usd", valueDomain("usd", [0, 3]))).toEqual([0, 1, 2, 3]);
   });
 
   it.each([

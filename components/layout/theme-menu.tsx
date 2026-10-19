@@ -16,7 +16,7 @@ export function ThemeMenu({ className }: { readonly className?: string }) {
       >
         <ContrastIcon aria-hidden className="size-5" />
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-auto p-2">
+      <PopoverContent align="end" aria-label="Theme" className="w-auto p-2">
         <ThemeToggle />
       </PopoverContent>
     </Popover>

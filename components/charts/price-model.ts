@@ -28,10 +28,8 @@ export type DemandRow = Readonly<{
   revenue: number;
   isPeak: boolean;
 }>;
-type LabelValue = Readonly<{ key: string; value: number }>;
 
 const PERCENT = 100;
-const PRECISION = 1e4;
 
 /**
  * Each point sits on the falling curve of its crossing (GLOSSARY: PMC = too cheap × getting expensive, OPP = too
@@ -57,6 +55,19 @@ export function psmMarkers(curves: readonly PsmCurvePoint[], points: PsmPoints):
   });
 }
 
+/** Within this share of 0% or 100% a marker label turns inward instead of alternating. */
+const MARKER_EDGE_SHARE = 0.12;
+
+/**
+ * Marker labels alternate above and below in price order so close neighbours stay legible; a marker near 0% labels
+ * above (clear of the price axis) and one near 100% below (inside the plot).
+ */
+export function markerLabelPosition(index: number, share: number): "top" | "bottom" {
+  if (share < MARKER_EDGE_SHARE) return "top";
+  if (share > 1 - MARKER_EDGE_SHARE) return "bottom";
+  return index % 2 === 0 ? "top" : "bottom";
+}
+
 /** Gabor-Granger revenue index: p·D(p) scaled so the peak is 100; the engine's revenue-maximising price is flagged. */
 export function revenueRows(
   ladder: readonly number[],
@@ -71,21 +82,4 @@ export function revenueRows(
     revenue: peak > 0 ? Math.round(((raw[i] ?? 0) / peak) * PERCENT) : 0,
     isPeak: price === revenueMaxPrice,
   }));
-}
-
-/** Label positions (same units as the values) at least `minGap` apart, in value order; crowded labels move up. */
-export function spreadLabels(
-  labels: readonly LabelValue[],
-  minGap: number,
-): Record<string, number> {
-  const placed = labels
-    .toSorted((a, b) => a.value - b.value)
-    .reduce<LabelValue[]>((acc, label) => {
-      const previous = acc.at(-1);
-      const crowded = previous !== undefined && label.value - previous.value < minGap;
-      return [...acc, { key: label.key, value: crowded ? previous.value + minGap : label.value }];
-    }, []);
-  return Object.fromEntries(
-    placed.map((label) => [label.key, Math.round(label.value * PRECISION) / PRECISION]),
-  );
 }

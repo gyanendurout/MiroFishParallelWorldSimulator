@@ -24,13 +24,27 @@ const compactTick = new Intl.NumberFormat(LOCALE, {
   maximumFractionDigits: 1,
 });
 
-/** Round ticks covering [min, max] with a 1/2/2.5/5 × 10ⁿ step. */
-export function niceTicks(min: number, max: number, count = DEFAULT_TICK_COUNT): number[] {
+const isWhole = (value: number): boolean =>
+  value >= 1 && Number.isInteger(Math.round(value * PRECISION) / PRECISION);
+
+/** Counts and indexes are whole numbers: a tick at 0.25 would be labelled "0". */
+const isWholeUnit = (unit: ValueUnit): boolean => unit === "count" || unit === "index";
+
+/** Round ticks covering [min, max] with a 1/2/2.5/5 × 10ⁿ step; whole-number steps only for `wholeSteps`. */
+export function niceTicks(
+  min: number,
+  max: number,
+  count = DEFAULT_TICK_COUNT,
+  wholeSteps = false,
+): number[] {
   if (!(max > min)) return [min];
   const raw = (max - min) / count;
   const magnitude = 10 ** Math.floor(Math.log10(raw));
-  const step =
-    NICE_STEPS.map((m) => m * magnitude).find((candidate) => candidate >= raw) ?? 10 * magnitude;
+  const candidates = NICE_STEPS.map((m) => m * magnitude).filter(
+    (candidate) => !wholeSteps || isWhole(candidate),
+  );
+  const fallback = wholeSteps ? Math.max(1, 10 * magnitude) : 10 * magnitude;
+  const step = candidates.find((candidate) => candidate >= raw) ?? fallback;
   const first = Math.floor(min / step) * step;
   const length = Math.round((Math.ceil(max / step) * step - first) / step) + 1;
   return Array.from({ length }, (_, i) => Math.round((first + i * step) * PRECISION) / PRECISION);
@@ -43,7 +57,12 @@ export function valueDomain(
 ): readonly [number, number] {
   if (unit === "share") return [0, 1];
   if (unit === "score") return [-1, 1];
-  const ticks = niceTicks(Math.min(0, ...values), Math.max(1, ...values));
+  const ticks = niceTicks(
+    Math.min(0, ...values),
+    Math.max(1, ...values),
+    DEFAULT_TICK_COUNT,
+    isWholeUnit(unit),
+  );
   return [ticks[0] ?? 0, ticks.at(-1) ?? 1];
 }
 
@@ -54,7 +73,7 @@ export function valueTicks(
 ): number[] {
   if (unit === "share") return SHARE_TICKS;
   if (unit === "score") return SCORE_TICKS;
-  return niceTicks(domain[0], domain[1]);
+  return niceTicks(domain[0], domain[1], DEFAULT_TICK_COUNT, isWholeUnit(unit));
 }
 
 /** Axis tick text: tabular-friendly, compact from 1,000, true minus on scores. */

@@ -2,10 +2,9 @@ import type { TableColumn, TableRow } from "@/components/shared/table-format";
 
 import { formatBandRange, formatValue, type ValueUnit } from "./axis";
 import type { ChartTable } from "./data-table";
+import { END_LABEL_FONT_PX, END_LABEL_GAP, type EndLabelSpec } from "./label-layout";
 import { estimateTextWidth, type BandPoint, type XY } from "./transforms";
 
-export const END_LABEL_FONT_PX = 12;
-export const END_LABEL_GAP = 8;
 const END_LABEL_PAD = 8;
 const MIN_RIGHT_MARGIN = 16;
 
@@ -29,22 +28,40 @@ type TableInput = Readonly<{
 
 const hasBand = (line: TrajectorySeries): boolean => line.points.some((point) => point.band);
 
+// Raw values ride along in the row under `<key>__sort` so formatted columns sort by number, not text.
+const sortField = (key: string): string => `${key}__sort`;
+
 function tableColumns(series: readonly TrajectorySeries[]): TableColumn[] {
+  const column = (key: string, label: string, numeric?: true): TableColumn => ({
+    key,
+    label,
+    ...(numeric ? { numeric } : {}),
+    sortKey: sortField(key),
+  });
   return [
-    { key: "x", label: "Time" },
+    column("x", "Time"),
     ...series.flatMap((line) => [
-      { key: line.id, label: line.label, numeric: true },
-      ...(hasBand(line) ? [{ key: `${line.id}__band`, label: `${line.label} 10–90%` }] : []),
+      column(line.id, line.label, true),
+      ...(hasBand(line) ? [column(`${line.id}__band`, `${line.label} 10–90%`)] : []),
     ]),
   ];
 }
 
-function rowCells(line: TrajectorySeries, x: number, unit: ValueUnit): [string, string][] {
+type Cell = [string, string | number];
+
+/** Display cells for one series at x, plus the raw sort values that exist (a missing value sorts last). */
+function rowCells(line: TrajectorySeries, x: number, unit: ValueUnit): Cell[] {
   const point = line.points.find((candidate) => candidate.x === x);
-  const median: [string, string] = [line.id, formatValue(unit, point?.median ?? null)];
-  if (!hasBand(line)) return [median];
-  const band = point?.band ? formatBandRange(unit, point.band[0], point.band[1]) : "—";
-  return [median, [`${line.id}__band`, band]];
+  const median = point?.median ?? null;
+  const medianCells: Cell[] = [
+    [line.id, formatValue(unit, median)],
+    ...(median === null ? [] : [[sortField(line.id), median] as Cell]),
+  ];
+  if (!hasBand(line)) return medianCells;
+  const bandKey = `${line.id}__band`;
+  if (!point?.band) return [...medianCells, [bandKey, "—"]];
+  const [low, high] = point.band;
+  return [...medianCells, [bandKey, formatBandRange(unit, low, high)], [sortField(bandKey), low]];
 }
 
 /** Table twin of a trajectory: one row per x, a median column and (when banded) a 10–90% column per series. */
@@ -53,40 +70,38 @@ export function trajectoryTable({ caption, unit, labelX, series }: TableInput): 
     (a, b) => a - b,
   );
   const rows: TableRow[] = xs.map((x) =>
-    Object.fromEntries<string>([
+    Object.fromEntries<string | number>([
       ["x", labelX(x)],
+      [sortField("x"), x],
       ...series.flatMap((line) => rowCells(line, x, unit)),
     ]),
   );
   return { caption, columns: tableColumns(series), rows };
 }
 
-/** Direct label at a line's end: "Club players 58%"; only the value in a narrow plot (the legend names it). */
-export function endLabelText(
-  label: string,
-  value: number,
-  unit: ValueUnit,
-  compact: boolean,
-): string {
-  const formatted = formatValue(unit, value);
-  return compact ? formatted : `${label} ${formatted}`;
+/** Direct label at a line's end, "Club players 58%": the name is never dropped (UI §7.2 direct labels). */
+export function endLabelText(label: string, value: number, unit: ValueUnit): string {
+  return `${label} ${formatValue(unit, value)}`;
 }
 
-const lastMedian = (line: TrajectorySeries): number | null =>
-  line.points.findLast((point) => point.median !== null)?.median ?? null;
-
-/** Right plot margin wide enough for the longest end label, so none is clipped at the chart edge. */
-export function endLabelMargin(
+/** One end label per series, anchored at its last known point (a live line ends before the domain does). */
+export function endLabelSpecs(
   series: readonly TrajectorySeries[],
   unit: ValueUnit,
-  compact: boolean,
-): number {
-  const widths = series.flatMap((line) => {
-    const value = lastMedian(line);
-    if (value === null) return [];
-    const text = endLabelText(line.label, value, unit, compact);
-    return [estimateTextWidth(text, END_LABEL_FONT_PX) + END_LABEL_GAP + END_LABEL_PAD];
+): EndLabelSpec[] {
+  return series.flatMap((line) => {
+    const last = line.points.findLast((point) => point.median !== null);
+    if (!last || last.median === null) return [];
+    const text = endLabelText(line.label, last.median, unit);
+    return [{ key: line.id, text, x: last.x, value: last.median }];
   });
+}
+
+/** Right plot margin wide enough for the longest end label, so none is clipped at the chart edge. */
+export function endLabelMargin(series: readonly TrajectorySeries[], unit: ValueUnit): number {
+  const widths = endLabelSpecs(series, unit).map(
+    (label) => estimateTextWidth(label.text, END_LABEL_FONT_PX) + END_LABEL_GAP + END_LABEL_PAD,
+  );
   return Math.max(MIN_RIGHT_MARGIN, ...widths);
 }
 

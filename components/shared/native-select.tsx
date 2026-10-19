@@ -16,9 +16,11 @@ export function NativeSelect({
   hideLabel = false,
   className,
   children,
+  id: idProp,
   ...props
 }: NativeSelectProps) {
-  const id = useId();
+  const generatedId = useId();
+  const id = idProp ?? generatedId; // one id for the select and its label, whoever supplies it
   return (
     <span className={cn("inline-flex flex-col gap-1", className)}>
       <label htmlFor={id} className={cn("text-sm font-medium", hideLabel && "sr-only")}>

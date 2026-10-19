@@ -63,9 +63,13 @@ function ShareOfVoice() {
     caption: "Share of voice, Day 7",
     columns: [
       { key: "brand", label: "Brand" },
-      { key: "share", label: "Share", numeric: true },
+      { key: "share", label: "Share", numeric: true, sortKey: "share__sort" },
     ],
-    rows: bars.map((bar) => ({ brand: bar.label, share: formatPercent(bar.value) })),
+    rows: bars.map((bar) => ({
+      brand: bar.label,
+      share: formatPercent(bar.value),
+      share__sort: bar.value,
+    })),
   };
   return (
     <Specimen

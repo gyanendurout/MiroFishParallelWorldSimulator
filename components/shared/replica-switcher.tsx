@@ -1,5 +1,6 @@
 "use client";
 
+import { CheckIcon, XIcon } from "lucide-react";
 import { useId } from "react";
 
 import { cn } from "@/lib/utils";
@@ -16,24 +17,44 @@ type ReplicaSwitcherProps = Readonly<{
   dotFor?: (index: number) => ReplicaDot;
 }>;
 
-const DOT: Record<ReplicaDot, string> = {
-  done: "bg-foreground",
-  running: "bg-world-glow",
-  failed: "bg-destructive",
-  waiting: "bg-muted-foreground",
+// Status is never colour alone (UI §7.1): each state has its own word and its own mark shape.
+const STATUS_WORD: Record<ReplicaDot, string> = {
+  done: "completed",
+  running: "running",
+  failed: "failed",
+  waiting: "waiting",
 };
 
-/** UI §11.3: `Replica 1 · 2 · 3` (labels 1-based for indexes 0…n−1) with a status dot; a select below 768 px. */
+function StatusMark({ status }: { readonly status: ReplicaDot }) {
+  if (status === "done") return <CheckIcon aria-hidden strokeWidth={3} className="size-3" />;
+  if (status === "failed")
+    return <XIcon aria-hidden strokeWidth={3} className="size-3 text-destructive" />;
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "size-2 rounded-full",
+        status === "running" ? "bg-world-glow" : "border border-muted-foreground",
+      )}
+    />
+  );
+}
+
+const replicaName = (index: number, count: number, status?: ReplicaDot): string =>
+  `Replica ${index + 1} of ${count}${status ? `, ${STATUS_WORD[status]}` : ""}`;
+
+/** UI §11.3: `Replica 1 · 2 · 3` (labels 1-based for indexes 0…n−1) with a status mark; a select below 768 px. */
 export function ReplicaSwitcher({ count, value, onChange, dotFor }: ReplicaSwitcherProps) {
   const name = useId();
-  const options = Array.from({ length: count }, (_, index) => ({
-    value: String(index),
-    label: String(index + 1),
-    ariaLabel: `Replica ${index + 1} of ${count}`,
-    badge: dotFor ? (
-      <span aria-hidden className={cn("size-1.5 rounded-full", DOT[dotFor(index)])} />
-    ) : undefined,
-  }));
+  const options = Array.from({ length: count }, (_, index) => {
+    const status = dotFor?.(index);
+    return {
+      value: String(index),
+      label: String(index + 1),
+      ariaLabel: replicaName(index, count, status),
+      badge: status ? <StatusMark status={status} /> : undefined,
+    };
+  });
   return (
     <>
       <span className="hidden items-center gap-2 md:inline-flex">

@@ -17,7 +17,7 @@ export function MastheadMenu({ className }: { readonly className?: string }) {
       >
         <MenuIcon aria-hidden className="size-5" />
       </SheetTrigger>
-      <SheetContent side="right" className="w-[min(20rem,85vw)] gap-6 p-6">
+      <SheetContent side="right" className="gap-6 p-6 data-[side=right]:w-[min(20rem,85vw)]">
         <SheetHeader className="p-0">
           <SheetTitle>Menu</SheetTitle>
         </SheetHeader>

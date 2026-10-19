@@ -48,9 +48,9 @@ function Wordmark({ hasBack }: { readonly hasBack: boolean }) {
   return (
     <Link
       href="/"
-      aria-label={APP_NAME}
       className={cn(
-        // 18 px wordmark in Newsreader 500 (UI §3.9); "PWS" below 768 px.
+        // 18 px wordmark in Newsreader 500 (UI §3.9); "PWS" below 768 px. The visible text is the link's name
+        // (WCAG 2.5.3 label in name), so there is no aria-label.
         "min-h-10 shrink-0 items-center gap-2 font-serif text-[1.125rem] leading-none font-medium whitespace-nowrap",
         hasBack ? "hidden md:flex" : "flex",
       )}

@@ -47,10 +47,42 @@ function SortableHeader({ column, sort, onSort }: HeaderProps) {
   );
 }
 
+const ROW_ID = "__row";
+
+/** Rows in display order, each tagged with its original position so React keeps rows stable across sorts. */
+function orderedRows(table: ChartTable, sort: SortState): TableRow[] {
+  const tagged = table.rows.map((row, index) => ({ ...row, [ROW_ID]: index }));
+  if (!sort) return tagged;
+  const column = table.columns.find((candidate) => candidate.key === sort.key);
+  return sortRows(tagged, column?.sortKey ?? sort.key, sort.direction);
+}
+
+type BodyRowProps = Readonly<{ columns: readonly TableColumn[]; row: TableRow }>;
+
+/** The first cell names the row for screen readers (UI §7.4), the rest are data cells. */
+function BodyRow({ columns, row }: BodyRowProps) {
+  return (
+    <tr className="border-t border-border">
+      {columns.map((column, index) => {
+        const Cell = index === 0 ? "th" : "td";
+        return (
+          <Cell
+            key={column.key}
+            scope={index === 0 ? "row" : undefined}
+            className={cn("px-3 py-2 text-left font-normal", column.numeric && "text-right")}
+          >
+            {row[column.key] ?? "—"}
+          </Cell>
+        );
+      })}
+    </tr>
+  );
+}
+
 /** The table twin of every chart (UI §7.4): caption, sortable headers with aria-sort, tabular numbers. */
 export function DataTable({ table }: { readonly table: ChartTable }) {
   const [sort, setSort] = useState<SortState>(null);
-  const rows = sort ? sortRows(table.rows, sort.key, sort.direction) : table.rows;
+  const rows = orderedRows(table, sort);
   const toggle = (key: string) =>
     setSort((current) => ({
       key,
@@ -71,14 +103,8 @@ export function DataTable({ table }: { readonly table: ChartTable }) {
           </tr>
         </thead>
         <tbody>
-          {rows.map((row, index) => (
-            <tr key={index} className="border-t border-border">
-              {table.columns.map((column) => (
-                <td key={column.key} className={cn("px-3 py-2", column.numeric && "text-right")}>
-                  {row[column.key] ?? "—"}
-                </td>
-              ))}
-            </tr>
+          {rows.map((row) => (
+            <BodyRow key={row[ROW_ID]} columns={table.columns} row={row} />
           ))}
         </tbody>
       </table>

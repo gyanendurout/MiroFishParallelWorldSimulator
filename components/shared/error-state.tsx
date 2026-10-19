@@ -28,6 +28,7 @@ const COPY_LABEL: Record<CopyState, string> = {
 function TechnicalDetails({ details }: { readonly details: ErrorDetails }) {
   const [copyState, setCopyState] = useState<CopyState>("idle");
   const text = Object.entries(details)
+    .filter(([, value]) => value !== undefined)
     .map(([key, value]) => `${key}: ${value}`)
     .join("\n");
   const copy = async () => {
@@ -48,10 +49,16 @@ function TechnicalDetails({ details }: { readonly details: ErrorDetails }) {
         />
         Technical details
       </summary>
-      <pre className="mt-2 overflow-x-auto rounded-md bg-muted p-3 readout text-xs">{text}</pre>
+      {/* Focusable so keyboard users can scroll long lines sideways (axe scrollable-region-focusable). */}
+      <pre tabIndex={0} className="mt-2 overflow-x-auto rounded-md bg-muted p-3 readout text-xs">
+        {text}
+      </pre>
       <Button variant="ghost" size="sm" className="mt-1" onClick={() => void copy()}>
         {COPY_LABEL[copyState]}
       </Button>
+      <span role="status" className="sr-only">
+        {copyState === "idle" ? "" : COPY_LABEL[copyState]}
+      </span>
     </details>
   );
 }

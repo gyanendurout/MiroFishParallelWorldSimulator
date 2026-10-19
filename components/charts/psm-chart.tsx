@@ -19,10 +19,12 @@ import { formatPercent, formatPrice } from "@/lib/utils/format";
 
 import { niceTicks, thinTicksToFit, tickLabel } from "./axis";
 import { ChartTooltipCard } from "./chart-tooltip";
+import { EndLabels } from "./end-labels";
+import type { EndLabelSpec } from "./label-layout";
 import { seqColor, VIZ } from "./palette";
 import {
+  markerLabelPosition,
   psmMarkers,
-  spreadLabels,
   type PsmCurvePoint,
   type PsmMarker,
   type PsmPoints,
@@ -38,7 +40,6 @@ export const PSM_LINES = [
 
 const AXIS_TICK = { fill: "var(--muted-foreground)", fontSize: 12 };
 const SHARE_TICKS = [0, 0.25, 0.5, 0.75, 1];
-const LABEL_GAP_SHARE = 0.08; // about 20 px on the default 320 px chart
 const END_LABEL_MARGIN = 132;
 const COMPACT_RIGHT_MARGIN = 16;
 const COMPACT_BELOW_PX = 480;
@@ -53,27 +54,19 @@ const LABEL_TEXT = {
   paintOrder: "stroke",
 } as const;
 
-/** End labels at the last price, nudged apart so the two falling and the two rising curves never overprint. */
-function renderEndLabels(curves: readonly PsmCurvePoint[]) {
+/** The four curve names at the last price (relief rule: PSM end labels are always on). */
+function endLabels(curves: readonly PsmCurvePoint[]): EndLabelSpec[] {
   const last = curves.at(-1);
-  if (!last) return null;
-  const slots = spreadLabels(
-    PSM_LINES.map((line) => ({ key: line.key, value: last[line.key] })),
-    LABEL_GAP_SHARE,
-  );
-  return PSM_LINES.map((line) => (
-    <ReferenceDot
-      key={`label-${line.key}`}
-      x={last.price}
-      y={slots[line.key] ?? last[line.key]}
-      r={0}
-      ifOverflow="visible"
-      label={{ ...LABEL_TEXT, value: line.label, position: "right" }}
-    />
-  ));
+  if (!last) return [];
+  return PSM_LINES.map((line) => ({
+    key: line.key,
+    text: line.label,
+    x: last.price,
+    value: last[line.key],
+  }));
 }
 
-/** Signal dots with a surface ring; labels alternate above and below in price order so neighbours stay legible. */
+/** Signal dots with a surface ring; labels alternate above and below in price order and turn inward at the edges. */
 function renderMarkers(markers: readonly PsmMarker[]) {
   return markers
     .toSorted((a, b) => a.price - b.price)
@@ -87,7 +80,11 @@ function renderMarkers(markers: readonly PsmMarker[]) {
         stroke={VIZ.surface}
         strokeWidth={2}
         ifOverflow="visible"
-        label={{ ...LABEL_TEXT, value: marker.label, position: index % 2 === 0 ? "top" : "bottom" }}
+        label={{
+          ...LABEL_TEXT,
+          value: marker.label,
+          position: markerLabelPosition(index, marker.share),
+        }}
       />
     ));
 }
@@ -180,14 +177,16 @@ function priceTicks(domain: readonly [number, number], plotWidth: number): numbe
 
 /**
  * UI §11.6: four cumulative lines, acceptable range PMC–PME as a world-wash band, signal markers, tested-price
- * hairline. End labels are always on where they fit; in plots under 480 px the legend above and the table twin carry
- * the curve names instead, so the plot keeps its width.
+ * hairline. End labels are always on (relief rule): in the right margin, or inside plots under 480 px so the plot keeps
+ * its width.
  */
 export function PsmChart({ curves, points, testedPrice, height = 320 }: PsmChartProps) {
   const [sizeRef, width] = useElementWidth<HTMLDivElement>();
   const compact = width > 0 && width < COMPACT_BELOW_PX;
   const right = compact ? COMPACT_RIGHT_MARGIN : END_LABEL_MARGIN;
   const prices = curves.map((curve) => curve.price);
+  // ChartFigure's empty state still mounts its children: with no curves keep the space and draw nothing.
+  if (prices.length === 0) return <div ref={sizeRef} className="w-full" style={{ height }} />;
   const domain = [Math.min(...prices), Math.max(...prices)] as const;
   const ticks = priceTicks(domain, Math.max(0, width - Y_AXIS_WIDTH - right));
   return (
@@ -203,11 +202,12 @@ export function PsmChart({ curves, points, testedPrice, height = 320 }: PsmChart
               name={line.label}
               stroke={line.color}
               strokeWidth={2}
+              strokeLinejoin="round"
               dot={false}
               isAnimationActive={false}
             />
           ))}
-          {compact ? null : renderEndLabels(curves)}
+          <EndLabels labels={endLabels(curves)} placement={compact ? "inside" : "margin"} />
           {renderMarkers(psmMarkers(curves, points))}
           <Tooltip
             cursor={{ stroke: VIZ.axis }}

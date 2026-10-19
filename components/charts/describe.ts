@@ -22,9 +22,12 @@ function ends(line: DescribedSeries): Ends | null {
 }
 
 function describeOne({ metric, unit, labelX }: DescribeInput, only: Ends): string {
+  const to = labelX(only.last.x);
+  // After the first round there is one point: a value, not a trend.
+  if (only.first.x === only.last.x)
+    return `${metric} was ${formatValue(unit, only.last.y)} on ${to}.`;
   const change = only.last.y - only.first.y;
   const from = labelX(only.first.x);
-  const to = labelX(only.last.x);
   if (Math.abs(change) < STEADY[unit]) {
     return `${metric} held steady at ${formatValue(unit, only.last.y)} from ${from} to ${to}.`;
   }
@@ -32,16 +35,28 @@ function describeOne({ metric, unit, labelX }: DescribeInput, only: Ends): strin
   return `${metric} ${verb} from ${formatValue(unit, only.first.y)} on ${from} to ${formatValue(unit, only.last.y)} on ${to}.`;
 }
 
-/** One-sentence finding for aria-describedby (UI §7.4), e.g. "Awareness rose from 8.0% on Day 1 to 41% on Day 7." */
-export function describeTrajectory(input: DescribeInput): string {
-  const { metric, unit, labelX } = input;
-  const withData = input.series.flatMap((line) => ends(line) ?? []);
-  const [only] = withData;
-  if (!only) return `${metric}: no data yet.`;
-  if (withData.length === 1) return describeOne(input, only);
-  const ranked = withData.toSorted((a, b) => b.last.y - a.last.y);
+/** Leader and laggard by last value; each on its own day when the series end on different days (one runs behind). */
+function describeMany({ metric, unit, labelX }: DescribeInput, lines: readonly Ends[]): string {
+  const ranked = lines.toSorted((a, b) => b.last.y - a.last.y);
   const top = ranked[0];
   const bottom = ranked.at(-1);
   if (!top || !bottom) return `${metric}: no data yet.`;
-  return `${metric} on ${labelX(top.last.x)}: ${top.label} led at ${formatValue(unit, top.last.y)}; ${bottom.label} was lowest at ${formatValue(unit, bottom.last.y)}.`;
+  const sameDay = lines.every((line) => line.last.x === top.last.x);
+  const topValue = formatValue(unit, top.last.y);
+  if (sameDay && topValue === formatValue(unit, bottom.last.y)) {
+    const all = lines.length === 2 ? "both series" : `all ${lines.length} series`;
+    return `${metric} on ${labelX(top.last.x)}: ${all} were level at ${topValue}.`;
+  }
+  const lowest = `${bottom.label} was lowest at ${formatValue(unit, bottom.last.y)}`;
+  if (sameDay)
+    return `${metric} on ${labelX(top.last.x)}: ${top.label} led at ${topValue}; ${lowest}.`;
+  return `${metric}: ${top.label} led at ${topValue} on ${labelX(top.last.x)}; ${lowest} on ${labelX(bottom.last.x)}.`;
+}
+
+/** One-sentence finding for aria-describedby (UI §7.4), e.g. "Awareness rose from 8.0% on Day 1 to 41% on Day 7." */
+export function describeTrajectory(input: DescribeInput): string {
+  const withData = input.series.flatMap((line) => ends(line) ?? []);
+  const [only] = withData;
+  if (!only) return `${input.metric}: no data yet.`;
+  return withData.length === 1 ? describeOne(input, only) : describeMany(input, withData);
 }

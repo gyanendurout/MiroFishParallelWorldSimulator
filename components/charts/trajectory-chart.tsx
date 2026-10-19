@@ -27,12 +27,11 @@ import {
   type ValueUnit,
 } from "./axis";
 import { ChartTooltipCard } from "./chart-tooltip";
+import { EndLabels } from "./end-labels";
 import { VIZ } from "./palette";
 import {
-  END_LABEL_FONT_PX,
-  END_LABEL_GAP,
   endLabelMargin,
-  endLabelText,
+  endLabelSpecs,
   zeroLabelSide,
   type TrajectorySeries,
 } from "./trajectory-model";
@@ -55,7 +54,7 @@ export type TrajectoryChartProps = Readonly<{
 
 const AXIS_TICK = { fill: "var(--muted-foreground)", fontSize: 12 };
 const MAX_LABELLED_SERIES = 4;
-const COMPACT_BELOW_PX = 480; // narrower plots label line ends with the value only
+const COMPACT_BELOW_PX = 480; // narrower plots keep their end labels inside the plot
 const UNLABELLED_RIGHT_MARGIN = 16;
 const Y_AXIS_WIDTH = 44;
 const MIN_TICK_GAP_PX = 64; // "Day 10" at 12 px plus breathing room
@@ -70,51 +69,9 @@ function bandSeries(
   return series.length <= 2 ? series : series.filter((line) => line.role === "focus");
 }
 
-type LabelProps = Readonly<{
-  x?: number | string;
-  y?: number | string;
-  index?: number;
-  value?: unknown;
-}>;
-type LabelInput = Readonly<{
-  line: TrajectorySeries;
-  rows: readonly ChartRow[];
-  unit: ValueUnit;
-  compact: boolean;
-}>;
-
-/** Direct label at the line's last point, in ink (text never wears the series colour, UI §7.3). */
-function endLabel({ line, rows, unit, compact }: LabelInput) {
-  const lastIndex = rows.findLastIndex((row) => typeof row[line.id] === "number");
-  function EndLabel({ x, y, index, value }: LabelProps) {
-    if (index !== lastIndex || typeof value !== "number") return <g />;
-    return (
-      <text
-        x={Number(x) + END_LABEL_GAP}
-        y={Number(y) + END_LABEL_FONT_PX / 3}
-        fill="var(--foreground)"
-        fontSize={END_LABEL_FONT_PX}
-      >
-        {endLabelText(line.label, value, unit, compact)}
-      </text>
-    );
-  }
-  return EndLabel;
-}
-
-type LinesInput = Readonly<{
-  series: readonly TrajectorySeries[];
-  rows: readonly ChartRow[];
-  unit: ValueUnit;
-  animate: boolean;
-  compact: boolean;
-}>;
-
-function renderLines({ series, rows, unit, animate, compact }: LinesInput) {
+function renderLines(series: readonly TrajectorySeries[], animate: boolean) {
   return series.map((line) => {
     const stroke = line.role === "context" ? VIZ.other : line.color;
-    const Label =
-      series.length <= MAX_LABELLED_SERIES ? endLabel({ line, rows, unit, compact }) : undefined;
     return (
       <Line
         key={line.id}
@@ -122,12 +79,12 @@ function renderLines({ series, rows, unit, animate, compact }: LinesInput) {
         name={line.label}
         stroke={stroke}
         strokeWidth={2}
+        strokeLinejoin="round"
         connectNulls
         isAnimationActive={animate}
         animationDuration={EXTEND_MS}
         dot={{ r: 4, fill: stroke, stroke: VIZ.surface, strokeWidth: 2 }}
         activeDot={{ r: 5, stroke: VIZ.surface, strokeWidth: 2 }}
-        label={Label ? (props: LabelProps) => <Label {...props} /> : undefined}
       />
     );
   });
@@ -315,7 +272,7 @@ export function TrajectoryChart(props: TrajectoryChartProps) {
   // With no data Recharts draws no axes; two empty rows at the domain ends keep the real axes (UI §7.3 empty state).
   const rows = merged.length > 0 ? merged : [{ x: props.xDomain[0] }, { x: props.xDomain[1] }];
   const labelled = series.length <= MAX_LABELLED_SERIES;
-  const right = labelled ? endLabelMargin(series, unit, compact) : UNLABELLED_RIGHT_MARGIN;
+  const right = labelled && !compact ? endLabelMargin(series, unit) : UNLABELLED_RIGHT_MARGIN;
   const plotWidth = Math.max(0, width - Y_AXIS_WIDTH - right);
   const xTicks = thinTicksToFit(props.xTicks, props.xDomain, plotWidth, MIN_TICK_GAP_PX);
   return (
@@ -340,7 +297,13 @@ export function TrajectoryChart(props: TrajectoryChartProps) {
           })}
           {renderBands(series, bands)}
           {props.showReplicas ? renderReplicaLines(series) : null}
-          {renderLines({ series, rows, unit, animate, compact })}
+          {renderLines(series, animate)}
+          {labelled ? (
+            <EndLabels
+              labels={endLabelSpecs(series, unit)}
+              placement={compact ? "inside" : "margin"}
+            />
+          ) : null}
           <Tooltip
             cursor={{ stroke: VIZ.axis, strokeWidth: 1 }}
             content={(tooltip) => (

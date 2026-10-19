@@ -12,20 +12,24 @@ const subscribe = (onChange: () => void) => {
   };
 };
 
-/** UI §5.1: "Offline. Live updates paused." strip under the masthead (icon + label, never colour alone). */
+/**
+ * UI §5.1: "Offline. Live updates paused." strip under the masthead (icon + label, never colour alone). The status
+ * region stays mounted and only its content changes, so screen readers announce the change.
+ */
 export function OfflineStrip() {
   const isOnline = useSyncExternalStore(
     subscribe,
     () => navigator.onLine,
     () => true,
   );
-  if (isOnline) return null;
   return (
-    <p
-      role="status"
-      className="flex items-center gap-2 border-b border-border bg-warning-wash px-gutter py-2 text-sm"
-    >
-      <WifiOffIcon aria-hidden className="size-4 text-warning-ink" /> Offline. Live updates paused.
-    </p>
+    <div role="status">
+      {isOnline ? null : (
+        <p className="flex items-center gap-2 border-b border-border bg-warning-wash px-gutter py-2 text-sm">
+          <WifiOffIcon aria-hidden className="size-4 text-warning-ink" /> Offline. Live updates
+          paused.
+        </p>
+      )}
+    </div>
   );
 }
