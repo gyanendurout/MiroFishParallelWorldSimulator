@@ -65,6 +65,8 @@ LOW: parser `unreadable()` factories carry `cause`; `logger.warn("job step retry
 5. Dispatch the next items from §4 with the same prompt shape used so far (plan file + line ranges + addendum sections + rules + report format). Implementers: Opus; reviewers: Sonnet (Opus for the round engine T2.6 and the facade T2.11).
 6. After each group: reviewer (spec stage, then quality stage) → fix cycle → merge → record rulings in the addendum → update `progress.md`.
 
+First command after the restart: `pnpm install --frozen-lockfile` (T1.9 added `htmlparser2` and `jszip`; worktrees need it too). Then `pnpm lint && pnpm typecheck && pnpm test:coverage` on `main` to confirm the merged tree is green before dispatching work.
+
 Useful commands: `pnpm dev` (zero-setup), `pnpm check` (all gates), `pnpm test:e2e` (port 3100; UI lane uses `E2E_PORT=3101`), `pnpm db:reset` (local PGlite dirs created before T1.7 must be reset).
 
 ---
