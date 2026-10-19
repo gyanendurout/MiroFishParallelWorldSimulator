@@ -520,9 +520,25 @@ export async function structuredCall<W, T>(
   if (args.signal?.aborted) return abortCall(ctx, args.signal, attempts);
   if (second.kind === "invalid" && args.fallback) {
     ctx.onWarning("llm.fallback", { purpose: args.purpose, issues: warningIssues(args, second) });
-    return finishCall(ctx, attempts, "fallback", args.fallback());
+    return fallbackCall(ctx, attempts, args.fallback);
   }
   return failCall(args, ctx, attempts, second);
+}
+
+/** The fallback's value; a fallback that throws is a bug: the paid attempts are recorded as failed and its error rethrown. */
+async function fallbackCall<T>(
+  ctx: CallContext,
+  attempts: readonly Attempt<unknown>[],
+  fallback: () => T,
+): Promise<StructuredCallResult<T>> {
+  let value: T;
+  try {
+    value = fallback();
+  } catch (error) {
+    await recordFailed(ctx, attempts);
+    throw error;
+  }
+  return finishCall(ctx, attempts, "fallback", value);
 }
 
 /** Attempts with a ledger record: not one never granted a slot, nor one that broke before finishing. */
@@ -547,6 +563,12 @@ async function recordAll(ctx: CallContext, records: readonly LlmCallRecord[]): P
     }
   }
 }
+
+const recordFailed = (ctx: CallContext, attempts: readonly Attempt<unknown>[]): Promise<void> =>
+  recordAll(
+    ctx,
+    recorded(attempts).map((a) => ({ ...a.record, status: "failed" as const })),
+  );
 
 async function finishCall<T>(
   ctx: CallContext,
@@ -593,10 +615,7 @@ async function failCall<W, T>(
   attempts: readonly Attempt<unknown>[],
   failure: Attempt<unknown>,
 ): Promise<never> {
-  await recordAll(
-    ctx,
-    recorded(attempts).map((a) => ({ ...a.record, status: "failed" as const })),
-  );
+  await recordFailed(ctx, attempts);
   if (failure.kind === "broken") throw failure.error;
   // A provider failure (or a refused limiter slot) carries the error; an invalid reply does not.
   const provider = "error" in failure ? { error: failure.error } : null;

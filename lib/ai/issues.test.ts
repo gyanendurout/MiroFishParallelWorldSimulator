@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { NormalizationError } from "@/lib/engine/schemas/normalize";
@@ -41,6 +41,37 @@ describe("declaredKeys", () => {
   });
 });
 
+describe("declaredKeys on unusual schemas", () => {
+  it("never runs a default factory", () => {
+    const factory = vi.fn(() => "x");
+
+    const keys = declaredKeys([z.object({ leaf: z.string().default(factory) })]);
+
+    expect([...keys]).toEqual(["leaf"]);
+    expect(factory).not.toHaveBeenCalled();
+  });
+
+  it("stops on a schema whose getter builds a fresh schema on every read", () => {
+    // Arrange: each read of `next` builds a new object schema, so no schema repeats.
+    let built = 0;
+    const fresh = (): z.ZodType => {
+      built += 1;
+      if (built > 10_000) throw new Error("the walk did not stop");
+      return z.object({
+        get next() {
+          return fresh();
+        },
+      });
+    };
+
+    // Act
+    const keys = declaredKeys([fresh()]);
+
+    // Assert
+    expect([...keys]).toEqual(["next"]);
+  });
+});
+
 describe("event issue lines (API.md section 5.2)", () => {
   const Schema = z.object({
     weights: z.record(z.string(), z.number().max(1)),
@@ -74,6 +105,30 @@ describe("event issue lines (API.md section 5.2)", () => {
 
     expect(line?.startsWith("note: mmm")).toBe(true);
     expect(line).toHaveLength(ISSUE_MAX_CHARS);
+  });
+
+  it("masks every key when a schema cannot be read, and never throws", () => {
+    const stderr = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const unreadable = z.object({
+      get bad(): z.ZodType {
+        throw new Error("getter failed");
+      },
+    });
+
+    const lines = eventIssuesOf(failure(Schema, { weights: {}, name: 7 }), [unreadable]);
+
+    expect(lines).toEqual(["*: Invalid input: expected string, received number"]);
+    expect(String(stderr.mock.calls[0]?.[0])).toContain("llm.issue_keys_unreadable");
+    stderr.mockRestore();
+  });
+
+  it("prints a symbol path segment in repair lines and masks it in event lines", () => {
+    const error = new z.ZodError([
+      { code: "custom", path: [Symbol("hidden"), "name"], message: "bad", input: undefined },
+    ]);
+
+    expect(repairIssuesOf(error)).toEqual(["Symbol(hidden).name: bad"]);
+    expect(eventIssuesOf(error, [Schema])).toEqual(["*.name: bad"]);
   });
 
   it("describes other failures with a fixed text, never their message", () => {
