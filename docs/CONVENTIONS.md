@@ -26,7 +26,7 @@ Read with: `ARCHITECTURE.md` (layers, data flow), `FOLDER_STRUCTURE.md` (where f
 - `readonly` types make accidental mutation a compile error.
 - The only exception **(doc decision)**: a function may fill a value it created itself (a local accumulator, a typed array in metric maths) before returning it, as long as that value never escapes in a mutable form. Shared or received objects are never written.
 - Repositories return fresh objects; an update is a repository call that returns the updated row.
-- Module-level mutable state is limited to the documented caches: the env cache (`lib/config/env.ts`) and the DB handle on `globalThis` (`lib/db/client.ts`). Anything per run or per request is created per step or per request (ARCHITECTURE §5).
+- Module-level mutable state is limited to the documented caches: the env cache (`lib/config/env.ts`), the DB handle on `globalThis` (`lib/db/client.ts`) and the job driver on `globalThis` (`lib/jobs/runtime.ts`, so every request shares the inline queue). Anything per run or per request is created per step or per request (ARCHITECTURE §5).
 
 ## 3. Simplicity
 - KISS: the simplest design that meets the spec; clarity over cleverness.

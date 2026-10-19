@@ -655,7 +655,7 @@ On stop: the remaining batches of the round give their agents the `none` turn wi
 - Mock calls bypass the semaphore and backoff.
 - Step guard: before each round the run recomputes `stepsPlanned` (API §6.3); if it would exceed 900 the run ends `completed_partial` (`step_budget`) after the current round.
 - Steps never exceed ≤ 25 calls: 20 turns + ≤ 5 summaries.
-- Cancel gate: every step starts with `assertNotCancelled(runId)` (API §6.2), and a batch step's gates (cancel, cost caps, step budget; ARCHITECTURE §7.4) read `runs.cancel_requested` again before its first model call. Cancel is optimistic: `cancelRunGroup` has already marked the replica `cancelled` and set the flag, and Inngest `cancelOn` stops scheduling further steps; a step already in flight finishes harmlessly, the engine returns `CANCELLED` at the next gate (no further model calls start) and the rounds settled so far are kept.
+- Cancel gate: every step starts with `assertNotCancelled(db, runId)` (API §6.2), and a batch step's gates (cancel, cost caps, step budget; ARCHITECTURE §7.4) read `runs.cancel_requested` again before its first model call. Cancel is optimistic: `cancelRunGroup` has already marked the replica `cancelled` and set the flag, and Inngest `cancelOn` stops scheduling further steps; a step already in flight finishes harmlessly, the engine returns `CANCELLED` at the next gate (no further model calls start) and the rounds settled so far are kept.
 
 ---
 

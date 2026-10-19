@@ -13,7 +13,6 @@ import {
   type AppError,
   type UpstreamAiDetails,
 } from "@/lib/utils/errors";
-import { logger } from "@/lib/utils/logger";
 
 import type {
   Json,
@@ -28,7 +27,16 @@ import type {
   StepContext,
 } from "../driver";
 import { JOB_EVENT_SCHEMAS, eventIds, parseJobEvent, tryParseJobEvent } from "../events";
-import { jobErrorInfo, jobErrorMessage, writeJobFailure } from "../failure";
+import {
+  INVALID_JOB_INPUT_MESSAGE,
+  JOB_FAILED_MESSAGE,
+  cutJobMessage,
+  jobErrorInfo,
+  jobErrorMessage,
+  logJobFailure,
+  loggableError,
+  writeJobFailure,
+} from "../failure";
 import { runInStep } from "../progress";
 
 /** `cancelOn` for run-simulation (ARCHITECTURE.md section 7.6; `match` is deprecated in 4.24). */
@@ -83,7 +91,7 @@ function providerRetryAfterSeconds(error: AppError): number | null {
  */
 export function toInngestError(error: unknown): unknown {
   if (error instanceof ZodError)
-    return new NonRetriableError("Invalid job input.", { cause: error });
+    return new NonRetriableError(INVALID_JOB_INPUT_MESSAGE, { cause: loggableError(error) });
   if (!isAppError(error)) return error;
   if (error.status === 429)
     return new RetryAfterError(error.message, THROTTLED_RETRY_AFTER_MS, { cause: error });
@@ -95,7 +103,8 @@ export function toInngestError(error: unknown): unknown {
 
 /**
  * Inngest serialises only an error's name, message, stack, code and cause, so a final failure carries
- * the failed step and its attempt to the failure handler as its `cause` (the "mark").
+ * the failed step and its attempt to the failure handler as its `cause` (the "mark"); the mark's own
+ * `cause` is the original error, as `loggableError` reduces it, for the failure handler's log line.
  */
 const FailureMarkSchema = z.object({
   step: z.string().nullable(),
@@ -121,11 +130,12 @@ const isFinal = (mapped: unknown, attempt: Attempt): boolean =>
   mapped instanceof NonRetriableError || attempt.index + 1 >= attempt.max;
 
 /**
- * A final failure as thrown to Inngest: non-retriable, with the mark as its cause. Retried failures
- * are thrown unchanged instead, so a RetryAfterError keeps its delay.
+ * A final failure as thrown to Inngest: non-retriable, its message the one users may see (M9), and
+ * the mark, holding the original error, as its cause. Retried failures are thrown unchanged
+ * instead, so a RetryAfterError keeps its delay.
  */
-const finalFailure = (mapped: unknown, mark: FailureMark): NonRetriableError =>
-  new NonRetriableError(mapped instanceof Error ? mapped.message : String(mapped), { cause: mark });
+const finalFailure = (message: string, mark: FailureMark, original: unknown): NonRetriableError =>
+  new NonRetriableError(message, { cause: { ...mark, cause: loggableError(original) } });
 
 type Limit = { limit: number; key?: string };
 /** Inngest takes one constraint or a pair (at most two per function). */
@@ -149,8 +159,8 @@ async function failedAttempt(
 ): Promise<unknown> {
   const mapped = toInngestError(error);
   if (isFinal(mapped, attempt)) {
-    const code = jobErrorInfo(error).code;
-    return finalFailure(mapped, { step: name, attempt: attempt.index + 1, code });
+    const mark = { step: name, attempt: attempt.index + 1, code: jobErrorInfo(error).code };
+    return finalFailure(jobErrorMessage(error), mark, error);
   }
   await progress.log("warn", "step.retry", `Retrying step ${name}`, {
     attempt: attempt.index + 2,
@@ -186,24 +196,36 @@ function stepContext(step: InngestStep, progress: ProgressReporter, attempt: Att
 }
 
 /**
- * The error a failed execution rethrows. A step out of attempts surfaces as Inngest's StepError: it
- * stays final and keeps the step's id. Anything else is mapped (an invalid payload's ZodError becomes
- * NonRetriableError) and, once final, marked with this execution's attempt and no step.
+ * A step out of attempts, as Inngest's StepError: final, keeping the step's id and what the stored
+ * error's mark says (attempt, code, original). A stored error without a mark is not the adapter's,
+ * so its message is not shown to users.
+ */
+function exhaustedStep(error: StepError): NonRetriableError {
+  const inner = failureMarkOf(error);
+  const mark = {
+    step: error.stepId,
+    attempt: inner?.attempt ?? null,
+    code: inner?.code ?? error.name,
+  };
+  const stored: unknown = error.cause;
+  const original =
+    inner && typeof stored === "object" && stored !== null && "cause" in stored
+      ? stored.cause
+      : error;
+  return finalFailure(inner ? error.message : JOB_FAILED_MESSAGE, mark, original);
+}
+
+/**
+ * The error a failed execution rethrows. A step out of attempts surfaces as Inngest's StepError and
+ * stays final. Anything else is mapped (an invalid payload's ZodError becomes NonRetriableError)
+ * and, once final, marked with this execution's attempt and no step.
  */
 function failedExecution(error: unknown, attempt: Attempt): unknown {
-  if (error instanceof StepError) {
-    const inner = failureMarkOf(error);
-    const mark = {
-      step: error.stepId,
-      attempt: inner?.attempt ?? null,
-      code: inner?.code ?? error.name,
-    };
-    return new NonRetriableError(error.message, { cause: mark });
-  }
+  if (error instanceof StepError) return exhaustedStep(error);
   const mapped = toInngestError(error);
   if (!isFinal(mapped, attempt)) return mapped;
-  const code = jobErrorInfo(error).code;
-  return finalFailure(mapped, { step: null, attempt: attempt.index + 1, code });
+  const mark = { step: null, attempt: attempt.index + 1, code: jobErrorInfo(error).code };
+  return finalFailure(jobErrorMessage(error), mark, error);
 }
 
 /** A failed run as Inngest's failure handler receives it (`inngest/function.failed`). */
@@ -228,36 +250,54 @@ function rawSubject<N extends JobEventName, E>(
   }
 }
 
+/** Inngest's step tool in the failure handler: a step that completed is not run again on re-entry. */
+export interface FailureSteps {
+  run(id: string, fn: () => Promise<null>): Promise<unknown>;
+}
+
 /**
- * Inngest's failure path (ARCHITECTURE.md section 7.5): the job's single `error` event, then the
- * definition's onFailure. An invalid payload never throws here: it is logged with the ids it has, and
- * its error event is written only when the payload still names a subject.
+ * Inngest's failure path (ARCHITECTURE.md section 7.5), idempotent: step `error-event` logs the
+ * original error once and writes the job's single `error` event, then step `on-failure` runs the
+ * definition's onFailure; a handler re-run after onFailure threw skips the completed first step. An
+ * invalid payload never throws here: it is logged with the ids it has, and its error event is
+ * written only when the payload still names a subject.
  */
 export async function recordInngestFailure<N extends JobEventName, E>(
   definition: JobDefinition<N, E>,
   runtime: Pick<JobRuntime<E>, "createEngine" | "createProgress">,
   run: FailedRun,
+  step: FailureSteps,
 ): Promise<void> {
   const mark = failureMarkOf(run.error);
-  const info = { code: mark?.code ?? run.error.name, message: jobErrorMessage(run.error) };
+  // A marked error carries the message users may see; a failure of Inngest's own gets the generic one.
+  const message = mark ? cutJobMessage(run.error.message) : JOB_FAILED_MESSAGE;
+  const info = { code: mark?.code ?? run.error.name, message };
   const parsed = tryParseJobEvent(definition.trigger, { id: run.event.id, data: run.event.data });
   const subject = parsed ? definition.subject(parsed.data) : rawSubject(definition, run.event.data);
-  const failure = {
-    step: mark?.step ?? null,
-    attempt: mark?.attempt ?? null,
-    message: info.message,
-  };
-  if (subject) await writeJobFailure(() => runtime.createProgress(subject), failure, definition.id);
-  if (!parsed) {
-    logger.error("inngest: a job with an invalid payload failed", {
-      job: definition.id,
-      eventId: run.event.id ?? null,
-      runId: run.runId,
-      subject: subject?.id ?? null,
+  const failure = { step: mark?.step ?? null, attempt: mark?.attempt ?? null, message };
+  const invalid = parsed ? {} : { invalidPayload: true, subject: subject?.id ?? null };
+  await step.run("error-event", async () => {
+    const where = { job: definition.id, eventId: run.event.id ?? null, runId: run.runId };
+    logJobFailure({
+      ...where,
+      step: failure.step,
+      attempt: failure.attempt,
+      err: run.error,
+      ...invalid,
     });
-    return;
-  }
-  await definition.onFailure({ event: parsed, error: info, engine: await runtime.createEngine() });
+    if (subject)
+      await writeJobFailure(() => runtime.createProgress(subject), failure, definition.id);
+    return null;
+  });
+  if (!parsed) return;
+  await step.run("on-failure", async () => {
+    await definition.onFailure({
+      event: parsed,
+      error: info,
+      engine: await runtime.createEngine(),
+    });
+    return null;
+  });
 }
 
 /** Builds the Inngest function for a driver-neutral definition (options per API.md section 6.2). */
@@ -273,9 +313,9 @@ export function toInngestFunction<N extends JobEventName, E>(
       retries: definition.retries,
       concurrency: concurrencyOf(definition.concurrency),
       ...(definition.cancelOnRunId ? { cancelOn: RUN_CANCEL_ON.map((c) => ({ ...c })) } : {}),
-      onFailure: async ({ event, error }) => {
+      onFailure: async ({ event, error, step }) => {
         const run = { event: event.data.event, error, runId: event.data.run_id };
-        await recordInngestFailure(definition, runtime, run);
+        await recordInngestFailure(definition, runtime, run, step);
       },
     },
     async ({ event, step, attempt, maxAttempts }) => {

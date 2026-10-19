@@ -1,10 +1,12 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { createRepositories, type Repositories } from "@/lib/db/repositories";
 import { createTestDb, type TestDatabase } from "@/lib/db/test-db";
 import type { JobDefinition } from "@/lib/jobs/driver";
-import { InlineDriver } from "@/lib/jobs/drivers/inline";
+import { InlineDriver, type Scheduler } from "@/lib/jobs/drivers/inline";
 import { eventIds, jobEvent } from "@/lib/jobs/events";
+import { JOB_FAILED_MESSAGE } from "@/lib/jobs/failure";
 
 import { makeScenario } from "../helpers/factories";
 import { captureStderr, dbRuntime, threeStepJob } from "./helpers";
@@ -95,6 +97,7 @@ describe("InlineDriver (API.md section 6.5)", () => {
   it("sends a failed step straight to onFailure with an error event, without retrying", async () => {
     const calls: string[] = [];
     const scenario = await ingestingScenario();
+    captureStderr();
     const driver = new InlineDriver(dbRuntime(t.db, [threeStepJob(calls)]), immediate);
     driver.failOnce("extract-batch-01");
 
@@ -117,6 +120,7 @@ describe("InlineDriver (API.md section 6.5)", () => {
   it("recovers on the next attempt once the fault is used up", async () => {
     const calls: string[] = [];
     const scenario = await ingestingScenario();
+    captureStderr();
     const driver = new InlineDriver(dbRuntime(t.db, [threeStepJob(calls)]), immediate);
     driver.failOnce("chunk");
 
@@ -218,6 +222,7 @@ describe("InlineDriver (API.md section 6.5)", () => {
   it("writes exactly one error event with the failed step, attempt and message", async () => {
     const calls: string[] = [];
     const scenario = await ingestingScenario();
+    captureStderr();
     const driver = new InlineDriver(dbRuntime(t.db, [threeStepJob(calls)]), immediate);
     driver.failOnce("extract-batch-01");
 
@@ -240,6 +245,7 @@ describe("InlineDriver (API.md section 6.5)", () => {
   it("names no step when a job fails outside its steps", async () => {
     const calls: string[] = [];
     const scenario = await ingestingScenario();
+    captureStderr();
     const broken = threeStepJob(calls, {
       handler: async () => {
         throw new Error("planning failed");
@@ -251,9 +257,86 @@ describe("InlineDriver (API.md section 6.5)", () => {
     await driver.drain();
 
     expect((await errorEvents(scenario.id)).map((e) => e.data)).toEqual([
-      { step: null, attempt: 1, message: "planning failed" },
+      { step: null, attempt: 1, message: JOB_FAILED_MESSAGE },
     ]);
-    expect(calls).toEqual(["onFailure:planning failed"]);
+    expect(calls).toEqual([`onFailure:${JOB_FAILED_MESSAGE}`]);
+  });
+
+  it("logs the failed job once with its original error, showing users a generic message (I6, M9)", async () => {
+    const scenario = await ingestingScenario();
+    const stderr = captureStderr();
+    const broken = threeStepJob([], {
+      handler: async () => {
+        throw new TypeError("Cannot read properties of undefined (reading 'apiKey')");
+      },
+    });
+    const driver = new InlineDriver(dbRuntime(t.db, [broken]), immediate);
+
+    await driver.enqueue(extractRequested(scenario.id));
+    await driver.drain();
+
+    expect(stderr().filter((line) => line.msg === "job failed")).toEqual([
+      expect.objectContaining({
+        level: "error",
+        job: "extract-knowledge",
+        eventId: eventIds.extract(scenario.id, 1),
+        step: null,
+        attempt: 1,
+        err: expect.objectContaining({
+          name: "TypeError",
+          message: "Cannot read properties of undefined (reading 'apiKey')",
+        }),
+      }),
+    ]);
+    expect((await errorEvents(scenario.id)).map((e) => e.data)).toEqual([
+      { step: null, attempt: 1, message: JOB_FAILED_MESSAGE },
+    ]);
+  });
+
+  it("logs a Zod error that fails a step as its issue paths only (I6)", async () => {
+    const scenario = await ingestingScenario();
+    const stderr = captureStderr();
+    const strict = threeStepJob([], {
+      handler: async ({ step }) => {
+        await step.runStep("chunk", async () => {
+          z.object({ price: z.number() }).parse({ price: "the secret price" });
+          return { ok: true };
+        });
+        return { status: "completed" };
+      },
+    });
+    const driver = new InlineDriver(dbRuntime(t.db, [strict]), immediate);
+
+    await driver.enqueue(extractRequested(scenario.id));
+    await driver.drain();
+
+    const [line] = stderr().filter((entry) => entry.msg === "job failed");
+    expect(line).toMatchObject({ step: "chunk", err: { name: "ZodError", issues: ["price"] } });
+    expect(JSON.stringify(line)).not.toMatch(/secret price|expected number/);
+  });
+
+  it("keeps the queue going when the scheduler throws instead of leaving it stuck (M3)", async () => {
+    const calls: string[] = [];
+    const scenario = await ingestingScenario();
+    const stderr = captureStderr();
+    let scheduled = 0;
+    const outsideRequest: Scheduler = (task) => {
+      scheduled += 1;
+      if (scheduled === 1) throw new Error("after() was called outside a request scope");
+      void task();
+    };
+    const driver = new InlineDriver(dbRuntime(t.db, [threeStepJob(calls)]), outsideRequest);
+
+    await driver.enqueue(extractRequested(scenario.id));
+    await driver.drain();
+
+    expect(calls).toEqual(["chunk", "extract-batch-01", "finalize"]);
+    expect(stderr()).toContainEqual(
+      expect.objectContaining({
+        level: "error",
+        msg: "inline driver: could not schedule the queue",
+      }),
+    );
   });
 
   it("sends an engine factory failure to onFailure and leaves no unhandled rejection", async () => {
@@ -261,6 +344,7 @@ describe("InlineDriver (API.md section 6.5)", () => {
     const unhandled: unknown[] = [];
     const onUnhandled = (reason: unknown) => void unhandled.push(reason);
     const scenario = await ingestingScenario();
+    captureStderr();
     const runtime = dbRuntime(t.db, [threeStepJob(calls)]);
     const createEngine = vi
       .fn(runtime.createEngine)
@@ -276,9 +360,14 @@ describe("InlineDriver (API.md section 6.5)", () => {
       process.off("unhandledRejection", onUnhandled);
     }
 
-    expect(calls).toEqual(["onFailure:engine down", "chunk", "extract-batch-01", "finalize"]);
+    expect(calls).toEqual([
+      `onFailure:${JOB_FAILED_MESSAGE}`,
+      "chunk",
+      "extract-batch-01",
+      "finalize",
+    ]);
     expect((await errorEvents(scenario.id)).map((e) => e.data)).toEqual([
-      { step: null, attempt: 1, message: "engine down" },
+      { step: null, attempt: 1, message: JOB_FAILED_MESSAGE },
     ]);
     expect(unhandled).toEqual([]);
   });
