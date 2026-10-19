@@ -1,0 +1,94 @@
+# Parallel World Simulator — build status and next steps
+
+> **For Claude (resume instructions):** Read `CLAUDE.md`, then this file, then the tail of `docs/plans/2026-10-18-cross-lane-addendum.md` (binding rulings, newest at the bottom), then `task_plan.md`. Run the "Resume procedure" below before dispatching any work. Execution model: superpowers `subagent-driven-development` — one implementer subagent per task group, then ONE reviewer subagent doing spec-compliance then code-quality in sequence, then a fix cycle by the same implementer, then merge. Lanes with disjoint folders run in parallel; parallel implementers use git worktrees (`isolation: "worktree"`); the engine lane may run directly on `main` when it is the only writer there.
+
+Snapshot taken: 2026-10-19 10:24 IST · `main` = `f9730d7` · last full gate on main: 1,048 tests green at `8e6a7ba` (G3 has added more since) · coverage gate 80% on `lib/**` enforced by `pnpm test:coverage` (actual ≈ 97/89/95/98).
+
+---
+
+## 1. Done (merged on `main`, reviewed)
+
+| Area | What | Key commits |
+|---|---|---|
+| Research + design | 5 research notes, synthesized report, DESIGN v0.4 (owner-approved), full spec set, 25 ADRs | `fdfca81`, `faea5c9` |
+| Plans | master plan + Phase 1/2/3/4 plans (48k lines, code pre-verified), cross-lane addendum | `7f81795`, `0882c29`, `6ccfded`, `9cfc5ee` |
+| Phase 0 scaffold | Next 16.4 / React 19.3 / TS 5 / Tailwind 4 / shadcn Base UI / AI SDK 7 / Drizzle 0.45 + PGlite / Inngest 4 / Vitest 5 / Playwright 1.64; zero-setup local mode | `fdfca81` |
+| T1.0 hardening | canonical env (`ENV_TUNABLES`), `AppError` hierarchy, redacting logger, scripts, Playwright :3100 | `e74e9a6`, `a220248`, `5e007a9` |
+| T1.2 schemas | two-layer Zod contracts (`*LLMSchema` + strict + repair), 20 modules | `81327df`…`d405ccb`, fixes `393364e` |
+| T1.1 database | 23 tables, enums, state machines, repositories (now 112 keys), migrations 0000–0002 | `b16c2db`…`20c6d54`, fixes `6b6d124` |
+| Lane A | templates/examples/schedules (T1.6), AI layer + deterministic mock provider (T1.3) | merge `43d50e9`, fixes `b6edf23` |
+| Lane B | job drivers (Inngest + inline), progress, dispatcher (T1.4); ingest parsers, SSRF-guarded fetch, chunker (T1.5) | merge `3f91385`, `6836289` |
+| T1.7 Phase 1 exit | coverage gate, patch schema, `*_IDS` rename, FK indexes, seed `base_like_count`, `materializeSeeds`, retry-after mapping | `3e9026d`, `70bcce3`, `eda7811` |
+| T1.8 hardening | ReDoS fixes, DOCX/PDF/HTML bounds, chunker half-window rule, idempotent Inngest failure path, logging, fetch hygiene | merge `381fc78` |
+| Phase 2 G1 | contract check, engine RNG streams, engine context/constants/helpers, staging table + run reads | `2815902`…`ba16f11`, fixes `97f4a16` |
+| Phase 2 G2 | prepareSeed, knowledge normalise/merge/salience, extraction prompts + snapshots, extraction job steps | `12c2fb5`…`079ee24`, fixes `d5236e2`, `8e6a7ba` |
+| Phase 2 G3 (partial) | T2.3a, T2.3b, T2.4a, T2.4b committed; T2.4c, T2.4d, T2.5a, T2.5b in progress | `b434a65`, `b8b4cb1`, `82591a7`, `f9730d7` |
+
+---
+
+## 2. In flight at snapshot time (4 agents; all asked to stop at their next clean commit)
+
+| Lane | Task | Where | Resume at |
+|---|---|---|---|
+| A (engine) | G3 = T2.3a–b, T2.4a–d, T2.5a–b | `main` | whichever of T2.4c / T2.4d / T2.5a / T2.5b is not yet committed (check `git log --oneline -8`) |
+| C (UI) | T4.1 = Tasks 4.0.1, 4.1.1–4.1.17 | worktree `.claude/worktrees/agent-ae613239ed62ea971`, branch `worktree-agent-ae613239ed62ea971` (was at `a546cf0`) | next uncommitted 4.1.x (check `git log` on that branch) |
+| B (API) | T3.1 = Tasks 1–11 | worktree `.claude/worktrees/agent-a00f37891221e7c46`, branch `worktree-agent-a00f37891221e7c46` (was at `2f84044`) | next uncommitted Task n |
+| B (hardening) | T1.9 = parser-guard bypass fixes (HTML via htmlparser2 Parser, DOCX via JSZip streaming, chunker whitespace rule, PDF bounds, drain livelock, logging) | worktree `.claude/worktrees/agent-aa93c602a727da30a`, branch `worktree-agent-aa93c602a727da30a` (base `e606ca7`) | the T1.9 item list in the addendum ("T1.9" messages) — see §4 |
+
+If the machine restarted mid-task: committed work on each branch survives; uncommitted edits remain on disk in that tree. See the resume procedure.
+
+---
+
+## 3. Resume procedure (fresh session)
+1. `git status --short` on `main` and in each worktree; `git worktree list`; `git log --oneline -10` on each branch.
+2. For any tree with uncommitted changes: if the change set is a coherent finished sub-task with green tests, commit it with a pathspec commit; otherwise `git stash push -u -m "interrupted <task>"` (or discard) and re-run that sub-task from the plan.
+3. Merge finished branches into `main` (`git merge --no-ff <branch>`), then run `pnpm lint && pnpm typecheck && pnpm test:coverage`.
+4. Remove finished worktrees: `git worktree remove --force <path>`; on Windows "Filename too long" use `node -e "require('fs').rmSync('<path>',{recursive:true,force:true})"` then `git worktree prune`; delete the branch.
+5. Dispatch the next items from §4 with the same prompt shape used so far (plan file + line ranges + addendum sections + rules + report format). Implementers: Opus; reviewers: Sonnet (Opus for the round engine T2.6 and the facade T2.11).
+6. After each group: reviewer (spec stage, then quality stage) → fix cycle → merge → record rulings in the addendum → update `progress.md`.
+
+Useful commands: `pnpm dev` (zero-setup), `pnpm check` (all gates), `pnpm test:e2e` (port 3100; UI lane uses `E2E_PORT=3101`), `pnpm db:reset` (local PGlite dirs created before T1.7 must be reset).
+
+---
+
+## 4. Next to do (in order per lane; lanes run in parallel)
+
+### Lane A — engine (`docs/plans/2026-10-18-phase-2-engine.md`; line ranges in the headings list)
+1. Finish G3 (T2.4c, T2.4d, T2.5a, T2.5b). T2.5b must write `baseLikeCount` on seed templates and may touch `lib/db/repositories/posts.ts` per the addendum ("T1.7 review … corrections").
+2. Review G3 (two-stage) → fix cycle.
+3. G4 = `fix(engine): G2 review follow-ups` first (addendum "G2 review (READY)"), then T2.6a–i (round schedules, activation, feed/forum ranking, opinion update, forum titles in the turn contract, action application, memory, agent-turn prompt, turn view). Reviewer: Opus.
+4. G5 = T2.7a–d (round metrics, bands/aggregation/lift, group status, run scope/gates/narratives).
+5. G6 = T2.6j–l (run init incl. `posts.materializeSeeds` first, round inputs/events, turn inputs/batch step, settle step, full replica in mock mode).
+6. G7 = T2.8a–c (cost estimate, digest/finalize/failure, cancel/resume/cost cap).
+7. G8a = T2.9a–f (report engine) ∥ G8b = T2.10a–e (interviews, PSM/Gabor-Granger, panels, streamed chat) — separate worktrees.
+8. G9 = T2.11a–f (examples, facade, job definitions incl. ledger retry-once + warn event + charge, canonical mock pipeline test, determinism tests, feature-path tests). Reviewer: Opus.
+
+### Lane B — API (`docs/plans/2026-10-18-phase-3-api.md`)
+1. Merge T1.9 when reported; review it (two-stage); fix cycle.
+2. Finish T3.1 (Tasks 1–11) → review → fix → merge.
+3. T3.2 = Tasks 12–17 (needs engine `prepareSeed` — exists; `ScenarioSettingsPatchSchema.strict()` + undefined-dropping merge per addendum; example actions `loadExample`/`tryExample`/`resetExamples`; R2 dashboard stats; `isSubject` on graph entities; skip repository methods Phase 1 already provides).
+4. T3.3 = Tasks 18–29 (needs the Phase 2 facade from G9; R23 returns all chart tables + `citedPosts`; R15 estimate without worldId; `GET /api/runs/:id/agent-states`; panel `dryRun`; `GET /api/health?include=spend`).
+
+### Lane C — UI (`docs/plans/2026-10-18-phase-4-ui.md`)
+1. Finish T4.1 (through 4.1.17) → review → fix → merge (brings `E2E_PORT`, tokens, shell, chart kit, `/dev/ui`, `check:tokens`).
+2. T4.2 (dashboard, templates, wizard, seeds; fixtures behind `USE_FIXTURES` until T3.2 lands) → T4.3 (scenario hub tabs) → T4.4 (live run page) → T4.5 (report page) → T4.6 (interview page) → T4.7 (settings, demo mode, "Try an example", remove fixtures).
+
+### After all lanes (Lane D)
+- Phase 5 verification: `pnpm check`, e2e at 390/768/1280 × light/dark with screenshots, `security-reviewer` pass on ingest/API/gate, `code-reviewer` pass on the engine, performance sanity (default mock run < 60 s locally), per-folder coverage thresholds for `lib/db/**` and `lib/jobs/**`, live smoke test script `scripts/smoke-live.ts` (needs an Anthropic key; verifies `structuredOutputMode: "outputFormat"` on 5.5 models).
+- Phase 6 harness: `.claude/agents/*` (pws-planner, pws-engine-engineer, pws-ui-engineer, pws-api-engineer, pws-test-engineer, pws-reviewer, pws-docs-keeper, pws-release-manager), `.claude/skills/*` (enhance, run-local, verify, deploy-vercel, new-scenario-template, update-knowledge), `.claude/settings.json` hooks (format/lint/typecheck on edit with repo-local tools; 800-line guard; Stop typecheck), `.github/workflows/ci.yml`, `docs/HARNESS.md`, `docs/CODEMAPS/*`, docs-keeper backlog from the addendum, then `/security-scan`.
+- Phase 7: `/graphify` over the repo → `graphify-out/` (replace the stray early one), `docs/MEMORY.md`, `docs/HANDOFF.md`, `CHANGELOG.md`, README polish, DEPLOYMENT runbook check, final recap; `finishing-a-development-branch`.
+
+---
+
+## 5. Standing rules (do not relax)
+- Specs win over plans; the addendum wins over the Phase 1 hand-off; code + docs on `main` are final authority. Docs-first for any behaviour change.
+- TDD per sub-task; pathspec commits (`git commit -m "…" -- <paths>`) with the `PWS Build` identity; never `git add -A`; never commit `progress.md`, `task_plan.md`, `findings.md`, `graphify-out/`, `docs/plans/` from implementers (the coordinator commits plan/status docs).
+- Gates: `pnpm lint && pnpm typecheck && pnpm test:coverage` before every commit; `pnpm build` at group end; e2e for UI/API groups.
+- Two-stage review for every group; no open Important findings when a phase closes; rulings recorded in the addendum.
+- Clean room: no code, assets, copy or UI from the reference project; it is named only in ADR-0014 and research folders.
+
+## 6. Known caveats
+- Session rate limits can stop agents mid-task (happened once); resume them with a message, or re-dispatch from this file.
+- Windows long paths: use the Node `rmSync` fallback to delete worktree directories.
+- Full test suite takes 3–4 min on this machine under load; `lib/db/client.test.ts` is slow (file-backed PGlite) and has a 300 s timeout.
+- Deployment prerequisites for the owner (not needed until Phase 7): Vercel Pro project, Supabase project (pooler URL + session-pooler `DIRECT_URL`), Inngest account (Vercel Marketplace), Anthropic API key.
