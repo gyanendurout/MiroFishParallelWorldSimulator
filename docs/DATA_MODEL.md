@@ -183,7 +183,7 @@ Keys and indexes: unique `seeds_scenario_hash_uq (scenario_id, content_hash)` (d
 Keys and indexes: unique `entities_scenario_type_name_uq (scenario_id, type, normalized_name)`; `entities_salience_idx (scenario_id, salience desc)`. At most `MAX_ENTITIES` (2,000) rows per scenario.
 
 ### 4.3a `kg_chunk_extractions` — per-chunk extraction staging (`staging.ts`)
-The output of one analyst call per chunk (ENGINE §2.2), written by the parallel `extract-batch-NN` steps and read back by `merge-entities` (ENGINE §2.3), so parallel steps never pass extractions to each other through step results; `finalize` deletes the scenario's rows once the merged graph (§4.3–4.5) is stored (Phase 2 plan decision D4). No `id` column.
+The output of one analyst call per chunk (ENGINE §2.2), written by the parallel `extract-batch-NN` steps and read back by `merge-entities` (ENGINE §2.3), so parallel steps never pass extractions to each other through step results. The `chunk` step deletes the scenario's rows before an extraction starts (rows of an earlier, failed extraction never mix in); `merge-entities` stores the merged graph (§4.3–4.5) and `finalize` deletes the rows (Phase 2 plan decision D4). No `id` column.
 | Column | Type | N | Default | Notes |
 |---|---|---|---|---|
 | scenario_id | uuid | | | FK → scenarios (cascade) |
@@ -807,7 +807,7 @@ stateDiagram-v2
 |---|---|---|
 | — → draft | `createScenario` (`POST /api/scenarios`, wizard step 1) | valid question + template |
 | draft/ready/failed → ingesting | `startExtraction` (`POST /api/scenarios/:id/extract`, wizard finish, Re-extract) | not already `ingesting`; zero seeds is allowed (empty graph, the spec is built from the question alone) **(spec decision)** |
-| ingesting → ready | job `extractKnowledge`, step `finalize` | replaces entities/relations/facts in one transaction; clears `knowledge_stale` |
+| ingesting → ready | job `extractKnowledge`, step `finalize` | after `merge-entities` replaced entities/relations/facts in one transaction: writes `knowledge_stats`, clears `knowledge_stale`, marks the seeds extracted and deletes the staging rows (§4.3a), in one transaction |
 | ingesting → failed | job `extractKnowledge` `onFailure` (after retries) | stores `error` |
 
 `knowledge_stale` is set by `addSeed` / `deleteSeed` when status is `ready`. `question` and `template` become read-only once a world exists (enforced in `updateScenario`).

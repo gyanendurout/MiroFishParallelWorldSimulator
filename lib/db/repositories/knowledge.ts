@@ -24,7 +24,7 @@ export interface KnowledgeGraph {
 
 const sourceRefs = SourceRefSchema.array();
 
-/** `finalize` of extract-knowledge: replaces the scenario's graph in one transaction (ENGINE.md 2.3). */
+/** `merge-entities` of extract-knowledge: replaces the scenario's graph in one transaction (ENGINE.md 2.3 step 8). */
 export async function replaceKnowledge(
   db: Database,
   scenarioId: string,
