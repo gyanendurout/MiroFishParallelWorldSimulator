@@ -1,4 +1,6 @@
 // lib/engine/text.ts — slug and cut helpers come from the schema layer (T1.2a); the rest is engine-only
+import { INGEST_LIMITS } from "@/lib/config/limits";
+
 export {
   countWords as wordCount,
   slugify,
@@ -9,9 +11,9 @@ export {
 export function nfc(text: string): string {
   return text.normalize("NFC");
 }
-/** Token estimate used everywhere in the engine: ceil(chars / 4). */
+/** Token estimate used everywhere in the engine, the same as the ingest chunker's: ceil(chars / charsPerToken). */
 export function estimateTokens(text: string): number {
-  return Math.ceil(text.length / 4);
+  return Math.ceil(text.length / INGEST_LIMITS.charsPerToken);
 }
 /** NFKC, lowercase, curly quotes straightened, whitespace collapsed. */
 export function normalizeForMatch(text: string): string {

@@ -373,7 +373,7 @@ Feed posts of this run (its round-0 seed-post copies, §5.4, its agents' posts a
 ### 8.2 Feed score
 ```text
 score(p, i) = (0.35 · R + 0.25 · G + 0.25 · A + 0.15 · L) · boost
-R = 0.5 ^ (ageHours / 12)                                   // recency, half-life 12 simulated hours
+R = 0.5 ^ (ageHours / h)                                    // recency, half-life h = FEED_HALF_LIFE_HOURS (default 12 simulated hours)
 E_p = likes + 2·replies + 3·reposts + 3·quotes             // replies and reshares weigh more than likes
 G = log1p(E_p) · infW(author) / max_{q ∈ candidates_i} log1p(E_q) · infW(author_q)      (0 if the max is 0)
 infW: nano 1.0 · micro 1.6 · macro 2.5; actors: media, reviewer, athlete, governing_body 2.5 · brand, competitor 2.0 ·

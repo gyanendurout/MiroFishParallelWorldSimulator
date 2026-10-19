@@ -158,7 +158,7 @@ Keys and indexes: `scenarios_updated_idx (updated_at desc)` (dashboard); unique 
 | char_count | integer | | | Of `content_text`, in UTF-16 code units (JavaScript `string.length`: a character outside the Basic Multilingual Plane, such as an emoji, counts 2), so `MAX_SEED_CHARS` is checked in the same unit |
 | word_count | integer | | | Whitespace-split count |
 | token_estimate | integer | | | `ceil(char_count / 4)` |
-| content_text | text | | | Normalised plain text (NFC, `\r\n`→`\n`, ≥ 3 blank lines collapsed to 2). Raw bytes are never stored |
+| content_text | text | | | Normalised plain text (NFC, `\r\n`→`\n`, trailing spaces and tabs of each line dropped, ≥ 3 blank lines collapsed to 2, trimmed). One normaliser (`lib/ingest/parse/text.ts`) serves uploads, URLs and pasted text, so the same text hashes alike whatever its source. Raw bytes are never stored |
 | content_hash | text | | | SHA-256 hex of `content_text` |
 | parse_warnings | text[] | | `'{}'` | e.g. "2 images ignored" |
 | extracted_at | timestamptz | ✓ | | Set when a successful extraction included this seed |
@@ -922,7 +922,7 @@ Rules that make mock mode byte-identical (ENGINE §1 has the algorithms):
 2. Ids (UUID v7) and wall-clock timestamps are **excluded** from equality; content refers to agents by `index`, posts by `seq`, events by `ordinal`.
 3. Engine floats are stored as `double precision` (round-trips exactly through postgres.js and PGlite), and every round's step re-reads its inputs from the database, so inline, Inngest and resumed executions see identical inputs. **(spec decision: no `real` columns for engine state)**
 4. Rows are always processed in a total order (agent `index`, post `seq`, event `ordinal`); parallel model calls are applied in agent-index order, never completion order.
-5. `runs.digest` = SHA-256 of the canonical export (`canonicalRunExport(runId)`: posts, reactions, exposures, agent states and round metrics with ids replaced as in rule 2, keys sorted, numbers formatted with 9 significant digits). Integration tests compare digests (ENGINE §21).
+5. `runs.digest` = SHA-256 of the canonical export (`canonicalRunExport(runId)`: posts, reactions, exposures, agent states and round metrics with ids replaced as in rule 2, keys sorted, integers exact and fractional numbers formatted with 9 significant digits; a non-finite number or a value JSON cannot represent exactly, such as a `Date` or `Map`, is refused as a bug). Integration tests compare digests (ENGINE §21).
 
 ---
 

@@ -1,12 +1,14 @@
 // lib/engine/context.ts
 import { createLlmCallRecorder, type LlmCallSink } from "@/lib/ai/calls";
 import { createAiClient } from "@/lib/ai/structured";
-import type { AiClient } from "@/lib/ai/types";
+import type { AiClient, StructuredCallArgs } from "@/lib/ai/types";
 import { getEnv, type Env } from "@/lib/config/env";
+import { STEP_GUARD_LIMIT } from "@/lib/config/limits";
 import type { Database } from "@/lib/db/client";
 import { createRepositories, type Repositories } from "@/lib/db/repositories";
 import type { JobLevel } from "@/lib/engine/schemas";
 import { systemClock, type Clock } from "@/lib/utils/clock";
+import type { Json } from "@/lib/utils/json";
 import { createLogger, type Logger } from "@/lib/utils/logger";
 
 /** Runtime limits the engine reads, derived from getEnv() (cross-lane addendum: no plain limit constants). */
@@ -24,10 +26,11 @@ export type EngineLimits = {
   readonly chunkTokens: number;
   readonly chunkOverlapTokens: number;
   readonly defaultMaxActivePerRound: number;
-  /** Code-only ceiling on planned steps per replica (ENGINE §16.5, API §6.3). */
+  /** Recency half-life of the Feed score (ENGINE §8.2, env FEED_HALF_LIFE_HOURS). */
+  readonly feedHalfLifeHours: number;
+  /** Code-only ceiling on planned steps per replica (ENGINE §16.5, API §6.3; lib/config/limits). */
   readonly stepGuardLimit: number;
 };
-export const STEP_GUARD_LIMIT = 900;
 
 export function engineLimits(env: Env): EngineLimits {
   return {
@@ -44,12 +47,13 @@ export function engineLimits(env: Env): EngineLimits {
     chunkTokens: env.CHUNK_TOKENS,
     chunkOverlapTokens: env.CHUNK_OVERLAP_TOKENS,
     defaultMaxActivePerRound: env.DEFAULT_MAX_ACTIVE_PER_ROUND,
+    feedHalfLifeHours: env.FEED_HALF_LIFE_HOURS,
     stepGuardLimit: STEP_GUARD_LIMIT,
   };
 }
 
-/** Same shape as lib/jobs/driver.ts Json (ARCHITECTURE §7.2). */
-export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
+/** The JSON value type shared with lib/jobs/driver.ts (ARCHITECTURE §7.2). */
+export type { Json };
 
 /** ARCHITECTURE §7.3, plus `env` (models, temperatures and LOG_PROMPTS are read from it). */
 export interface EngineContext {
@@ -122,6 +126,20 @@ export function ledgerSink(repos: Repositories): LlmCallSink {
   };
 }
 
+/**
+ * The step deadline reaches every structured call (G1 review): a call site that omits `signal` gets the step's,
+ * and its own signal is combined with the step's rather than replacing it, so no call can outlive its step.
+ */
+export function withStepSignal(ai: AiClient, signal: AbortSignal): AiClient {
+  const signalFor = (own: AbortSignal | undefined): AbortSignal =>
+    own === undefined || own === signal ? signal : AbortSignal.any([signal, own]);
+  return {
+    provider: ai.provider,
+    structured: <W, T>(args: StructuredCallArgs<W, T>) =>
+      ai.structured({ ...args, signal: signalFor(args.signal) }),
+  };
+}
+
 /** One Phase 1 client per context (Lane A note 1: its limiter and mock cache span the step); warnings go to the engine log. */
 export function engineAiClient(env: Env, repos: Repositories, log: Logger): AiClient {
   const onCall = createLlmCallRecorder(ledgerSink(repos), { logPrompts: env.LOG_PROMPTS });
@@ -142,7 +160,7 @@ export function buildEngineContext(options: {
   const signal = options.signal ?? new AbortController().signal;
   return {
     repos,
-    ai: options.ai ?? engineAiClient(env, repos, log),
+    ai: withStepSignal(options.ai ?? engineAiClient(env, repos, log), signal),
     clock: options.clock ?? systemClock,
     log,
     limits: engineLimits(env),

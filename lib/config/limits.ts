@@ -18,6 +18,11 @@ export const ROUTE_MAX_DURATION_S = 300;
 export const STEP_BUDGET_S = 120;
 export const SAFETY_MARGIN_S = 30;
 export const CHECKPOINT_MAX_RUNTIME_S = ROUTE_MAX_DURATION_S - STEP_BUDGET_S - SAFETY_MARGIN_S;
+/**
+ * Ceiling on the planned steps of one replica (ENGINE.md section 16.5, API.md section 6.3), far below
+ * Inngest's 1,000-step limit per function run; code-only, not environment-tunable.
+ */
+export const STEP_GUARD_LIMIT = 900;
 
 /** Default and accepted range of one numeric environment tunable; no `max` means unbounded above. */
 export type NumericTunable = {

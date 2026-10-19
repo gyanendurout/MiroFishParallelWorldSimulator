@@ -1,6 +1,7 @@
 // lib/engine/scenarios/seeds.ts
 import { seedTextStats } from "@/lib/db/repositories/seed-documents";
 import { parseDocument } from "@/lib/ingest/parse";
+import { normalizeSeedText } from "@/lib/ingest/parse/text";
 import { validateUpload } from "@/lib/ingest/upload";
 import { fetchUrlSafely } from "@/lib/ingest/url-fetch";
 import { ValidationError } from "@/lib/utils/errors";
@@ -46,15 +47,6 @@ const EMPTY = {
   parseWarnings: [],
 } as const;
 
-/** DM §4.2: NFC, CRLF → LF, ≥ 3 blank lines collapsed to 2, trimmed (plan decision D32). */
-export function normalizeSeedText(text: string): string {
-  return text
-    .normalize("NFC")
-    .replace(/\r\n?/g, "\n")
-    .replace(/\n(?:[ \t]*\n){3,}/g, "\n\n\n")
-    .trim();
-}
-
 function firstLine(text: string, max = 80): string {
   return (
     text
@@ -64,7 +56,11 @@ function firstLine(text: string, max = 80): string {
   ).slice(0, max);
 }
 
-/** The derived columns use the repository's own seedTextStats, so the API and the row can never disagree. */
+/**
+ * Every seed kind goes through the ingest normaliser (DM §4.2; ruling after Phase 2 G2, superseding plan decision
+ * D32), so pasted text and the same text uploaded as .txt hash alike; the derived columns use the repository's own
+ * seedTextStats, so the API and the row can never disagree.
+ */
 function fromText(text: string, meta: SeedMeta): PreparedSeed {
   const contentText = normalizeSeedText(text);
   if (contentText === "")

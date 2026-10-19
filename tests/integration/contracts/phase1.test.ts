@@ -1,4 +1,5 @@
 // tests/integration/contracts/phase1.test.ts
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createLlmCallRecorder } from "@/lib/ai/calls";
@@ -33,7 +34,7 @@ import { validateUpload } from "@/lib/ingest/upload";
 import { fetchUrlSafely } from "@/lib/ingest/url-fetch";
 import { dispatchQueuedRuns } from "@/lib/jobs/dispatch";
 import { InlineDriver } from "@/lib/jobs/drivers/inline";
-import { toInngestFunction } from "@/lib/jobs/drivers/inngest";
+import { MAX_PROVIDER_RETRY_AFTER_S, toInngestFunction } from "@/lib/jobs/drivers/inngest";
 import { eventIds, jobEvent } from "@/lib/jobs/events";
 import { createProgressReporter, progressFor } from "@/lib/jobs/progress";
 import * as templates from "@/lib/templates";
@@ -59,6 +60,7 @@ const REPOSITORY_KEYS: Readonly<Record<string, readonly string[]>> = {
   runGroups: ["createWithReplicas", "findById", "update", "recomputeStatus"],
   runs: [
     "findById",
+    "findHeader",
     "listByGroup",
     "update",
     "transition",
@@ -87,6 +89,7 @@ const REPOSITORY_KEYS: Readonly<Record<string, readonly string[]>> = {
     "findHeader",
     "listByScenario",
     "update",
+    "setProgress",
     "upsertSection",
     "transition",
   ],
@@ -98,6 +101,7 @@ const REPOSITORY_KEYS: Readonly<Record<string, readonly string[]>> = {
     "listByRunGroup",
     "appendTurns",
     "update",
+    "setProgress",
     "transition",
   ],
   llmCalls: ["insertMany", "sumByRun"],
@@ -159,6 +163,12 @@ const SCHEMA_NAMES = [
   "normalizeReportSummary",
   "normalizePanelAnswers",
   "normalizePanelMapping",
+  // T1.7 renames and the defaults-free settings patch (addendum, Phase 1 exit)
+  "SCENARIO_TEMPLATE_IDS",
+  "REPORT_TEMPLATE_IDS",
+  "RUN_PRESET_IDS",
+  "ScenarioSettingsBaseSchema",
+  "ScenarioSettingsPatchSchema",
 ] as const;
 
 const TEMPLATE_NAMES = [
@@ -237,6 +247,7 @@ describe("Phase 1 contract (§1)", () => {
       temperatureFor(getEnv(), "agent_turn"),
       acceptsSampling("claude-haiku-5-5"),
     ]).toEqual(["anthropic-2026-10-18", 120, 700, 0.9, false]);
+    expect(MAX_PROVIDER_RETRY_AFTER_S).toBe(300);
     expect(mockSeedKey(7, "agent_turn", 3, 12)).toBe("pws:7:mock:agent_turn:3:12");
     const env = getEnv();
     expect([
@@ -267,6 +278,24 @@ describe("Phase 1 contract (§1)", () => {
       for (const key of keys)
         expect(typeof registry[aggregate]?.[key], `${aggregate}.${key}`).toBe("function");
     }
+  });
+
+  it("has the T1.7 Part D column, check and index in the database", async () => {
+    const query = async (text: ReturnType<typeof sql>) =>
+      ((await t.db.execute(text)) as unknown as { rows: Record<string, unknown>[] }).rows;
+    expect(
+      await query(
+        sql`select data_type, column_default from information_schema.columns where table_name = 'posts' and column_name = 'base_like_count'`,
+      ),
+    ).toEqual([{ data_type: "smallint", column_default: "0" }]);
+    expect(
+      await query(sql`select conname from pg_constraint where conname = 'posts_origin_ck'`),
+    ).toEqual([{ conname: "posts_origin_ck" }]);
+    expect(
+      await query(
+        sql`select indexname from pg_indexes where indexname = 'llm_calls_real_created_idx'`,
+      ),
+    ).toEqual([{ indexname: "llm_calls_real_created_idx" }]);
   });
 
   it("exposes the template data Phase 2 reads", () => {
