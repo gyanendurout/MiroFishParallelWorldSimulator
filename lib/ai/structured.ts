@@ -6,18 +6,24 @@ import {
   type LanguageModelUsage,
   type ModelMessage,
 } from "ai";
-import { ZodError } from "zod";
 
 import type { Env } from "@/lib/config/env";
 import { STEP_BUDGET_S } from "@/lib/config/limits";
 import { PURPOSE_SETTINGS, acceptsSampling } from "@/lib/config/models";
-import { NormalizationError } from "@/lib/engine/schemas/normalize";
 import { InternalError, UpstreamAiError, type UpstreamAiReason } from "@/lib/utils/errors";
 import { createLogger } from "@/lib/utils/logger";
 import { createRng } from "@/lib/utils/rng";
 
 import { createLimiter, type Limiter } from "./concurrency";
 import { costOf, priceFor, type TokenPrice } from "./cost";
+import {
+  MAX_ISSUES,
+  NOT_JSON_ISSUE,
+  eventIssuesOf,
+  isolatedWarnings,
+  repairIssuesOf,
+  type AiWarningSink,
+} from "./issues";
 import { mockGenerate } from "./mock";
 import {
   createModelResolver,
@@ -35,12 +41,7 @@ import type {
   StructuredCallResult,
 } from "./types";
 
-export type AiWarningCode =
-  | "llm.backoff"
-  | "llm.schema_repair"
-  | "llm.fallback"
-  | "llm.unknown_price"
-  | "llm.ledger_write_failed";
+export type { AiWarningCode, AiWarningSink } from "./issues";
 export interface AiClientDeps {
   readonly env: Env;
   readonly onCall: OnLlmCall;
@@ -57,8 +58,8 @@ export interface AiClientDeps {
    * caps each try's timeout. Default 120 s, also for a non-finite or non-positive value.
    */
   readonly callBudgetMs?: number;
-  /** Warnings the engine turns into job events (API.md section 5.2); a throwing sink is ignored. */
-  readonly onWarning?: (code: AiWarningCode, data: Record<string, unknown>) => void;
+  /** Warnings the engine turns into job events (API.md section 5.2); a failing sink is ignored. */
+  readonly onWarning?: AiWarningSink;
 }
 /** structuredCall's dependencies: the step's limiter is required (createAiClient supplies one). */
 export interface StructuredCallDeps extends AiClientDeps {
@@ -77,28 +78,40 @@ interface CallContext {
   readonly random: () => number;
   readonly now: () => number;
   readonly callBudgetMs: number;
-  readonly onWarning: (code: AiWarningCode, data: Record<string, unknown>) => void;
+  readonly onWarning: AiWarningSink;
   readonly seenPrefixes: Set<string>;
   readonly unknownPrices: Set<string>;
 }
 
 type AttemptRecord = Omit<LlmCallRecord, "status">;
-type Attempt<T> =
+/** An attempt that reached the provider (or the mock) and finished in this module's code. */
+type Settled<T> =
   | { readonly kind: "ok"; readonly value: T; readonly record: AttemptRecord }
   | {
       readonly kind: "invalid";
       /** For the repair prompt, which may quote the reply back to the model. */
       readonly issues: readonly string[];
-      /** For warning events: Zod issue paths and messages only, never the reply's text. */
-      readonly eventIssues: readonly string[];
+      /** The validation failure: warning events derive their issue lines from it (eventIssuesOf). */
+      readonly failure: unknown;
       readonly text: string | null;
       readonly record: AttemptRecord;
     }
-  | { readonly kind: "provider_error"; readonly error: unknown; readonly record: AttemptRecord }
+  | { readonly kind: "provider_error"; readonly error: unknown; readonly record: AttemptRecord };
+type Attempt<T> =
+  | Settled<T>
+  /**
+   * Threw after its limiter slot was granted (a bug, not a provider failure): the provider may have
+   * been paid, so its row is written when the attempt had finished, and the error is rethrown as is.
+   */
+  | { readonly kind: "broken"; readonly error: unknown; readonly record: AttemptRecord | null }
   /** Never granted a limiter slot: no provider call was made, so no ledger row is written. */
   | { readonly kind: "unsent"; readonly error: unknown };
 type InvalidAttempt = Extract<Attempt<unknown>, { readonly kind: "invalid" }>;
-type RecordedAttempt = Exclude<Attempt<unknown>, { readonly kind: "unsent" }>;
+/** An attempt's ledger record, with the kind its final status depends on. */
+interface RecordedAttempt {
+  readonly kind: Attempt<unknown>["kind"];
+  readonly record: AttemptRecord;
+}
 
 /** The repair call's inputs (ENGINE.md section 0.2). */
 interface RepairPlan {
@@ -127,14 +140,7 @@ const REPAIR_TEMPERATURE_MAX = 0.3;
 /** After a length stop the repair may use this multiple of the tokens, up to this multiple of the purpose's budget. */
 const MAX_TOKENS_GROWTH = 2;
 const REPAIR_ECHO_MAX_CHARS = 4_000;
-const MAX_ISSUES = 5;
-const ISSUE_MAX_CHARS = 300;
 const CHARS_PER_TOKEN = 4;
-/** How far `cause` chains are followed to find the ZodError behind an AI SDK parse failure. */
-const MAX_CAUSE_DEPTH = 4;
-const EMPTY_REPLY_ISSUE = "the reply was empty or stopped before any JSON";
-const NOT_JSON_ISSUE = "the reply was not valid JSON";
-const NOT_NORMALISED_ISSUE = "the reply could not be normalised";
 
 const tokens = (chars: number): number => Math.ceil(chars / CHARS_PER_TOKEN);
 const roleOf = <W, T>(args: StructuredCallArgs<W, T>) =>
@@ -153,39 +159,9 @@ function promptText<W, T>(
   return `${system}\n\n${body}`;
 }
 
-const zodIssueLines = (error: ZodError): string[] =>
-  error.issues.slice(0, MAX_ISSUES).map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`);
-
-/** Issues for the repair prompt; a parse failure's message may quote the reply, which is fine there. */
-function issuesOf(error: unknown): string[] | null {
-  if (error instanceof NormalizationError) return [...error.issues];
-  if (error instanceof ZodError) return zodIssueLines(error);
-  if (NoObjectGeneratedError.isInstance(error))
-    return [
-      error.cause instanceof Error ? error.cause.message.slice(0, ISSUE_MAX_CHARS) : NOT_JSON_ISSUE,
-    ];
-  if (NoOutputGeneratedError.isInstance(error)) return [EMPTY_REPLY_ISSUE];
-  return null;
-}
-
-/** The ZodError behind a failure, following `cause` (the AI SDK wraps it in TypeValidationError). */
-function zodErrorIn(error: unknown, depth = 0): ZodError | null {
-  if (error instanceof ZodError) return error;
-  if (depth >= MAX_CAUSE_DEPTH || !(error instanceof Error)) return null;
-  return zodErrorIn(error.cause, depth + 1);
-}
-
-/**
- * Issues for warning events (API.md section 5.2): Zod issue paths and messages only, else a fixed
- * description. Never an error message: the AI SDK's parse errors quote the reply (`Value:`, `Text:`).
- */
-function eventIssuesOf(error: unknown): string[] {
-  const zod = zodErrorIn(error);
-  if (zod) return zodIssueLines(zod);
-  if (error instanceof NormalizationError) return [NOT_NORMALISED_ISSUE];
-  if (NoOutputGeneratedError.isInstance(error)) return [EMPTY_REPLY_ISSUE];
-  return [NOT_JSON_ISSUE];
-}
+/** Warning-event issue lines of an invalid attempt, checked against both of the call's schemas. */
+const warningIssues = <W, T>(args: StructuredCallArgs<W, T>, attempt: InvalidAttempt): string[] =>
+  eventIssuesOf(attempt.failure, [args.llmSchema, args.schema]);
 
 /** `max_tokens` after a length stop, `refusal` after a content filter, else `schema_invalid`. */
 function codeForFinish(finishReason: string | null | undefined): LlmErrorCode {
@@ -249,7 +225,7 @@ function mockAttempt<W, T>(
   args: StructuredCallArgs<W, T>,
   ctx: CallContext,
   attempt: 1 | 2,
-): Attempt<T> {
+): Settled<T> {
   const raw = generateMock(args);
   const cached = args.instructions
     .filter((b) => b.cache)
@@ -279,8 +255,8 @@ function mockAttempt<W, T>(
   } catch (error) {
     return {
       kind: "invalid",
-      issues: issuesOf(error) ?? ["invalid mock output"],
-      eventIssues: eventIssuesOf(error),
+      issues: repairIssuesOf(error) ?? ["invalid mock output"],
+      failure: error,
       text,
       record: { ...record, errorCode: "schema_invalid" },
     };
@@ -337,14 +313,14 @@ function recordBuilder<W, T>(
 }
 
 /** Errors thrown by generateText: unparsable output is repairable, everything else is a provider error. */
-function failedAttempt<T>(error: unknown, finish: Finish, ctx: CallContext): Attempt<T> {
+function failedAttempt<T>(error: unknown, finish: Finish, ctx: CallContext): Settled<T> {
   if (NoObjectGeneratedError.isInstance(error)) {
     const text = error.text ?? null;
     const finishReason = error.finishReason ?? null;
     return {
       kind: "invalid",
-      issues: issuesOf(error) ?? [NOT_JSON_ISSUE],
-      eventIssues: eventIssuesOf(error),
+      issues: repairIssuesOf(error) ?? [NOT_JSON_ISSUE],
+      failure: error,
       text,
       record: finish(error.usage, text, finishReason, codeForFinish(finishReason)),
     };
@@ -358,7 +334,7 @@ function validated<W, T>(
   args: StructuredCallArgs<W, T>,
   reply: ModelReply<W>,
   finish: Finish,
-): Attempt<T> {
+): Settled<T> {
   try {
     const value = args.schema.parse(args.normalize(reply.output));
     return { kind: "ok", value, record: finish(reply.usage, reply.text, reply.finishReason, null) };
@@ -368,8 +344,8 @@ function validated<W, T>(
       : "schema_invalid";
     return {
       kind: "invalid",
-      issues: issuesOf(error) ?? ["invalid output"],
-      eventIssues: eventIssuesOf(error),
+      issues: repairIssuesOf(error) ?? ["invalid output"],
+      failure: error,
       text: reply.text,
       record: finish(reply.usage, reply.text, reply.finishReason, code),
     };
@@ -439,7 +415,7 @@ async function timedAttempt<W, T>(
   args: StructuredCallArgs<W, T>,
   ctx: CallContext,
   plan: CallPlan,
-): Promise<Attempt<T>> {
+): Promise<Settled<T>> {
   const started = ctx.now();
   const deadline = started + ctx.callBudgetMs;
   const finish = recordBuilder(args, ctx, plan, started);
@@ -455,6 +431,12 @@ async function timedAttempt<W, T>(
   return validated(args, reply, finish);
 }
 
+/** What the limiter task saw: whether its slot was granted, and the attempt once it finished. */
+interface SlotOutcome<T> {
+  granted: boolean;
+  settled: Settled<T> | null;
+}
+
 async function modelAttempt<W, T>(
   args: StructuredCallArgs<W, T>,
   ctx: CallContext,
@@ -465,12 +447,18 @@ async function modelAttempt<W, T>(
     messages: repair ? repairMessages(args, repair.text, repair.issues) : null,
     maxOutputTokens: repair?.maxOutputTokens ?? args.maxOutputTokens,
   };
+  const slot: SlotOutcome<T> = { granted: false, settled: null };
   try {
-    return await ctx.limiter.run(() => timedAttempt(args, ctx, plan), args.signal);
+    return await ctx.limiter.run(async () => {
+      slot.granted = true;
+      slot.settled = await timedAttempt(args, ctx, plan);
+      return slot.settled;
+    }, args.signal);
   } catch (error) {
-    // timedAttempt never throws: the limiter refused the slot (the signal aborted while waiting),
-    // so no provider call was made and nothing is paid or recorded.
-    return { kind: "unsent", error };
+    // Refused before a slot was granted (the signal aborted while waiting): no provider call was
+    // made, so nothing is paid or recorded. A throw after the grant is never a refusal.
+    if (!slot.granted) return { kind: "unsent", error };
+    return { kind: "broken", error, record: slot.settled?.record ?? null };
   }
 }
 
@@ -509,9 +497,10 @@ function assertCallLimits<W, T>(args: StructuredCallArgs<W, T>): void {
  * ENGINE.md section 0.2: call -> normalise -> strict parse; one repair call on invalid output; then
  * the purpose's fallback, or UpstreamAiError `output_invalid`. Provider failures never repair or fall
  * back: they throw UpstreamAiError `provider_unavailable` (retries spent) or `provider_error`
- * (rejected request). An aborted signal rethrows its reason untouched. Every attempt that reached
- * the provider is reported to `onCall` once the outcome is known (status = the call's final
- * outcome, errorCode = that attempt's); one aborted while waiting for a limiter slot is not.
+ * (rejected request). An aborted signal rethrows its reason untouched, and so does a failure of this
+ * module's own code after a limiter slot was granted. Every attempt that reached the provider is
+ * reported to `onCall` once the outcome is known (status = the call's final outcome, errorCode =
+ * that attempt's); one aborted while waiting for a limiter slot is not.
  */
 export async function structuredCall<W, T>(
   args: StructuredCallArgs<W, T>,
@@ -524,21 +513,23 @@ export async function structuredCall<W, T>(
   if (first.kind === "ok") return finishCall(ctx, [first], "ok", first.value);
   if (args.signal?.aborted) return abortCall(ctx, args.signal, [first]);
   if (first.kind !== "invalid") return failCall(args, ctx, [first], first);
-  ctx.onWarning("llm.schema_repair", { purpose: args.purpose, issues: first.eventIssues });
+  ctx.onWarning("llm.schema_repair", { purpose: args.purpose, issues: warningIssues(args, first) });
   const second = await run(args, ctx, repairPlan(args, first));
   const attempts = [first, second];
   if (second.kind === "ok") return finishCall(ctx, attempts, "repaired", second.value);
   if (args.signal?.aborted) return abortCall(ctx, args.signal, attempts);
   if (second.kind === "invalid" && args.fallback) {
-    ctx.onWarning("llm.fallback", { purpose: args.purpose, issues: second.eventIssues });
+    ctx.onWarning("llm.fallback", { purpose: args.purpose, issues: warningIssues(args, second) });
     return finishCall(ctx, attempts, "fallback", args.fallback());
   }
   return failCall(args, ctx, attempts, second);
 }
 
-/** Attempts that reached the provider; a call never granted a limiter slot has no ledger row. */
+/** Attempts with a ledger record: not one never granted a slot, nor one that broke before finishing. */
 const recorded = (attempts: readonly Attempt<unknown>[]): RecordedAttempt[] =>
-  attempts.filter((a): a is RecordedAttempt => a.kind !== "unsent");
+  attempts.flatMap((a) =>
+    a.kind === "unsent" || a.record === null ? [] : [{ kind: a.kind, record: a.record }],
+  );
 
 /**
  * Writes the ledger rows in attempt order. A failed write is logged and warned
@@ -592,7 +583,10 @@ const PROVIDER_FAILURE_MESSAGES: Readonly<Record<Exclude<CallFailure, "output_in
     provider_error: "The AI provider rejected the request.",
   };
 
-/** Records the attempts as failed and throws the UpstreamAiError for the final failure. */
+/**
+ * Records the attempts as failed, then rethrows a broken attempt's own error, or throws the
+ * UpstreamAiError for the final failure.
+ */
 async function failCall<W, T>(
   args: StructuredCallArgs<W, T>,
   ctx: CallContext,
@@ -603,6 +597,7 @@ async function failCall<W, T>(
     ctx,
     recorded(attempts).map((a) => ({ ...a.record, status: "failed" as const })),
   );
+  if (failure.kind === "broken") throw failure.error;
   // A provider failure (or a refused limiter slot) carries the error; an invalid reply does not.
   const provider = "error" in failure ? { error: failure.error } : null;
   const info = provider === null ? null : classifyError(provider.error, ctx.now);
@@ -622,22 +617,6 @@ async function failCall<W, T>(
 /** A missing, non-finite or non-positive budget means the default, never "no budget". */
 const callBudgetOf = (ms: number | undefined): number =>
   ms !== undefined && Number.isFinite(ms) && ms > 0 ? ms : DEFAULT_CALL_BUDGET_MS;
-
-const warningSinkFailed = (code: AiWarningCode, error: unknown): void =>
-  log.error("llm.warning_sink_failed", { code, error });
-
-/** Warnings never change a call's outcome: a throwing or rejecting sink is logged and ignored. */
-function isolatedWarnings(sink: AiClientDeps["onWarning"]): CallContext["onWarning"] {
-  return (code, data) => {
-    try {
-      const pending: unknown = sink?.(code, data);
-      if (pending instanceof Promise)
-        pending.catch((error: unknown) => warningSinkFailed(code, error));
-    } catch (error) {
-      warningSinkFailed(code, error);
-    }
-  };
-}
 
 function contextFor(deps: StructuredCallDeps): CallContext {
   return {

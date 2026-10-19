@@ -447,7 +447,7 @@ DTO returned by R19 and the hub log drawers: `JobEventDto = { seq: number; at: s
 | `step.started` / `step.completed` | debug / info | `{ ms?, llmCalls?, costUsd? }` |
 | `step.retry` | warn | `{ attempt, error }` |
 | `llm.backoff` | warn | `{ attempt, retryAfterMs, status: 429 \| 529 }` |
-| `llm.schema_repair` / `llm.fallback` | warn | `{ purpose, agentIndex?, issues: string[] }` (Zod issue paths and messages only, never the reply's text) |
+| `llm.schema_repair` / `llm.fallback` | warn | `{ purpose, agentIndex?, issues: string[] }` (Zod issue paths and messages only, never the reply's text: record keys the reply chose appear as `*`; each line ≤ 300 characters) |
 | `llm.ledger_write_failed` | warn | `{ costUsd, model, attempt }` (a paid attempt whose `llm_calls` row could not be written) |
 | `turn.actions_dropped` | info | `{ agentIndex, dropped: { type, reason }[] }` |
 | `event.applied` | info | `{ ordinal, title, variables }` |

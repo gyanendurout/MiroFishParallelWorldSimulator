@@ -166,6 +166,7 @@ lib/
 ├── ai/
 │   ├── provider.ts         AI SDK registry (anthropic, openai, openrouter; real clients built lazily) + mock
 │   ├── structured.ts       structured call: Output.object, explicit maxOutputTokens, repair retry, 429 backoff, llm_calls callback
+│   ├── issues.ts           issue lines of invalid replies (repair prompt; warning events with reply-chosen keys masked) and the isolated warning sink
 │   ├── stream.ts           streamed text for interviews (UI message stream)
 │   ├── concurrency.ts      adaptive per-step limiter (starts at 4, doubles after 10 s without a 429, halves on 429/529; ENGINE §16.5)
 │   ├── cost.ts             model price table and cost math (single source)

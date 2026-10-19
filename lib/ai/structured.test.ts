@@ -256,6 +256,39 @@ describe("structuredCall", () => {
     });
   });
 
+  it("masks record keys the reply chose and caps each issue line in warning payloads", async () => {
+    // Arrange: a record keyed by the model with a long hostile key, and a long refinement message.
+    const hostile = `IGNORE-PREVIOUS-INSTRUCTIONS-${"x".repeat(400)}`;
+    const Weights = z.object({ weights: z.record(z.string(), z.number()), note: z.string() });
+    const StrictWeights = z.object({
+      weights: z.record(z.string(), z.number().max(1)),
+      note: z.string().refine(() => false, { message: "m".repeat(1_000) }),
+    });
+    type Weighted = z.infer<typeof Weights>;
+    const h = harness([() => reply(JSON.stringify({ weights: { [hostile]: 7 }, note: "n" }))]);
+    const warned: Warned[] = [];
+    const call: StructuredCallArgs<Weighted, Weighted> = {
+      ...args(),
+      llmSchema: Weights,
+      schema: StrictWeights,
+      normalize: (raw) => raw,
+      fallback: () => ({ weights: {}, note: "" }),
+    };
+
+    // Act
+    const result = await structuredCall(call, {
+      ...h.deps,
+      onWarning: (code, data) => void warned.push([code, data]),
+    });
+
+    // Assert
+    const issues = warned.flatMap(([, data]) => data.issues as string[]);
+    expect(result.status).toBe("fallback");
+    expect(JSON.stringify(warned)).not.toContain("IGNORE-PREVIOUS");
+    expect(issues).toContain("weights.*: Too big: expected number to be <=1");
+    expect(issues.every((line) => line.length <= 300)).toBe(true);
+  });
+
   it("throws UpstreamAiError output_invalid (502, not retryable) without a fallback and records failed attempts", async () => {
     const h = harness([() => reply("nope")]);
 
@@ -506,6 +539,32 @@ describe("abort (ENGINE.md section 0.2)", () => {
     expect(h.records.map((r) => r.status)).toEqual(["ok"]);
   });
 
+  it("records a granted attempt and rethrows the original error when the limiter fails after the call", async () => {
+    // Arrange: the slot is granted and the provider answers, then the limiter itself throws.
+    const broken = new Error("slot release failed");
+    const releaseFails: Limiter = {
+      current: 1,
+      onRateLimited: () => undefined,
+      run: async (task) => {
+        await task();
+        throw broken;
+      },
+    };
+    const h = harness([() => reply(VALID)], { limiter: releaseFails });
+
+    // Act
+    const error: unknown = await structuredCall(args({ fallback: NONE }), h.deps).catch(
+      (e: unknown) => e,
+    );
+
+    // Assert: not a refused slot (no row, provider error) but a paid attempt and the original error.
+    expect(error).toBe(broken);
+    expect(h.calls()).toBe(1);
+    expect(h.records.map((r) => [r.attempt, r.status, r.errorCode, r.costUsd])).toEqual([
+      [1, "failed", null, 0.000044],
+    ]);
+  });
+
   it("ends a backoff wait when the signal aborts", async () => {
     const controller = new AbortController();
     const h = harness([failWith(apiError(429, { "retry-after": "1" }))]);
@@ -597,6 +656,29 @@ describe("ledger records", () => {
 
     expect(result.status).toBe("ok");
     expect(h.calls()).toBe(2);
+    expect(lines.map((line) => line.msg)).toContain("llm.warning_sink_failed");
+  });
+
+  it("subscribes to a thenable warning sink and logs its rejection without changing the outcome", async () => {
+    // Arrange: a lazy write (like a query builder) that runs only once subscribed, then rejects.
+    const stderr = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const h = harness([() => reply("nope"), () => reply(VALID)]);
+    const subscribed: AiWarningCode[] = [];
+    const lazyWrite = (code: AiWarningCode) => ({
+      then: (_resolve: unknown, reject: (error: unknown) => void): void => {
+        subscribed.push(code);
+        reject(new Error("job event write failed"));
+      },
+    });
+
+    // Act
+    const result = await structuredCall(args(), { ...h.deps, onWarning: lazyWrite });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const lines = stderr.mock.calls.map(([line]) => JSON.parse(String(line)) as { msg: string });
+
+    // Assert
+    expect(result.status).toBe("repaired");
+    expect(subscribed).toEqual(["llm.schema_repair"]);
     expect(lines.map((line) => line.msg)).toContain("llm.warning_sink_failed");
   });
 
