@@ -68,10 +68,11 @@ Status endpoints (`GET /api/run-groups/:id`, `GET /api/runs/:id`, `GET /api/scen
 | Limit | Value | Error |
 |---|---|---|
 | Upload file size (`MAX_UPLOAD_BYTES`) | 4,194,304 bytes per file; whole request ≤ 4.4 MB (Vercel body cap 4.5 MB) | 413 `LIMIT_EXCEEDED` |
-| Upload types | PDF (`%PDF-` magic), DOCX (ZIP magic `PK\x03\x04` containing `word/document.xml`), TXT and MD (valid UTF-8, no NUL bytes, extension `.txt`/`.md`/`.markdown`) | 400 `VALIDATION` (`reason: "unsupported_type"`); scanned PDFs without a text layer: `reason: "no_text"` |
-| URL ingestion | `http:`/`https:` only; ports 80, 443, 8080, 8443; DNS resolved and every address checked against blocked ranges (loopback, private RFC 1918, CGNAT 100.64/10, link-local incl. 169.254.169.254, multicast, `::1`, `fc00::/7`, `fe80::/10`, IPv4-mapped IPv6 of those); connect to the vetted IP (no re-resolution); redirects followed manually ≤ 3, each re-validated; 10 s total timeout; response cap 5,242,880 bytes; content types `text/html`, `application/xhtml+xml`, `text/plain`, `text/markdown` | 400 `VALIDATION` (`reason: "blocked_address" \| "fetch_failed" \| "fetch_timeout" \| "unsupported_content_type"`), 413 over cap |
+| Upload types | PDF (`%PDF-` magic), DOCX (ZIP magic `PK\x03\x04` containing `word/document.xml`), TXT and MD (valid UTF-8, no NUL bytes, extension `.txt`/`.md`/`.markdown`) | 400 `VALIDATION` (`reason: "unsupported_type"`); scanned PDFs without a text layer: `reason: "no_text"`; damaged files and files past the parser bounds of ARCHITECTURE §10.3 (zip or stream bombs, too many entries or streams): `reason: "corrupt_file"` |
+| PDF pages (`MAX_PDF_PAGES`) | 200 | 422 (`reason: "too_many_pages"`) |
+| URL ingestion | `http:`/`https:` only; ports 80, 443, 8080, 8443; DNS resolved and every address checked against blocked ranges (loopback, private RFC 1918, CGNAT 100.64/10, link-local incl. 169.254.169.254, multicast, `::1`, `fc00::/7`, `fe80::/10`, IPv4-mapped IPv6 of those); connect to the vetted IP (no re-resolution); redirects followed manually ≤ 3, each re-validated; 10 s total timeout; response cap 5,242,880 bytes; HTML parsed up to 3,145,728 characters (`HTML_PARSE_MAX_CHARS`), 100 levels and 100,000 elements; content types `text/html`, `application/xhtml+xml`, `text/plain`, `text/markdown` | 400 `VALIDATION` (`reason: "blocked_address" \| "fetch_failed" \| "fetch_timeout" \| "unsupported_content_type" \| "corrupt_file"`), 413 over either cap (`reason: "response_too_large"`) |
 | Seeds per scenario (`MAX_SEEDS`) | 20 | 422 |
-| Seed text per scenario (`MAX_SEED_CHARS`) | 300,000 characters (sum of `char_count`) | 422 |
+| Seed text per scenario (`MAX_SEED_CHARS`) | 300,000 characters (sum of `char_count`); a single document with more is refused when it is parsed | 422 |
 | Pasted text | 50–300,000 characters | 400 / 422 |
 | Question / title / description | 20–300 / 1–120 / ≤ 2,000 characters | 400 |
 | Agents N (`MAX_AGENTS`) | 20–300 | 422 |

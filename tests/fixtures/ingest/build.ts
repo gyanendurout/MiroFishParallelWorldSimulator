@@ -1,7 +1,10 @@
 /**
  * Ingest fixtures built in memory (TESTING.md: no binary files in the repo). Each builder returns the
- * bytes a user could upload; the shapes are the smallest valid PDF 1.4, ZIP (stored entries) and DOCX.
+ * bytes a user could upload; the shapes are the smallest valid PDF 1.4, ZIP (stored or deflated
+ * entries) and DOCX.
  */
+import { deflateRawSync, deflateSync } from "node:zlib";
+
 const encoder = new TextEncoder();
 
 function concat(parts: readonly Uint8Array[]): Uint8Array {
@@ -13,25 +16,31 @@ function concat(parts: readonly Uint8Array[]): Uint8Array {
   return out;
 }
 
-/**
- * A one-page PDF with a Helvetica text layer, one line per entry; `[]` gives a page with no text.
- * ASCII lines only: object offsets are computed from string lengths.
- */
-export function buildPdf(lines: readonly string[]): Uint8Array {
-  const escape = (line: string) => line.replace(/[\\()]/g, (m) => "\\" + m);
-  const text = lines.map((line) => `(${escape(line)}) Tj T*`);
-  const content = ["BT", "/F1 12 Tf", "72 720 Td", "14 TL", ...text, "ET"].join("\n");
-  const objects = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
-    `<< /Length ${encoder.encode(content).length} >>\nstream\n${content}\nendstream`,
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-  ];
-  const header = "%PDF-1.4\n";
-  const bodies = objects.map((obj, i) => `${i + 1} 0 obj\n${obj}\nendobj\n`);
-  const offsets = bodies.map((_, i) => header.length + bodies.slice(0, i).join("").length);
-  const xrefAt = header.length + bodies.join("").length;
+/** A PDF object: any value written as text, or a stream (`dict` holds its entries besides /Length). */
+export type PdfObject = string | { readonly dict: string; readonly data: Uint8Array };
+
+function pdfBody(object: PdfObject, number: number): Uint8Array {
+  const parts =
+    typeof object === "string"
+      ? [encoder.encode(object)]
+      : [
+          encoder.encode(`<< /Length ${object.data.length} ${object.dict} >>\nstream\n`),
+          object.data,
+          encoder.encode("\nendstream"),
+        ];
+  return concat([encoder.encode(`${number} 0 obj\n`), ...parts, encoder.encode("\nendobj\n")]);
+}
+
+/** PDF 1.4 bytes for objects 1..n (object 1 is the catalog) with a correct cross-reference table. */
+export function assemblePdf(objects: readonly PdfObject[]): Uint8Array {
+  const header = encoder.encode("%PDF-1.4\n");
+  const bodies = objects.map((object, i) => pdfBody(object, i + 1));
+  const offsets: number[] = [];
+  let xrefAt = header.length;
+  for (const body of bodies) {
+    offsets.push(xrefAt);
+    xrefAt += body.length;
+  }
   const xref = [
     "xref",
     `0 ${objects.length + 1}`,
@@ -39,8 +48,46 @@ export function buildPdf(lines: readonly string[]): Uint8Array {
     ...offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n `),
   ].join("\n");
   const trailer = `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`;
-  return encoder.encode(`${header}${bodies.join("")}${xref}\n${trailer}`);
+  return concat([header, ...bodies, encoder.encode(`${xref}\n${trailer}`)]);
 }
+
+/** A content stream that shows each line with Helvetica 12, one line per entry, from the page top. */
+export function textContent(lines: readonly string[]): Uint8Array {
+  const escape = (line: string) => line.replace(/[\\()]/g, (m) => "\\" + m);
+  const text = lines.map((line) => `(${escape(line)}) Tj T*`);
+  return encoder.encode(["BT", "/F1 12 Tf", "72 720 Td", "14 TL", ...text, "ET"].join("\n"));
+}
+
+export interface PdfOptions {
+  /** FlateDecode every content stream, as most generators do; streams are uncompressed by default. */
+  readonly deflate?: boolean;
+}
+
+/** A PDF with a Helvetica text layer: one page per entry, one line per string; `[]` gives a blank page. */
+export function buildPdfPages(
+  pages: readonly (readonly string[])[],
+  options: PdfOptions = {},
+): Uint8Array {
+  const kids = pages.map((_, i) => `${4 + 2 * i} 0 R`).join(" ");
+  const pageObjects = pages.flatMap((lines, i): PdfObject[] => {
+    const content = textContent(lines);
+    return [
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${5 + 2 * i} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`,
+      options.deflate
+        ? { dict: "/Filter /FlateDecode", data: new Uint8Array(deflateSync(content)) }
+        : { dict: "", data: content },
+    ];
+  });
+  return assemblePdf([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ...pageObjects,
+  ]);
+}
+
+/** A one-page PDF with a Helvetica text layer, one line per entry; `[]` gives a page with no text. */
+export const buildPdf = (lines: readonly string[]): Uint8Array => buildPdfPages([lines]);
 
 /** A scanned document: valid PDF, no text layer. */
 export const buildScannedPdf = (): Uint8Array => buildPdf([]);
@@ -59,40 +106,63 @@ interface ZipPart {
   readonly central: Uint8Array;
 }
 
-function zipPart(name: string, text: string, offset: number, declaredSize?: number): ZipPart {
+/** Entry content: text is UTF-8 encoded; bytes are used as they are. */
+export type ZipContent = string | Uint8Array;
+export interface ZipOptions {
+  /** Deflate every entry (method 8), as Word does; entries are stored (method 0) by default. */
+  readonly deflate?: boolean;
+}
+
+const STORED = 0;
+const DEFLATED = 8;
+
+function zipPart(
+  name: string,
+  content: ZipContent,
+  offset: number,
+  options: ZipOptions & { readonly declaredSize?: number },
+): ZipPart {
   const nameBytes = encoder.encode(name);
-  const data = encoder.encode(text);
+  const data = typeof content === "string" ? encoder.encode(content) : content;
+  const stored = options.deflate ? new Uint8Array(deflateRawSync(data)) : data;
+  const method = options.deflate ? DEFLATED : STORED;
   const crc = crc32(data);
   const local = new DataView(new ArrayBuffer(30));
   local.setUint32(0, 0x04034b50, true);
   local.setUint16(4, 20, true);
+  local.setUint16(8, method, true);
   local.setUint32(14, crc, true);
-  local.setUint32(18, data.length, true);
+  local.setUint32(18, stored.length, true);
   local.setUint32(22, data.length, true);
   local.setUint16(26, nameBytes.length, true);
   const central = new DataView(new ArrayBuffer(46));
   central.setUint32(0, 0x02014b50, true);
   central.setUint16(4, 20, true);
   central.setUint16(6, 20, true);
+  central.setUint16(10, method, true);
   central.setUint32(16, crc, true);
-  central.setUint32(20, data.length, true);
-  central.setUint32(24, declaredSize ?? data.length, true);
+  central.setUint32(20, stored.length, true);
+  central.setUint32(24, options.declaredSize ?? data.length, true);
   central.setUint16(28, nameBytes.length, true);
   central.setUint32(42, offset, true);
   return {
-    local: concat([new Uint8Array(local.buffer), nameBytes, data]),
+    local: concat([new Uint8Array(local.buffer), nameBytes, stored]),
     central: concat([new Uint8Array(central.buffer), nameBytes]),
   };
 }
 
-/** A ZIP of stored entries; `declaredSizes` overrides the uncompressed size in the directory. */
+/** A ZIP of stored (or deflated) entries; `declaredSizes` overrides uncompressed sizes in the directory. */
 export function buildZip(
-  files: Readonly<Record<string, string>>,
+  files: Readonly<Record<string, ZipContent>>,
   declaredSizes: Readonly<Record<string, number>> = {},
+  options: ZipOptions = {},
 ): Uint8Array {
-  const parts = Object.entries(files).reduce<ZipPart[]>((acc, [name, text]) => {
+  const parts = Object.entries(files).reduce<ZipPart[]>((acc, [name, content]) => {
     const offset = acc.reduce((sum, part) => sum + part.local.length, 0);
-    return [...acc, zipPart(name, text, offset, declaredSizes[name])];
+    return [
+      ...acc,
+      zipPart(name, content, offset, { ...options, declaredSize: declaredSizes[name] }),
+    ];
   }, []);
   const locals = concat(parts.map((p) => p.local));
   const centrals = concat(parts.map((p) => p.central));
@@ -110,11 +180,12 @@ const CONTENT_TYPES =
 const RELS =
   '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>';
 
-/** A Word document with one run per paragraph; `extra` adds entries such as `word/media/*`. */
+/** A Word document with one run per paragraph; `extra` adds (or replaces) entries such as `word/media/*`. */
 export function buildDocx(
   paragraphs: readonly string[],
-  extra: Readonly<Record<string, string>> = {},
+  extra: Readonly<Record<string, ZipContent>> = {},
   declaredSizes: Readonly<Record<string, number>> = {},
+  options: ZipOptions = {},
 ): Uint8Array {
   const body = paragraphs
     .map((p) => `<w:p><w:r><w:t xml:space="preserve">${p}</w:t></w:r></w:p>`)
@@ -126,7 +197,7 @@ export function buildDocx(
     "word/document.xml": document,
     ...extra,
   };
-  return buildZip(files, declaredSizes);
+  return buildZip(files, declaredSizes, options);
 }
 
 export const SAMPLE_MARKDOWN = [
