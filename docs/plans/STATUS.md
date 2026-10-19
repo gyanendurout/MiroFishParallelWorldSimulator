@@ -30,7 +30,7 @@ Snapshot taken: 2026-10-19 10:24 IST · `main` = `f9730d7` · last full gate on 
 
 | Lane | Task | Where | Resume at |
 |---|---|---|---|
-| A (engine) | G3 = T2.3a–b, T2.4a–d, T2.5a–b | `main` | whichever of T2.4c / T2.4d / T2.5a / T2.5b is not yet committed (check `git log --oneline -8`) |
+| A (engine) | G3 = T2.3a–b, T2.4a–d, T2.5a–b | `main` (STOPPED CLEANLY at `1fe0e4e`, 97 files / 1,120 tests; tree clean) | **T2.4d** (plan lines 3493–3659), then T2.5a (3660–3951), T2.5b (3952–4394), then `pnpm build` once |
 | C (UI) | T4.1 = Tasks 4.0.1, 4.1.1–4.1.17 | worktree `.claude/worktrees/agent-ae613239ed62ea971`, branch `worktree-agent-ae613239ed62ea971` (was at `a546cf0`) | next uncommitted 4.1.x (check `git log` on that branch) |
 | B (API) | T3.1 = Tasks 1–11 | worktree `.claude/worktrees/agent-a00f37891221e7c46`, branch `worktree-agent-a00f37891221e7c46` (was at `2f84044`) | next uncommitted Task n |
 | B (hardening) | T1.9 = parser-guard bypass fixes (HTML via htmlparser2 Parser, DOCX via JSZip streaming, chunker whitespace rule, PDF bounds, drain livelock, logging) | worktree `.claude/worktrees/agent-aa93c602a727da30a`, branch `worktree-agent-aa93c602a727da30a` (base `e606ca7`) | the T1.9 item list in the addendum ("T1.9" messages) — see §4 |
@@ -38,6 +38,11 @@ Snapshot taken: 2026-10-19 10:24 IST · `main` = `f9730d7` · last full gate on 
 If the machine restarted mid-task: committed work on each branch survives; uncommitted edits remain on disk in that tree. See the resume procedure.
 
 ---
+
+### Engine lane resume notes (from the G3 implementer; its scratch drafts may not survive the restart)
+- T2.4d adaptations to re-apply: actor handles via `normalizeHandle(actor.key, actor.name, "actor")` (not `.slice(0, 20)`); stance texts cut with the code-point-safe `truncate`; use the exported persona bounds `MAX_PERSONA_INTERESTS` / `MAX_STANCE_CHARS` from `persona.ts`; add an integration test where a tampering client (wrong echoes, injected numbers) still yields exactly the sampled attributes plus one `persona.attribute_mismatch` event.
+- T2.5b must: write seed templates with both `likeCount` and `baseLikeCount`; in `lib/db/repositories/posts.ts` set the copy's `base_like_count` from the template's `like_count` and add `baseLikeCount` to `POST_CONTENT_COLUMNS`; add the partial unique index `(run_id, origin_post_id) where origin_post_id is not null` via `pnpm db:generate --name posts_origin_unique` (DATA_MODEL §4.13 and ENGINE §5.4 first) and make it the conflict arbiter of `materializeSeeds` (drizzle `where` predicate in the conflict clause); add the world determinism check (same mock world built twice → identical agent attributes and follow graph).
+- For G4: `ctx.ai` now defaults the step signal (a caller-provided signal is combined, never replaced); `feedHalfLifeHours` is on `ctx.limits`; `splitPrefix` keys on the first "## Who you are" marker — re-render block A from the spec in the turn step rather than splitting rendered text; the shared `Json` type lives in `lib/utils/json.ts`.
 
 ## 3. Resume procedure (fresh session)
 1. `git status --short` on `main` and in each worktree; `git worktree list`; `git log --oneline -10` on each branch.
