@@ -16,8 +16,9 @@ import {
 /**
  * Every registry method (the Phase 1 hand-off, the T1.1 review's `findHeader` projections, the
  * T1.7 closeout's seed copies, progress writes and run header, and the Phase 2 gap fills of T2.1c:
- * knowledge staging, run reads, ledger sums, group spend, run state and the round reset), the keys
- * commands and jobs call; each must be a bound function and nothing else may be registered.
+ * knowledge staging, run reads, ledger sums, group spend, run state and the round reset, plus the
+ * Phase 3 health check), the keys commands and jobs call; each must be a bound function and nothing
+ * else may be registered.
  */
 const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
   scenarios: [
@@ -122,8 +123,9 @@ const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
   ],
   llmCalls: ["insertMany", "sumByRun", "lastOutcomes", "listByRun", "costsByRun", "sumByRef"],
   jobEvents: ["append", "appendStatus", "list", "listByRun"],
+  health: ["check"],
 };
-const REGISTRY_METHOD_COUNT = 112;
+const REGISTRY_METHOD_COUNT = 113;
 
 describe("repository registry (ARCHITECTURE.md section 7.3)", () => {
   let t: TestDatabase;

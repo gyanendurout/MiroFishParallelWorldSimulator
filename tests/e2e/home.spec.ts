@@ -16,11 +16,18 @@ test("health endpoint reports the zero-setup drivers in the API envelope", async
   const response = await request.get("/api/health");
   const body: unknown = await response.json();
 
-  // Assert
+  // Assert: the R30 report (API.md section 4.2) of a server in mock, inline and PGlite mode.
   expect(response.ok()).toBe(true);
   expect(response.headers()["cache-control"]).toContain("no-store");
-  expect(body).toStrictEqual({
+  expect(body).toMatchObject({
     ok: true,
-    data: { db: "pglite", jobs: "inline", provider: "mock", version: expect.any(String) },
+    data: {
+      status: "ok",
+      app: { version: expect.any(String) },
+      db: { status: "ok", driver: "pglite" },
+      jobs: { status: "ok", driver: "inline" },
+      ai: { status: "ok", provider: "mock" },
+      mock: true,
+    },
   });
 });

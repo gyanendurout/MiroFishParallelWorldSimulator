@@ -167,13 +167,17 @@ function requestIdOf(request: Request): string {
   return incoming && REQUEST_ID_PATTERN.test(incoming) ? incoming : newId();
 }
 
+/** True when the access gate is off or the request carries a valid access cookie (API.md section 8). */
+export async function hasAccess(request: Request): Promise<boolean> {
+  const code = getEnv().ACCESS_CODE;
+  if (!code) return true;
+  return verifyAccessToken(readCookie(request.headers.get("cookie"), ACCESS_COOKIE), code);
+}
+
 /** ARCHITECTURE.md section 10.5: with the gate on, /api/* re-verifies the cookie (defence in depth). */
 async function assertAccess(request: Request, gate: "access" | "open"): Promise<void> {
   if (gate === "open") return;
-  const code = getEnv().ACCESS_CODE;
-  if (!code) return;
-  const token = readCookie(request.headers.get("cookie"), ACCESS_COOKIE);
-  if (!(await verifyAccessToken(token, code))) throw new UnauthorizedError();
+  if (!(await hasAccess(request))) throw new UnauthorizedError();
 }
 
 /** API.md section 9: a state-changing request whose Origin is present and foreign is refused (403). */

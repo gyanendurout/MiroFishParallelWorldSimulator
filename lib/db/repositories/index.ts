@@ -1,6 +1,7 @@
 import { getDb, type Database, type Transaction } from "../client";
 
 import * as agents from "./agents";
+import * as health from "./health";
 import * as interviews from "./interviews";
 import * as jobEvents from "./job-events";
 import * as knowledge from "./knowledge";
@@ -172,6 +173,9 @@ const REGISTRY = {
     list: jobEvents.listJobEvents,
     listByRun: jobEvents.listJobEventsByRun,
   },
+  health: {
+    check: health.checkDatabase,
+  },
 } as const;
 
 type BoundMethods<M> = {
@@ -211,6 +215,7 @@ export async function getRepositories(): Promise<Repositories> {
 }
 
 export type * from "./agents";
+export type * from "./health";
 export type * from "./interviews";
 export type * from "./job-events";
 export type * from "./knowledge";
