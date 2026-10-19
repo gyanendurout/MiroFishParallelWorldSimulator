@@ -9,6 +9,11 @@ export function nodeEnv(): string {
   return process.env.NODE_ENV?.trim() || "development";
 }
 
+/** `next dev` (NODE_ENV=development, or unset like nodeEnv()): the CSP then allows 'unsafe-eval'. */
+export function isDevelopment(): boolean {
+  return nodeEnv() === "development";
+}
+
 /** VERCEL_ENV on Vercel ("production", "preview" or "development"); undefined elsewhere. */
 export function vercelEnv(): string | undefined {
   return process.env.VERCEL_ENV?.trim() || undefined;

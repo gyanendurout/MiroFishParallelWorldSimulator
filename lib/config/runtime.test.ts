@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { nodeEnv, vercelEnv } from "./runtime";
+import { isDevelopment, nodeEnv, vercelEnv } from "./runtime";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -29,5 +29,23 @@ describe("vercelEnv", () => {
     vi.stubEnv("VERCEL_ENV", value);
 
     expect(vercelEnv()).toBeUndefined();
+  });
+});
+
+describe("isDevelopment", () => {
+  it.each([
+    ["development", true],
+    ["production", false],
+    ["test", false],
+  ] as const)("NODE_ENV=%s gives %s", (mode, expected) => {
+    vi.stubEnv("NODE_ENV", mode);
+
+    expect(isDevelopment()).toBe(expected);
+  });
+
+  it("follows nodeEnv() for an unset NODE_ENV", () => {
+    vi.stubEnv("NODE_ENV", undefined);
+
+    expect(isDevelopment()).toBe(true);
   });
 });

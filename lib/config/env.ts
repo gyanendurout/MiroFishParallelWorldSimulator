@@ -89,6 +89,8 @@ const RawEnvSchema = z.object({
   JOB_DRIVER: z.enum(JOB_DRIVERS).default("inline"),
   INNGEST_EVENT_KEY: nonEmpty.optional(),
   INNGEST_SIGNING_KEY: nonEmpty.optional(),
+  /** Read by the Inngest SDK; /api/health reports Dev Server ("dev") versus Cloud mode. */
+  INNGEST_DEV: nonEmpty.optional(),
   AI_PROVIDER: z.enum(AI_PROVIDERS).optional(),
   ANTHROPIC_API_KEY: nonEmpty.optional(),
   OPENAI_API_KEY: nonEmpty.optional(),
@@ -101,6 +103,8 @@ const RawEnvSchema = z.object({
   LOG_LEVEL: LogLevelSchema.default(DEFAULT_LOG_LEVEL),
   LOG_PROMPTS: z.stringbool().default(false),
   ACCESS_CODE: z.string().min(12, "must be at least 12 characters").optional(),
+  /** Platform value set by Vercel builds; /api/health reports it as `app.commit`. */
+  VERCEL_GIT_COMMIT_SHA: nonEmpty.optional(),
 });
 
 type RawEnv = z.output<typeof RawEnvSchema>;

@@ -336,6 +336,25 @@ describe("ACCESS_CODE", () => {
   });
 });
 
+describe("platform values read by /api/health (T3.1)", () => {
+  it("passes INNGEST_DEV and VERCEL_GIT_COMMIT_SHA through", () => {
+    expect(
+      parseEnv({ ACCESS_CODE: "abcdefghijkl", INNGEST_DEV: "1", VERCEL_GIT_COMMIT_SHA: "3f2a9c1" }),
+    ).toMatchObject({
+      ACCESS_CODE: "abcdefghijkl",
+      INNGEST_DEV: "1",
+      VERCEL_GIT_COMMIT_SHA: "3f2a9c1",
+    });
+  });
+
+  it("leaves both unset by default", () => {
+    const result = parseEnv({});
+
+    expect(result.INNGEST_DEV).toBeUndefined();
+    expect(result.VERCEL_GIT_COMMIT_SHA).toBeUndefined();
+  });
+});
+
 describe("deployment guards on Vercel (ARCHITECTURE.md section 9.4)", () => {
   it("refuses PGlite on Vercel production and preview deployments", () => {
     const defaulted = failure(VERCEL_PRODUCTION)?.problems ?? [];
