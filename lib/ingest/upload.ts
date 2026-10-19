@@ -14,8 +14,10 @@ export interface ValidatedUpload {
   readonly bytes: Uint8Array;
 }
 
-/** Longest stored file name (ARCHITECTURE.md section 10.3). */
+/** Longest stored file name, in characters (code points, as Zod counts; ARCHITECTURE.md section 10.3). */
 const MAX_FILENAME_CHARS = 200;
+/** A final `.ext` of letters and digits, kept whole when a name is shortened (detect.ts reads it). */
+const EXTENSION = /\.[a-z0-9]{1,16}$/i;
 
 /**
  * Code point ranges stripped from file names: C0 controls, DEL and C1 controls, and the bidi
@@ -34,15 +36,26 @@ const isStripped = (ch: string): boolean => {
   return STRIPPED_CODE_POINTS.some(([from, to]) => code >= from && code <= to);
 };
 
+/** At most 200 code points: a longer name loses the end of its stem, never its extension or half a pair. */
+function shorten(name: string): string {
+  const points = Array.from(name);
+  if (points.length <= MAX_FILENAME_CHARS) return name;
+  const extension = EXTENSION.exec(name)?.[0] ?? "";
+  const stem = points
+    .slice(0, MAX_FILENAME_CHARS - extension.length)
+    .join("")
+    .trimEnd();
+  return `${stem}${extension}`;
+}
+
 /** File names are display metadata only: no path segments, no control or bidi characters. */
 export function sanitizeFilename(name: string): string {
   const base = name.split(/[\\/]/).at(-1) ?? "";
   const clean = Array.from(base)
     .filter((ch) => !isStripped(ch))
     .join("")
-    .trim()
-    .slice(0, MAX_FILENAME_CHARS);
-  return clean || "upload";
+    .trim();
+  return shorten(clean) || "upload";
 }
 
 /** Size cap (413 LIMIT_EXCEEDED) then type detection (400 VALIDATION), API.md section 1.6. */

@@ -3,8 +3,10 @@ import { ENV_TUNABLES, INGEST_LIMITS } from "@/lib/config/limits";
 /**
  * Chunking for extraction (ENGINE.md section 2.1): chunks of at most CHUNK_TOKENS (3,000 tokens =
  * 12,000 chars) with CHUNK_OVERLAP_TOKENS (200 tokens = 800 chars) overlap. Cut at the last paragraph
- * break before the limit, else the last sentence end, else the last whitespace, else hard. The next
- * chunk starts `overlap` chars before the cut, moved forward to a word start.
+ * break before the limit, else the last sentence end, else the last whitespace, else hard; a paragraph
+ * or sentence break counts only if the chunk it ends holds at least half the window, so an early break
+ * cannot shrink every chunk that overlaps it. The next chunk starts `overlap` chars before the cut,
+ * moved forward to a word start. No cut or start splits a surrogate pair.
  */
 export interface TextChunk {
   readonly index: number;
@@ -22,21 +24,29 @@ export const DEFAULT_CHUNK_OPTIONS: ChunkOptions = {
   overlapTokens: ENV_TUNABLES.CHUNK_OVERLAP_TOKENS.default,
 };
 
+/** Sentence ends: a full stop, exclamation or question mark followed by a space. */
+const SENTENCE_ENDS = [". ", "! ", "? "] as const;
+/** Paragraph breaks and sentence ends are both two characters long. */
+const BREAK_LENGTH = 2;
+
+/** Whether `i` falls between the two halves of a surrogate pair. */
+const splitsPair = (text: string, i: number): boolean =>
+  /[\uD800-\uDBFF]/.test(text[i - 1] ?? "") && /[\uDC00-\uDFFF]/.test(text[i] ?? "");
+
 /** End offset of a chunk that starts at `start` and may not pass `limit`. */
 function cutPoint(text: string, start: number, limit: number): number {
   const window = text.slice(start, limit);
+  // A break is used only if the chunk it ends holds at least half the window (ENGINE.md section 2.1).
+  const usable = (index: number): boolean =>
+    index >= 0 && index + BREAK_LENGTH >= window.length / 2;
   const paragraph = window.lastIndexOf("\n\n");
-  if (paragraph > 0) return start + paragraph + 2;
-  const sentence = Math.max(
-    window.lastIndexOf(". "),
-    window.lastIndexOf("! "),
-    window.lastIndexOf("? "),
-  );
-  if (sentence > 0) return start + sentence + 2;
+  if (usable(paragraph)) return start + paragraph + BREAK_LENGTH;
+  const sentence = Math.max(...SENTENCE_ENDS.map((end) => window.lastIndexOf(end)));
+  if (usable(sentence)) return start + sentence + BREAK_LENGTH;
   for (let i = window.length - 1; i > 0; i -= 1) {
     if (/\s/.test(window[i] ?? "")) return start + i + 1;
   }
-  return limit;
+  return splitsPair(text, limit) ? limit - 1 : limit;
 }
 
 const isWordStart = (text: string, i: number): boolean =>
@@ -46,7 +56,7 @@ const isWordStart = (text: string, i: number): boolean =>
 function nextStart(text: string, start: number, end: number, overlap: number): number {
   const back = Math.max(end - overlap, start + 1);
   for (let i = back; i < end; i += 1) if (isWordStart(text, i)) return i;
-  return back;
+  return splitsPair(text, back) ? back + 1 : back;
 }
 
 export function chunkText(

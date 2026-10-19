@@ -1,4 +1,4 @@
-import { ValidationError } from "@/lib/utils/errors";
+import { LimitExceededError, ValidationError } from "@/lib/utils/errors";
 
 /** What every parser returns; `text` is already normalised for `seed_documents.content_text`. */
 export interface ParsedDocument {
@@ -7,12 +7,18 @@ export interface ParsedDocument {
   readonly warnings: readonly string[];
 }
 
+/**
+ * Trailing spaces and tabs of a line. The lookbehind starts a match only at the first character of a
+ * run, so a long run that never reaches a line end is scanned once, not once per position (ReDoS).
+ */
+const TRAILING_BLANKS = /(?<![ \t])[ \t]+$/gm;
+
 /** DATA_MODEL.md section 4.2: NFC, CRLF -> LF, trailing spaces dropped, 3+ blank lines -> 2. */
 export function normalizeSeedText(text: string): string {
   return text
     .normalize("NFC")
     .replace(/\r\n?/g, "\n")
-    .replace(/[ \t]+$/gm, "")
+    .replace(TRAILING_BLANKS, "")
     .replace(/\n{4,}/g, "\n\n\n")
     .trim();
 }
@@ -37,6 +43,14 @@ export function decodeUtf8(bytes: Uint8Array): string {
 
 export function noText(): ValidationError {
   return new ValidationError("No readable text was found in this file.", { reason: "no_text" });
+}
+
+/** 422 for a document with more text than `max` characters (by default MAX_SEED_CHARS, API.md 1.6). */
+export function tooMuchText(max: number): LimitExceededError {
+  return new LimitExceededError(
+    `This file has more text than a scenario can hold (at most ${max.toLocaleString("en-US")} characters).`,
+    { limit: "MAX_SEED_CHARS", max },
+  );
 }
 
 /** Plain text and pasted text. */

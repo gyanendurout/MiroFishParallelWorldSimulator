@@ -2,7 +2,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { gzipSync } from "node:zlib";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { timed } from "@/tests/fixtures/ingest/hostile";
 
 import { isBlockedAddress } from "./ip-policy";
 import {
@@ -11,6 +13,7 @@ import {
   fetchUrlSafely,
   redirectTarget,
   type FetchDeps,
+  type ResolvedAddress,
 } from "./url-fetch";
 
 const SIX_MB = 6 * 1024 * 1024;
@@ -55,7 +58,29 @@ const ROUTES: Readonly<Record<string, Route>> = {
   },
   "/odd-charset": send(200, { "content-type": "text/plain; charset=x-not-a-charset" }, "Apex"),
   "/to-nowhere": send(302, {}),
+  // Bodies that never end: a client that waits for them, or keeps them open, hangs.
+  "/image-stall": stall(200, { "content-type": "image/png" }),
+  "/redirect-stall": stall(302, { location: "/article" }),
+  "/missing-stall": stall(404, { "content-type": "text/html" }),
 };
+
+/** Sockets of the stalled responses, by path, resolved once the client closes them. */
+const stalledSockets = new Map<string, Promise<void>>();
+
+function stall(status: number, headers: Record<string, string>): Route {
+  return (req, res) => {
+    const path = new URL(req.url ?? "/", "http://x").pathname;
+    stalledSockets.set(path, new Promise((resolve) => req.socket.once("close", () => resolve())));
+    res.writeHead(status, headers);
+    res.write("x".repeat(1_024));
+  };
+}
+
+/** Resolves true when the client closed the stalled response at `path` within `ms`. */
+async function closedWithin(path: string, ms: number): Promise<boolean> {
+  const closed = stalledSockets.get(path)?.then(() => true) ?? Promise.resolve(false);
+  return Promise.race([closed, new Promise<boolean>((resolve) => setTimeout(resolve, ms, false))]);
+}
 
 /** The loopback test server stands in for a public host; every other address keeps the real policy. */
 const HOSTS: Readonly<Record<string, string>> = {
@@ -87,6 +112,22 @@ beforeAll(async () => {
 afterAll(async () => {
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
+});
+
+/** The JSON lines the logger wrote (stdout and stderr), silenced. */
+let logLines: () => Record<string, unknown>[] = () => [];
+
+beforeEach(() => {
+  const stdout = vi.spyOn(console, "log").mockImplementation(() => undefined);
+  const stderr = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  logLines = () =>
+    [...stdout.mock.calls, ...stderr.mock.calls].map(
+      ([line]) => JSON.parse(String(line)) as Record<string, unknown>,
+    );
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 const refused = (reason: string) => ({ code: "VALIDATION", details: { reason } });
@@ -226,5 +267,87 @@ describe("fetchUrl transport limits", () => {
 
     expect(addresses.length).toBeGreaterThan(0);
     expect(addresses.every((a) => a.family === 4 || a.family === 6)).toBe(true);
+  });
+});
+
+describe("fetchUrl deadline, address fallback, unread bodies and logs (T1.8)", () => {
+  /** Nothing listens on the IPv6 loopback; the test server answers on the IPv4 one. */
+  const UNREACHABLE: ResolvedAddress = { address: "::1", family: 6 };
+  const SERVER: ResolvedAddress = { address: "127.0.0.1", family: 4 };
+  const resolvingTo = (...addresses: ResolvedAddress[]): Partial<FetchDeps> => ({
+    ...testDeps,
+    resolve: async () => addresses,
+    isBlocked: (address) => !["::1", "127.0.0.1"].includes(address) && isBlockedAddress(address),
+  });
+
+  it("keeps the DNS lookup under the fetch deadline", async () => {
+    const silentDns: Partial<FetchDeps> = {
+      ...testDeps,
+      resolve: () => new Promise(() => undefined),
+      timeoutMs: 300,
+    };
+
+    const { ms, error } = await timed(() => fetchUrl(`${base}/article`, silentDns), 1);
+
+    expect(error).toMatchObject(refused("fetch_timeout"));
+    expect(ms).toBeLessThan(2_000);
+  }, 10_000);
+
+  it("tries the next vetted address when one cannot be reached", async () => {
+    await expect(
+      fetchUrl(`${base}/article`, resolvingTo(UNREACHABLE, SERVER)),
+    ).resolves.toMatchObject({ text: "<p>Apex costs $249</p>" });
+  });
+
+  it("opens a new connection per request, so no pooled socket serves an address it did not vet", async () => {
+    await fetchUrl(`${base}/article`, testDeps);
+
+    await expect(fetchUrl(`${base}/article`, resolvingTo(UNREACHABLE))).rejects.toMatchObject(
+      refused("fetch_failed"),
+    );
+  });
+
+  it("keeps the connection error as the cause of fetch_failed", async () => {
+    const error = await fetchUrl(`${base}/article`, resolvingTo(UNREACHABLE)).catch(
+      (failure: unknown) => failure,
+    );
+
+    expect(error).toMatchObject(refused("fetch_failed"));
+    expect((error as Error).cause).toBeInstanceOf(Error);
+  });
+
+  it("refuses an unsupported content type from the headers and closes the unread body", async () => {
+    const { ms, error } = await timed(
+      () => fetchUrl(`${base}/image-stall`, { ...testDeps, timeoutMs: 5_000 }),
+      1,
+    );
+
+    expect(error).toMatchObject(refused("unsupported_content_type"));
+    expect(ms).toBeLessThan(2_000);
+    expect(await closedWithin("/image-stall", 1_000)).toBe(true);
+  }, 10_000);
+
+  it.each(["/redirect-stall", "/missing-stall"])(
+    "closes the unread body of %s instead of draining it",
+    async (path) => {
+      await fetchUrl(`${base}${path}`, testDeps).catch(() => undefined);
+
+      expect(await closedWithin(path, 1_000)).toBe(true);
+    },
+    10_000,
+  );
+
+  it("logs the host and outcome of every fetch, never its query string", async () => {
+    await fetchUrl(`${base}/article?token=secret-value`, testDeps);
+    await fetchUrl("http://10.0.0.5/admin?token=secret-value").catch(() => undefined);
+
+    const lines = logLines();
+    expect(lines).toContainEqual(
+      expect.objectContaining({ msg: "url fetch", host: "public.test", outcome: "ok" }),
+    );
+    expect(lines).toContainEqual(
+      expect.objectContaining({ msg: "url fetch", host: "10.0.0.5", outcome: "blocked_address" }),
+    );
+    expect(JSON.stringify(lines)).not.toContain("secret-value");
   });
 });

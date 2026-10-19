@@ -1,14 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { getDocumentProxy } from "unpdf";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   INJECTION_TEXT,
   SAMPLE_HTML,
   SAMPLE_MARKDOWN,
+  assemblePdf,
   buildDocx,
   buildPdf,
+  buildPdfPages,
   buildScannedPdf,
   buildZip,
   bytes,
+  textContent,
 } from "@/tests/fixtures/ingest/build";
 
 import { parseDocument } from "./index";
@@ -86,12 +90,13 @@ describe("parseDocument", () => {
     });
   });
 
-  it("refuses a Word file whose entries expand past 50 MB", async () => {
-    const bomb = buildDocx(["x"], {}, { "word/document.xml": 60 * 1024 * 1024 });
+  it("refuses a Word file whose entries declare more than 10 MB", async () => {
+    const bomb = buildDocx(["x"], {}, { "word/document.xml": 11 * 1024 * 1024 });
 
-    await expect(parseDocument({ kind: "docx", bytes: bomb })).rejects.toMatchObject(
-      reason("corrupt_file"),
-    );
+    await expect(parseDocument({ kind: "docx", bytes: bomb })).rejects.toMatchObject({
+      ...reason("corrupt_file"),
+      message: "This Word file expands to more than 10 MB.",
+    });
   });
 
   it("keeps only the main article of an HTML page, one paragraph per block", async () => {
@@ -101,6 +106,104 @@ describe("parseDocument", () => {
     expect(doc.text).toContain("The Apex paddle from Kestrel costs $249");
     expect(doc.text).not.toMatch(/window\.track|color: red|Deals|Copyright/);
     expect(doc.text.split("\n\n").length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("parseDocument limits and PDF reading (T1.8)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("reads every page of a PDF, in order", async () => {
+    const pdf = buildPdfPages([["Kestrel page one"], ["Apex page two"]]);
+
+    const { text } = await parseDocument({ kind: "pdf", bytes: pdf });
+
+    expect(text.indexOf("Kestrel page one")).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf("Apex page two")).toBeGreaterThan(text.indexOf("Kestrel page one"));
+  });
+
+  it("reads a PDF whose content streams are deflated", async () => {
+    const pdf = buildPdfPages([["Kestrel launch brief"]], { deflate: true });
+
+    await expect(parseDocument({ kind: "pdf", bytes: pdf })).resolves.toMatchObject({
+      text: "Kestrel launch brief",
+    });
+  });
+
+  it("keeps pdf.js quiet while it repairs a damaged cross-reference table", async () => {
+    const warn = vi.spyOn(console, "warn");
+    const damaged = new TextDecoder()
+      .decode(buildPdf(["Kestrel launch brief"]))
+      .replace(/startxref\n\d+/, "startxref\n9");
+
+    const { text } = await parseDocument({ kind: "pdf", bytes: bytes(damaged) });
+
+    expect(text).toBe("Kestrel launch brief");
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("refuses a document with more text than maxChars allows", async () => {
+    await expect(
+      parseDocument({ kind: "text", bytes: bytes("a".repeat(301)), maxChars: 300 }),
+    ).rejects.toMatchObject({
+      code: "LIMIT_EXCEEDED",
+      status: 422,
+      details: { limit: "MAX_SEED_CHARS", max: 300 },
+    });
+  });
+
+  it("measures a damaged FlateDecode stream as nothing and still reads the page", async () => {
+    const damaged = {
+      dict: "/Filter /FlateDecode",
+      data: new Uint8Array([0x78, 0x9c, 0xff, 0xff]),
+    };
+    const pdf = assemblePdf([
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+      { dict: "", data: textContent(["Kestrel launch brief"]) },
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+      damaged,
+    ]);
+
+    await expect(parseDocument({ kind: "pdf", bytes: pdf })).resolves.toMatchObject({
+      text: "Kestrel launch brief",
+    });
+  });
+
+  it("ignores a stream keyword left dangling at the end of the file", async () => {
+    const pdf = new TextDecoder().decode(buildPdf(["Kestrel launch brief"]));
+
+    await expect(
+      parseDocument({ kind: "pdf", bytes: bytes(`${pdf}<< >>\nstream\n`) }),
+    ).resolves.toMatchObject({ text: "Kestrel launch brief" });
+  });
+
+  it("reports a PDF whose text cannot be read once it is open as unreadable", async () => {
+    const sample = await getDocumentProxy(buildPdf(["x"]));
+    const pages = Object.getPrototypeOf(await sample.getPage(1)) as {
+      streamTextContent: () => unknown;
+    };
+    await sample.loadingTask.destroy();
+    vi.spyOn(pages, "streamTextContent").mockImplementation(() => {
+      throw new Error("broken content stream");
+    });
+
+    await expect(
+      parseDocument({ kind: "pdf", bytes: buildPdf(["Kestrel"]) }),
+    ).rejects.toMatchObject(reason("corrupt_file"));
+  });
+
+  it("caps one document at MAX_SEED_CHARS by default, the most a scenario holds", async () => {
+    const huge = bytes("a".repeat(300_001));
+
+    await expect(parseDocument({ kind: "text", bytes: huge })).rejects.toMatchObject({
+      details: { limit: "MAX_SEED_CHARS", max: 300_000 },
+    });
+    await expect(
+      parseDocument({ kind: "text", bytes: bytes("a".repeat(300_000)) }),
+    ).resolves.toMatchObject({ title: null });
   });
 });
 
@@ -124,6 +227,16 @@ describe("parseDocument edge cases", () => {
 
     expect((await parseDocument({ kind: "html", bytes: untitled })).title).toBeNull();
     expect((await parseDocument({ kind: "html", bytes: blank })).title).toBeNull();
+  });
+
+  it("reads a page whose markup ends inside a tag and closes paragraphs it never opened", async () => {
+    const ragged = html(
+      '<article><p>Kestrel Apex costs $249 at launch.</p></p></br><p>Clubs get it in March.</article><img src="a.png"',
+    );
+
+    await expect(parseDocument({ kind: "html", bytes: ragged })).resolves.toMatchObject({
+      text: expect.stringContaining("Kestrel Apex costs $249 at launch."),
+    });
   });
 
   it("refuses an HTML page without readable text", async () => {

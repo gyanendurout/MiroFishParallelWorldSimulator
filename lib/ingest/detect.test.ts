@@ -86,6 +86,29 @@ describe("validateUpload", () => {
     expect(sanitizeFilename("Café\u0080 \u0085brief\u009f.md")).toBe("Café brief.md");
   });
 
+  it("shortens a long file name to 200 characters by trimming its stem, never its extension", () => {
+    const upload = validateUpload({ bytes: bytes("Kestrel"), filename: `${"a".repeat(300)}.txt` });
+
+    expect(upload).toMatchObject({
+      kind: "text",
+      safeName: `${"a".repeat(196)}.txt`,
+      stem: "a".repeat(196),
+    });
+  });
+
+  it("never splits a surrogate pair when it shortens a file name", () => {
+    const named = sanitizeFilename(`${"\u{1F3D3}".repeat(300)}.md`);
+    const bare = sanitizeFilename("\u{1F3D3}".repeat(300));
+
+    expect(named.isWellFormed() && bare.isWellFormed()).toBe(true);
+    expect([Array.from(named).length, Array.from(bare).length]).toEqual([200, 200]);
+    expect(named.endsWith("\u{1F3D3}.md")).toBe(true);
+  });
+
+  it("cuts a name whose final dot part is too long to be an extension", () => {
+    expect(sanitizeFilename(`a.${"b".repeat(300)}`)).toBe(`a.${"b".repeat(198)}`);
+  });
+
   it("keeps a dot file's whole name as its title", () => {
     expect(validateUpload({ bytes: bytes("x"), filename: ".md" })).toMatchObject({
       safeName: ".md",

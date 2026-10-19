@@ -4,11 +4,19 @@ import type { JobDefinition, JobRuntime } from "@/lib/jobs/driver";
 import { createProgressReporter } from "@/lib/jobs/progress";
 import type { Database } from "@/lib/db/client";
 
+/** A JSON line from the logger; other writers to stderr (the Inngest SDK) are not ours to read. */
+function loggerLine(line: unknown): Record<string, unknown>[] {
+  try {
+    return [JSON.parse(String(line)) as Record<string, unknown>];
+  } catch {
+    return [];
+  }
+}
+
 /** Silences stderr and returns a reader of the JSON lines the logger wrote there (warn and error). */
 export function captureStderr(): () => Record<string, unknown>[] {
   const stderr = vi.spyOn(console, "error").mockImplementation(() => undefined);
-  return () =>
-    stderr.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>);
+  return () => stderr.mock.calls.flatMap(([line]) => loggerLine(line));
 }
 
 /** A three-step job on the extraction trigger, the canonical fixture of the driver tests. */

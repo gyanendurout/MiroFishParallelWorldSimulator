@@ -1,6 +1,7 @@
 import { after } from "next/server";
 
 import { vercelEnv } from "@/lib/config/runtime";
+import { InternalError } from "@/lib/utils/errors";
 import { logger } from "@/lib/utils/logger";
 
 import type {
@@ -12,11 +13,14 @@ import type {
   ProgressReporter,
   StepContext,
 } from "../driver";
-import { jobErrorInfo, writeJobFailure } from "../failure";
+import { jobErrorInfo, logJobFailure, writeJobFailure } from "../failure";
 import { runInStep } from "../progress";
 
-/** Thrown by the `failOnce()` fault hook (tests only, ARCHITECTURE.md section 7.5). */
-export class InjectedStepFailure extends Error {
+/**
+ * Thrown by the `failOnce()` fault hook (tests only, ARCHITECTURE.md section 7.5). An AppError, so
+ * its message, which names the step, is what the job's `error` event shows.
+ */
+export class InjectedStepFailure extends InternalError {
   constructor(stepName: string) {
     super(`Injected failure at step ${stepName}`);
     this.name = "InjectedStepFailure";
@@ -118,9 +122,19 @@ export class InlineDriver<E> implements JobDriver {
     }
   }
 
+  /**
+   * Starts the worker unless one runs. A scheduler that throws (after() outside a request scope) is
+   * logged and leaves no worker behind, so the next enqueue or drain() starts the queue again.
+   */
   private kick(): void {
     if (this.worker || this.queue.length === 0) return;
-    this.worker = new Promise<void>((resolve) => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.worker = promise;
+    const settle = (): void => {
+      this.worker = null;
+      resolve();
+    };
+    try {
       this.schedule(async () => {
         try {
           for (let next = this.queue.shift(); next; next = this.queue.shift())
@@ -129,11 +143,13 @@ export class InlineDriver<E> implements JobDriver {
           // execute() settles every job; this guard only keeps the task from ever rejecting.
           logger.error("inline driver: the queue worker failed", { err: error });
         } finally {
-          this.worker = null;
-          resolve();
+          settle();
         }
       });
-    });
+    } catch (error) {
+      logger.error("inline driver: could not schedule the queue", { err: error });
+      settle();
+    }
   }
 
   private async execute(event: JobEvent): Promise<void> {
@@ -157,13 +173,17 @@ export class InlineDriver<E> implements JobDriver {
     }
   }
 
-  /** The job's single `error` event, then onFailure with a fresh engine; nothing here throws. */
+  /**
+   * The original error logged once, the job's single `error` event (with the message users may see),
+   * then onFailure with a fresh engine; nothing here throws.
+   */
   private async fail(run: LooseDefinition<E>, event: JobEvent, error: unknown): Promise<void> {
     const info = jobErrorInfo(error);
     const step =
       error !== null && typeof error === "object"
         ? (this.hooks.failedSteps.get(error) ?? null)
         : null;
+    logJobFailure({ job: run.id, eventId: event.id, step, attempt: 1, err: error });
     await writeJobFailure(
       () => this.runtime.createProgress(run.subject(event.data)),
       { step, attempt: 1, message: info.message },

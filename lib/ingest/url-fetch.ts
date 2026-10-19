@@ -8,9 +8,12 @@ import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import { INGEST_LIMITS } from "@/lib/config/limits";
 import { APP_VERSION } from "@/lib/config/version";
 import { LimitExceededError, ValidationError } from "@/lib/utils/errors";
+import { createLogger } from "@/lib/utils/logger";
 
 import { isBlockedAddress, isBlockedHostname } from "./ip-policy";
 import { parseDocument } from "./parse";
+
+const log = createLogger("ingest/url-fetch");
 
 /** SSRF-guarded GET for URL seeds (ARCHITECTURE.md section 10.2, steps 1-10). */
 export interface ResolvedAddress {
@@ -58,9 +61,15 @@ export const DEFAULT_FETCH_DEPS: FetchDeps = {
   maxRedirects: INGEST_LIMITS.urlFetchMaxRedirects,
 };
 
-const refuse = (
-  reason: "blocked_address" | "fetch_failed" | "fetch_timeout" | "unsupported_content_type",
-): ValidationError => new ValidationError("This address can't be fetched.", { reason });
+type Refusal = "blocked_address" | "fetch_failed" | "fetch_timeout" | "unsupported_content_type";
+
+/** The refusal users see; the underlying error, if any, stays as `cause` for the server log. */
+const refuse = (reason: Refusal, cause?: unknown): ValidationError =>
+  new ValidationError(
+    "This address can't be fetched.",
+    { reason },
+    cause === undefined ? undefined : { cause },
+  );
 const tooLarge = (max: number): LimitExceededError =>
   new LimitExceededError(
     "The page is too large to use as a seed.",
@@ -86,20 +95,51 @@ export function checkUrl(raw: string | URL, deps: Pick<FetchDeps, "ports">): URL
   return url;
 }
 
+/** `promise`, or the deadline's reason once `signal` aborts first (step 8 covers every step). */
+function beforeDeadline<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason as Error);
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason as Error);
+    signal.addEventListener("abort", abort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
+/** Step 3: DNS, under the deadline; a failed lookup is `fetch_failed` with the resolver's error. */
+async function resolveHost(
+  host: string,
+  deps: FetchDeps,
+  signal: AbortSignal,
+): Promise<readonly ResolvedAddress[]> {
+  try {
+    return await beforeDeadline(deps.resolve(host), signal);
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw refuse("fetch_failed", error);
+  }
+}
+
 /** Steps 3-4: every resolved address must be allowed (mixed records do not pass). */
-async function vet(url: URL, deps: FetchDeps): Promise<ResolvedAddress> {
+async function vet(
+  url: URL,
+  deps: FetchDeps,
+  signal: AbortSignal,
+): Promise<readonly ResolvedAddress[]> {
   const host = url.hostname.replace(/^\[|\]$/g, "");
   const literal = /^[\d.]+$|:/.test(host)
     ? [{ address: host, family: host.includes(":") ? 6 : 4 } as const]
     : null;
-  const addresses = literal ?? (await deps.resolve(host).catch(() => [] as ResolvedAddress[]));
-  const [first] = addresses;
-  if (!first) throw refuse("fetch_failed");
+  const addresses = literal ?? (await resolveHost(host, deps, signal));
+  if (addresses.length === 0) throw refuse("fetch_failed");
   if (addresses.some((a) => deps.isBlocked(a.address))) throw refuse("blocked_address");
-  return first;
+  return addresses;
 }
 
-/** Step 5: connect to the vetted address only, so DNS cannot be rebound between check and use. */
+/**
+ * Step 5: connect to the vetted address only, so DNS cannot be rebound between check and use. Every
+ * request opens its own connection: a keep-alive pool is keyed by host name, so a pooled socket could
+ * serve an address this request never vetted.
+ */
 function request(
   url: URL,
   address: ResolvedAddress,
@@ -115,6 +155,7 @@ function request(
       url,
       {
         method: "GET",
+        agent: false,
         lookup: pinned,
         signal,
         headers: {
@@ -128,6 +169,24 @@ function request(
     req.on("error", reject);
     req.end();
   });
+}
+
+/** Step 5 for each vetted address in turn: the first that answers serves the request. */
+async function requestAny(
+  url: URL,
+  addresses: readonly ResolvedAddress[],
+  signal: AbortSignal,
+): Promise<IncomingMessage> {
+  let failure: unknown;
+  for (const address of addresses) {
+    try {
+      return await request(url, address, signal);
+    } catch (error) {
+      if (signal.aborted) throw error;
+      failure = error;
+    }
+  }
+  throw refuse("fetch_failed", failure);
 }
 
 /** Step 9: cap the body, counting decompressed bytes for gzip, br and deflate. */
@@ -159,12 +218,18 @@ async function readBody(response: IncomingMessage, maxBytes: number): Promise<Bu
   return Buffer.concat(chunks);
 }
 
-/** Step 10: the final response must be one of the allowed text types; decode with its charset. */
-function decode(response: IncomingMessage, body: Buffer): { contentType: string; text: string } {
+/** Step 10, from the headers: the final response must be one of the allowed text types. */
+function allowedContentType(response: IncomingMessage): string {
   const header = String(response.headers["content-type"] ?? "");
   const contentType = header.split(";")[0]?.trim().toLowerCase() ?? "";
   if (!(INGEST_LIMITS.urlFetchContentTypes as readonly string[]).includes(contentType))
     throw refuse("unsupported_content_type");
+  return contentType;
+}
+
+/** The body decoded with the declared charset (UTF-8 when it is missing or unknown). */
+function decode(response: IncomingMessage, body: Buffer): string {
+  const header = String(response.headers["content-type"] ?? "");
   const charset = /charset=([^;]+)/i.exec(header)?.[1]?.trim().replace(/"/g, "") ?? "utf-8";
   let decoder: TextDecoder;
   try {
@@ -172,7 +237,7 @@ function decode(response: IncomingMessage, body: Buffer): { contentType: string;
   } catch {
     decoder = new TextDecoder("utf-8");
   }
-  return { contentType, text: decoder.decode(body) };
+  return decoder.decode(body);
 }
 
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
@@ -197,6 +262,81 @@ function nextUrl(current: URL, response: IncomingMessage, deps: FetchDeps): URL 
 const isAbort = (error: unknown): boolean =>
   error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
 
+/** Steps 7 and 10 from the headers alone: the redirect to follow, or the type of the body to read. */
+function inspect(
+  url: URL,
+  response: IncomingMessage,
+  deps: FetchDeps,
+  redirects: number,
+): URL | string {
+  const target = nextUrl(url, response, deps);
+  if (target) {
+    if (redirects >= deps.maxRedirects) throw refuse("fetch_failed");
+    return target;
+  }
+  if ((response.statusCode ?? 0) >= 400) throw refuse("fetch_failed");
+  return allowedContentType(response);
+}
+
+/** `inspect`, destroying the response whenever its body will not be read (never drained). */
+function inspectOrDiscard(
+  url: URL,
+  response: IncomingMessage,
+  deps: FetchDeps,
+  redirects: number,
+): URL | string {
+  try {
+    const next = inspect(url, response, deps, redirects);
+    if (next instanceof URL) response.destroy();
+    return next;
+  } catch (error) {
+    response.destroy();
+    throw error;
+  }
+}
+
+/** Steps 3-10 along the redirect chain; `onUrl` hears every URL requested (for the outcome log). */
+async function fetchChain(
+  start: URL,
+  deps: FetchDeps,
+  signal: AbortSignal,
+  onUrl: (url: URL) => void,
+): Promise<FetchedPage> {
+  let url = start;
+  for (let redirects = 0; ; redirects += 1) {
+    onUrl(url);
+    const response = await requestAny(url, await vet(url, deps, signal), signal);
+    const next = inspectOrDiscard(url, response, deps, redirects);
+    if (next instanceof URL) {
+      url = next;
+      continue;
+    }
+    const body = await readBody(response, deps.maxBytes);
+    const text = decode(response, body);
+    return {
+      finalUrl: url.toString(),
+      contentType: next,
+      text,
+      byteLength: body.length,
+      redirects,
+    };
+  }
+}
+
+/** Every failure as a refusal (VALIDATION with a reason, or 413); an unexpected error is its cause. */
+function asRefusal(error: unknown, signal: AbortSignal): ValidationError | LimitExceededError {
+  if (error instanceof ValidationError || error instanceof LimitExceededError) return error;
+  return isAbort(error) || signal.aborted
+    ? refuse("fetch_timeout", error)
+    : refuse("fetch_failed", error);
+}
+
+/** The logged outcome: the refusal reason (step 12 logs host and outcome, never query strings). */
+function outcomeOf(refusal: ValidationError | LimitExceededError): string {
+  const reason = (refusal.details as { readonly reason?: unknown } | undefined)?.reason;
+  return typeof reason === "string" ? reason : refusal.code;
+}
+
 /** Fetches a public page for a URL seed; errors are VALIDATION with a reason, or 413 over the cap. */
 export async function fetchUrl(
   raw: string,
@@ -204,29 +344,17 @@ export async function fetchUrl(
 ): Promise<FetchedPage> {
   const deps = { ...DEFAULT_FETCH_DEPS, ...overrides };
   const signal = AbortSignal.timeout(deps.timeoutMs);
-  let url = checkUrl(raw, deps);
+  let host = URL.canParse(raw) ? new URL(raw).hostname : null;
   try {
-    for (let redirects = 0; ; redirects += 1) {
-      const response = await request(url, await vet(url, deps), signal);
-      const target = nextUrl(url, response, deps);
-      if (target) {
-        response.resume();
-        if (redirects >= deps.maxRedirects) throw refuse("fetch_failed");
-        url = target;
-        continue;
-      }
-      if ((response.statusCode ?? 0) >= 400) throw refuse("fetch_failed");
-      const body = await readBody(response, deps.maxBytes);
-      return {
-        finalUrl: url.toString(),
-        ...decode(response, body),
-        byteLength: body.length,
-        redirects,
-      };
-    }
+    const page = await fetchChain(checkUrl(raw, deps), deps, signal, (url) => {
+      host = url.hostname;
+    });
+    log.info("url fetch", { host, outcome: "ok" });
+    return page;
   } catch (error) {
-    if (error instanceof ValidationError || error instanceof LimitExceededError) throw error;
-    throw isAbort(error) || signal.aborted ? refuse("fetch_timeout") : refuse("fetch_failed");
+    const refusal = asRefusal(error, signal);
+    log.warn("url fetch", { host, outcome: outcomeOf(refusal) });
+    throw refusal;
   }
 }
 

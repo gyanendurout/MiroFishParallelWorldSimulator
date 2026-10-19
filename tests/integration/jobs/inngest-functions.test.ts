@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Json, JobDefinition, JobSubject, ProgressReporter } from "@/lib/jobs/driver";
 import { failureMarkOf, toInngestFunction } from "@/lib/jobs/drivers/inngest";
 import { eventIds, jobEvent } from "@/lib/jobs/events";
+import { JOB_FAILED_MESSAGE } from "@/lib/jobs/failure";
 import { UpstreamAiError, ValidationError } from "@/lib/utils/errors";
 
 import { captureStderr, threeStepJob } from "./helpers";
@@ -60,8 +61,28 @@ function failingJob(
   });
 }
 
+/**
+ * Inngest's step state for one failure-handler run, kept across re-invocations: a step that
+ * completed returns its stored output without running again; a step that threw has no state, so
+ * the next invocation runs it again.
+ */
+function memoSteps() {
+  const done = new Map<string, unknown>();
+  const ran: string[] = [];
+  const step = {
+    run: async (id: string, fn: () => Promise<unknown>): Promise<unknown> => {
+      if (done.has(id)) return done.get(id);
+      ran.push(id);
+      const output = await fn();
+      done.set(id, output);
+      return output;
+    },
+  };
+  return { step, ran };
+}
+
 /** The failure-handler context Inngest builds from `inngest/function.failed`. */
-function failedRun(data: unknown, error: Error) {
+function failedRun(data: unknown, error: Error, step = memoSteps().step) {
   const original = { id: eventIds.extract(SCENARIO, 1), name: "scenario/extract.requested", data };
   return {
     event: {
@@ -74,7 +95,14 @@ function failedRun(data: unknown, error: Error) {
       },
     },
     error,
+    step,
   };
+}
+
+/** The error Inngest hands the failure handler after `providerDown` exhausted extract-batch-01. */
+async function deliveredProviderDown(): Promise<Error> {
+  const runError = await runFailure(await lastAttemptError(providerDown));
+  return errors.deserializeError(runError as Parameters<typeof errors.deserializeError>[0]);
 }
 
 /** Runs `definition` as its last allowed attempt (attempt 4 of 4) and returns the failure and logs. */
@@ -246,8 +274,28 @@ describe("step failures under Inngest (API.md section 5.2)", () => {
     expect(error).toMatchObject({
       name: "NonRetriableError",
       message: "provider down",
-      cause: { step: "extract-batch-01", attempt: 4, code: "UPSTREAM_AI" },
+      cause: {
+        step: "extract-batch-01",
+        attempt: 4,
+        code: "UPSTREAM_AI",
+        cause: { name: "UpstreamAiError", message: "provider down", code: "UPSTREAM_AI" },
+      },
     });
+  });
+
+  it("warns step.retry with a generic message when a step fails with a plain error (M9)", async () => {
+    const { runtime, logs } = memoryRuntime();
+    const internal = () => new TypeError("Cannot read properties of undefined (reading 'apiKey')");
+    const engine = new InngestTestEngine({
+      function: toInngestFunction(client, failingJob([], internal), runtime),
+      events: [extractEvent()],
+    });
+
+    await engine.execute();
+
+    expect(logs.filter((l) => l.code === "step.retry")).toEqual([
+      { code: "step.retry", data: { attempt: 2, error: JOB_FAILED_MESSAGE } },
+    ]);
   });
 
   it("marks a final failure outside any step with no step and this attempt", async () => {
@@ -268,8 +316,13 @@ describe("step failures under Inngest (API.md section 5.2)", () => {
     expect((retried as { cause?: unknown }).cause).toBeUndefined();
     expect(final).toMatchObject({
       name: "NonRetriableError",
-      message: "planning failed",
-      cause: { step: null, attempt: 4, code: "Error" },
+      message: JOB_FAILED_MESSAGE,
+      cause: {
+        step: null,
+        attempt: 4,
+        code: "Error",
+        cause: { name: "Error", message: "planning failed" },
+      },
     });
   });
 
@@ -302,13 +355,18 @@ describe("step failures under Inngest (API.md section 5.2)", () => {
     });
   });
 
-  it("keeps the failed step's id and attempt when that step fails the run", async () => {
+  it("keeps the failed step's id, attempt and original error when that step fails the run", async () => {
     const runError = await runFailure(await lastAttemptError(providerDown));
 
     expect(runError).toMatchObject({
       name: "NonRetriableError",
       message: "provider down",
-      cause: { step: "extract-batch-01", attempt: 4, code: "UPSTREAM_AI" },
+      cause: {
+        step: "extract-batch-01",
+        attempt: 4,
+        code: "UPSTREAM_AI",
+        cause: { name: "UpstreamAiError", message: "provider down" },
+      },
     });
   });
 
@@ -317,6 +375,7 @@ describe("step failures under Inngest (API.md section 5.2)", () => {
 
     expect(runError).toMatchObject({
       name: "NonRetriableError",
+      message: JOB_FAILED_MESSAGE,
       cause: { step: "extract-batch-01", attempt: null, code: "UpstreamAiError" },
     });
   });
@@ -327,16 +386,13 @@ describe("the Inngest failure path (ARCHITECTURE.md section 7.5)", () => {
     const calls: string[] = [];
     const failures: unknown[] = [];
     const { runtime, logs, subjects } = memoryRuntime();
+    captureStderr();
     const definition = threeStepJob(calls, {
       onFailure: async ({ error }) => void failures.push(error),
     });
     const fn = toInngestFunction(client, definition, runtime);
-    const runError = await runFailure(await lastAttemptError(providerDown));
-    const delivered = errors.deserializeError(
-      runError as Parameters<typeof errors.deserializeError>[0],
-    );
 
-    await onFailureOf(fn)(failedRun({ scenarioId: SCENARIO }, delivered));
+    await onFailureOf(fn)(failedRun({ scenarioId: SCENARIO }, await deliveredProviderDown()));
 
     expect(logs).toEqual([
       { code: "error", data: { step: "extract-batch-01", attempt: 4, message: "provider down" } },
@@ -345,9 +401,58 @@ describe("the Inngest failure path (ARCHITECTURE.md section 7.5)", () => {
     expect(failures).toEqual([{ code: "UPSTREAM_AI", message: "provider down" }]);
   });
 
-  it("records a failure Inngest raised itself with no step or attempt", async () => {
+  it("is idempotent: run again after onFailure threw, it writes no second error event (I5)", async () => {
+    const { runtime, logs } = memoryRuntime();
+    captureStderr();
+    let attempts = 0;
+    const definition = threeStepJob([], {
+      onFailure: async () => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("database busy");
+      },
+    });
+    const fn = toInngestFunction(client, definition, runtime);
+    const { step, ran } = memoSteps();
+    const context = failedRun({ scenarioId: SCENARIO }, await deliveredProviderDown(), step);
+
+    await expect(onFailureOf(fn)(context)).rejects.toThrow("database busy");
+    await onFailureOf(fn)(context);
+
+    expect(logs.filter((l) => l.code === "error")).toHaveLength(1);
+    expect(ran).toEqual(["error-event", "on-failure", "on-failure"]);
+    expect(attempts).toBe(2);
+  });
+
+  it("logs the failed job once, with the original error in its cause chain (I6)", async () => {
+    const stderr = captureStderr();
+    const fn = toInngestFunction(client, threeStepJob([]), memoryRuntime().runtime);
+    const { step } = memoSteps();
+    const delivered = await deliveredProviderDown();
+
+    await onFailureOf(fn)(failedRun({ scenarioId: SCENARIO }, delivered, step));
+    await onFailureOf(fn)(failedRun({ scenarioId: SCENARIO }, delivered, step));
+
+    expect(stderr().filter((line) => line.msg === "job failed")).toEqual([
+      expect.objectContaining({
+        job: "extract-knowledge",
+        eventId: eventIds.extract(SCENARIO, 1),
+        runId: "run-1",
+        step: "extract-batch-01",
+        attempt: 4,
+        err: expect.objectContaining({
+          name: "NonRetriableError",
+          cause: expect.objectContaining({
+            cause: expect.objectContaining({ name: "UpstreamAiError", message: "provider down" }),
+          }),
+        }),
+      }),
+    ]);
+  });
+
+  it("records a failure Inngest raised itself with no step or attempt and a generic message", async () => {
     const failures: unknown[] = [];
     const { runtime, logs } = memoryRuntime();
+    const stderr = captureStderr();
     const definition = threeStepJob([], {
       onFailure: async ({ error }) => void failures.push(error),
     });
@@ -356,9 +461,15 @@ describe("the Inngest failure path (ARCHITECTURE.md section 7.5)", () => {
     await onFailureOf(fn)(failedRun({ scenarioId: SCENARIO }, new Error("function timed out")));
 
     expect(logs).toEqual([
-      { code: "error", data: { step: null, attempt: null, message: "function timed out" } },
+      { code: "error", data: { step: null, attempt: null, message: JOB_FAILED_MESSAGE } },
     ]);
-    expect(failures).toEqual([{ code: "Error", message: "function timed out" }]);
+    expect(failures).toEqual([{ code: "Error", message: JOB_FAILED_MESSAGE }]);
+    expect(stderr()).toContainEqual(
+      expect.objectContaining({
+        msg: "job failed",
+        err: expect.objectContaining({ message: "function timed out" }),
+      }),
+    );
   });
 
   it("logs a failed job with an invalid payload instead of throwing", async () => {
@@ -375,13 +486,34 @@ describe("the Inngest failure path (ARCHITECTURE.md section 7.5)", () => {
     expect(stderr()).toContainEqual(
       expect.objectContaining({
         level: "error",
-        msg: "inngest: a job with an invalid payload failed",
+        msg: "job failed",
         job: "extract-knowledge",
         eventId: eventIds.extract(SCENARIO, 1),
         runId: "run-1",
+        invalidPayload: true,
         subject: null,
       }),
     );
+  });
+
+  it("logs an invalid payload's Zod issues as paths only (I6)", async () => {
+    const stderr = captureStderr();
+    const fn = toInngestFunction(client, threeStepJob([]), memoryRuntime().runtime);
+    const engine = new InngestTestEngine({
+      function: fn,
+      events: [extractEvent({ scenarioId: "the-secret-id" })],
+    });
+    const stored = (await engine.execute()).error;
+    const delivered = errors.deserializeError(
+      stored as Parameters<typeof errors.deserializeError>[0],
+    );
+
+    await onFailureOf(fn)(failedRun({ scenarioId: "the-secret-id" }, delivered));
+
+    const [line] = stderr().filter((entry) => entry.msg === "job failed");
+    expect(line).toMatchObject({ invalidPayload: true });
+    expect(JSON.stringify(line)).toContain("scenarioId");
+    expect(JSON.stringify(line)).not.toMatch(/the-secret-id|Invalid UUID/);
   });
 
   it("still writes the error event when an invalid payload names a real subject", async () => {
@@ -402,7 +534,9 @@ describe("the Inngest failure path (ARCHITECTURE.md section 7.5)", () => {
     await onFailureOf(fn)(failedRun({ scenarioId: SCENARIO, worldId: WORLD }, new Error("bad")));
 
     expect(subjects).toEqual([{ kind: "world", id: WORLD }]);
-    expect(logs).toEqual([{ code: "error", data: { step: null, attempt: null, message: "bad" } }]);
+    expect(logs).toEqual([
+      { code: "error", data: { step: null, attempt: null, message: JOB_FAILED_MESSAGE } },
+    ]);
     expect(failures).toEqual([]);
   });
 });

@@ -141,7 +141,11 @@ export function createProgressReporter(options: ProgressOptions): ProgressReport
     async log(level, code, message, data = {}) {
       if (level === "debug" && options.logLevel !== "debug") return;
       const r = await repos();
-      refs ??= resolveRefs(r, options.subject);
+      // A found subject is cached; a failed lookup is not, so the next event tries again.
+      refs ??= resolveRefs(r, options.subject).catch((error: unknown) => {
+        refs = undefined;
+        throw error;
+      });
       const { scenarioId, runId } = await refs;
       const event = {
         scenarioId,

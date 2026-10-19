@@ -118,7 +118,7 @@ Key format: `pws:<seed>:<label>[:<part>]…`, integers in base 10. Streams are d
 ## 2. Knowledge extraction (job `extract-knowledge`)
 
 ### 2.1 Chunking (`lib/ingest/chunk.ts`, step `chunk`)
-Tokens are estimated as `ceil(chars / 4)`. Each seed document (in `created_at` order) is split separately into chunks of ≤ 3,000 tokens (12,000 chars) with a 200-token (800-char) overlap: cut at the last paragraph break (`\n\n`) before the limit, else the last sentence end (`. ! ?` + space), else the last whitespace, else hard. The next chunk starts 800 chars before the previous cut, moved forward to a word start. Chunk id = `(seedDocumentId, chunkIndex)`. At the 300,000-char cap this yields ≈ 27 chunks.
+Tokens are estimated as `ceil(chars / 4)`. Each seed document (in `created_at` order) is split separately into chunks of ≤ 3,000 tokens (12,000 chars) with a 200-token (800-char) overlap: cut at the last paragraph break (`\n\n`) before the limit, else the last sentence end (`. ! ?` + space), else the last whitespace, else hard. A paragraph or sentence break is accepted only if it leaves at least `maxChars / 2` (6,000 chars) of the window in the chunk; otherwise the next rule applies, so an early break cannot shrink every chunk that overlaps it. The next chunk starts 800 chars before the previous cut, moved forward to a word start; no cut or start splits a surrogate pair. Chunk id = `(seedDocumentId, chunkIndex)`. At the 300,000-char cap this yields ≈ 27 chunks.
 
 ### 2.2 Extraction (steps `extract-batch-{i}`, ≤ 8 chunks each, one analyst call per chunk)
 `KgExtractionSchema` (domain; the LLM schema drops the bounds):
@@ -655,7 +655,7 @@ On stop: the remaining batches of the round give their agents the `none` turn wi
 - Mock calls bypass the semaphore and backoff.
 - Step guard: before each round the run recomputes `stepsPlanned` (API §6.3); if it would exceed 900 the run ends `completed_partial` (`step_budget`) after the current round.
 - Steps never exceed ≤ 25 calls: 20 turns + ≤ 5 summaries.
-- Cancel gate: every step starts with `assertNotCancelled(runId)` (API §6.2), and a batch step's gates (cancel, cost caps, step budget; ARCHITECTURE §7.4) read `runs.cancel_requested` again before its first model call. Cancel is optimistic: `cancelRunGroup` has already marked the replica `cancelled` and set the flag, and Inngest `cancelOn` stops scheduling further steps; a step already in flight finishes harmlessly, the engine returns `CANCELLED` at the next gate (no further model calls start) and the rounds settled so far are kept.
+- Cancel gate: every step starts with `assertNotCancelled(db, runId)` (API §6.2), and a batch step's gates (cancel, cost caps, step budget; ARCHITECTURE §7.4) read `runs.cancel_requested` again before its first model call. Cancel is optimistic: `cancelRunGroup` has already marked the replica `cancelled` and set the flag, and Inngest `cancelOn` stops scheduling further steps; a step already in flight finishes harmlessly, the engine returns `CANCELLED` at the next gate (no further model calls start) and the rounds settled so far are kept.
 
 ---
 

@@ -82,14 +82,27 @@ export const JOB_LIMITS = {
 export const INGEST_LIMITS = {
   /** Upload body cap, below Vercel's 4.5 MB request-body limit. */
   maxUploadBytes: 4_194_304,
-  /** Sum of the uncompressed sizes of all DOCX entries (zip-bomb guard). */
-  maxDocxUncompressedBytes: 52_428_800,
+  /** Sum of the uncompressed sizes of all DOCX entries, declared and really inflated (zip-bomb guard). */
+  maxDocxUncompressedBytes: 10_485_760,
+  /** ZIP entries a DOCX may hold (each is inflated once to measure it). */
+  maxDocxEntries: 1_000,
+  /** Pages a PDF may have. */
+  maxPdfPages: 200,
+  /** Inflated bytes of the FlateDecode streams text extraction may decode (images excluded). */
+  maxPdfInflatedBytes: 67_108_864,
+  /** Streams a PDF may hold (each FlateDecode one is inflated once to measure it). */
+  maxPdfStreams: 4_000,
   urlFetchTimeoutMs: 10_000,
   /** Cap on the decompressed response body. */
   urlFetchMaxBytes: 5_242_880,
   urlFetchMaxRedirects: 3,
   urlFetchPorts: [80, 443, 8080, 8443],
   urlFetchContentTypes: ["text/html", "application/xhtml+xml", "text/plain", "text/markdown"],
+  /** Characters of HTML parsed, below the 5 MB download cap: parsing costs far more than reading. */
+  htmlParseMaxChars: 3_145_728,
+  /** Element nesting and element count accepted before linkedom parses a page (deep trees are quadratic). */
+  maxHtmlDepth: 100,
+  maxHtmlElements: 100_000,
   /** Token estimate used for chunking (ENGINE.md section 2.1). */
   charsPerToken: 4,
 } as const satisfies Readonly<Record<string, number | readonly (number | string)[]>>;
