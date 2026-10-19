@@ -7,7 +7,11 @@ import { createRng, cyrb128, streamKey } from "./random";
 
 describe("lib/engine/random is lib/utils/rng (PD-21)", () => {
   it("re-exports the Phase 1 generator, so engine and mock streams are one implementation", () => {
-    expect([createRng, cyrb128, streamKey]).toEqual([utils.createRng, utils.cyrb128, utils.streamKey]);
+    expect([createRng, cyrb128, streamKey]).toEqual([
+      utils.createRng,
+      utils.cyrb128,
+      utils.streamKey,
+    ]);
     expect(cyrb128("pws:42:agent:0")).toEqual([0xf6df8b8f, 0x916150e4, 0xbeace7e7, 0x1cd6b19f]);
   });
 

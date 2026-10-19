@@ -2,14 +2,26 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createLlmCallRecorder } from "@/lib/ai/calls";
-import { costOf, meanCost, PRICE_TABLE_VERSION, priceFor, projectBatchCost, wouldExceedCap } from "@/lib/ai/cost";
+import {
+  costOf,
+  meanCost,
+  PRICE_TABLE_VERSION,
+  priceFor,
+  projectBatchCost,
+  wouldExceedCap,
+} from "@/lib/ai/cost";
 import { mockChatAnswer, mockSeedKey } from "@/lib/ai/mock";
 import { createModelResolver, providerOptionsFor, toSystemMessages } from "@/lib/ai/provider";
 import { classifyError } from "@/lib/ai/retry";
 import { createAiClient } from "@/lib/ai/structured";
 import { getEnv } from "@/lib/config/env";
 import { STEP_BUDGET_S } from "@/lib/config/limits";
-import { acceptsSampling, modelForRole, PURPOSE_SETTINGS, temperatureFor } from "@/lib/config/models";
+import {
+  acceptsSampling,
+  modelForRole,
+  PURPOSE_SETTINGS,
+  temperatureFor,
+} from "@/lib/config/models";
 import { getDb } from "@/lib/db/client";
 import { createRepositories, type Repositories } from "@/lib/db/repositories";
 import { seedTextStats } from "@/lib/db/repositories/seed-documents";
@@ -25,7 +37,13 @@ import { toInngestFunction } from "@/lib/jobs/drivers/inngest";
 import { eventIds, jobEvent } from "@/lib/jobs/events";
 import { createProgressReporter, progressFor } from "@/lib/jobs/progress";
 import * as templates from "@/lib/templates";
-import { ConflictError, LimitExceededError, NotFoundError, UpstreamAiError, ValidationError } from "@/lib/utils/errors";
+import {
+  ConflictError,
+  LimitExceededError,
+  NotFoundError,
+  UpstreamAiError,
+  ValidationError,
+} from "@/lib/utils/errors";
 import { newId } from "@/lib/utils/ids";
 import { createLogger } from "@/lib/utils/logger";
 import { createRng, cyrb128, streamKey } from "@/lib/utils/rng";
@@ -39,33 +57,126 @@ const REPOSITORY_KEYS: Readonly<Record<string, readonly string[]>> = {
   agents: ["upsertMany", "listByWorld", "findByIds", "insertFollows", "listFollows"],
   communities: ["upsertMany", "listByWorld"],
   runGroups: ["createWithReplicas", "findById", "update", "recomputeStatus"],
-  runs: ["findById", "listByGroup", "update", "transition", "mergeProgress", "addCost", "claimDispatchSlots", "listDispatchedQueued"],
+  runs: [
+    "findById",
+    "listByGroup",
+    "update",
+    "transition",
+    "mergeProgress",
+    "addCost",
+    "claimDispatchSlots",
+    "listDispatchedQueued",
+  ],
   runEvents: ["listByGroup"],
   runRounds: ["insertPending", "update", "listRange"],
   agentStates: ["upsertMany", "listByRound", "historyOf"],
   narratives: ["replaceRound", "listByRun"],
-  posts: ["upsertMany", "listInRounds", "upsertReactions", "upsertExposures", "recountCounters", "setHotScores", "listTemplates", "materializeSeeds"],
-  reports: ["insert", "findById", "findHeader", "listByScenario", "update", "upsertSection", "transition"],
-  interviews: ["insert", "findById", "findHeader", "listByScenario", "listByRunGroup", "appendTurns", "update", "transition"],
+  posts: [
+    "upsertMany",
+    "listInRounds",
+    "upsertReactions",
+    "upsertExposures",
+    "recountCounters",
+    "setHotScores",
+    "listTemplates",
+    "materializeSeeds",
+  ],
+  reports: [
+    "insert",
+    "findById",
+    "findHeader",
+    "listByScenario",
+    "update",
+    "upsertSection",
+    "transition",
+  ],
+  interviews: [
+    "insert",
+    "findById",
+    "findHeader",
+    "listByScenario",
+    "listByRunGroup",
+    "appendTurns",
+    "update",
+    "transition",
+  ],
   llmCalls: ["insertMany", "sumByRun"],
   jobEvents: ["appendStatus", "list"],
 };
 
 const SCHEMA_NAMES = [
-  "KgExtractionSchema", "KgExtractionLLMSchema", "MergeDecisionsSchema", "MergeDecisionsLLMSchema", "PopulationSpecSchema", "PopulationSpecLLMSchema",
-  "NormalizedPopulationSpecSchema", "PersonaBatchSchema", "PersonaBatchLLMSchema", "SeedPostBatchSchema", "SeedPostBatchLLMSchema", "AgentTurnSchema",
-  "AgentTurnLLMSchema", "NormalizedAgentTurnSchema", "MemorySummarySchema", "MemorySummaryLLMSchema", "GroupAggregateSchema", "NarrativeSetSchema",
-  "NarrativeSetLLMSchema", "ReportSectionSchema", "ReportSectionDraftLLMSchema", "ReportSummarySchema", "ReportSummaryLLMSchema", "PredictionSchema",
-  "VerdictSchema", "VerdictInputsSchema", "EvidencePackSchema", "PanelAnswersSchema", "PanelAnswersLLMSchema", "PanelMappingSchema", "PanelMappingLLMSchema",
-  "PanelResultsSchema", "PsmResultSchema", "GgResultSchema", "QuestionResultSchema", "LLM_SCHEMAS", "SCALAR_METRIC_KEYS", "SEGMENT_METRIC_KEYS",
-  "VERDICT_LABELS", "NormalizationError", "normalizeKgExtraction", "normalizeMergeDecisions", "normalizePopulationSpec", "normalizePersonaBatch",
-  "normalizeHandle", "normalizeSeedPostBatch", "normalizeAgentTurn", "normalizeMemorySummary", "normalizeNarrativeSet", "normalizeReportSection",
-  "normalizeCharts", "normalizeReportSummary", "normalizePanelAnswers", "normalizePanelMapping",
+  "KgExtractionSchema",
+  "KgExtractionLLMSchema",
+  "MergeDecisionsSchema",
+  "MergeDecisionsLLMSchema",
+  "PopulationSpecSchema",
+  "PopulationSpecLLMSchema",
+  "NormalizedPopulationSpecSchema",
+  "PersonaBatchSchema",
+  "PersonaBatchLLMSchema",
+  "SeedPostBatchSchema",
+  "SeedPostBatchLLMSchema",
+  "AgentTurnSchema",
+  "AgentTurnLLMSchema",
+  "NormalizedAgentTurnSchema",
+  "MemorySummarySchema",
+  "MemorySummaryLLMSchema",
+  "GroupAggregateSchema",
+  "NarrativeSetSchema",
+  "NarrativeSetLLMSchema",
+  "ReportSectionSchema",
+  "ReportSectionDraftLLMSchema",
+  "ReportSummarySchema",
+  "ReportSummaryLLMSchema",
+  "PredictionSchema",
+  "VerdictSchema",
+  "VerdictInputsSchema",
+  "EvidencePackSchema",
+  "PanelAnswersSchema",
+  "PanelAnswersLLMSchema",
+  "PanelMappingSchema",
+  "PanelMappingLLMSchema",
+  "PanelResultsSchema",
+  "PsmResultSchema",
+  "GgResultSchema",
+  "QuestionResultSchema",
+  "LLM_SCHEMAS",
+  "SCALAR_METRIC_KEYS",
+  "SEGMENT_METRIC_KEYS",
+  "VERDICT_LABELS",
+  "NormalizationError",
+  "normalizeKgExtraction",
+  "normalizeMergeDecisions",
+  "normalizePopulationSpec",
+  "normalizePersonaBatch",
+  "normalizeHandle",
+  "normalizeSeedPostBatch",
+  "normalizeAgentTurn",
+  "normalizeMemorySummary",
+  "normalizeNarrativeSet",
+  "normalizeReportSection",
+  "normalizeCharts",
+  "normalizeReportSummary",
+  "normalizePanelAnswers",
+  "normalizePanelMapping",
 ] as const;
 
 const TEMPLATE_NAMES = [
-  "EXAMPLES", "exampleByKey", "REPORT_TEMPLATES", "scenarioTemplate", "scenarioTemplateDefaults", "SEGMENT_LIBRARY", "DEFAULT_LIBRARY_SHARES", "ACTOR_OVERLAY",
-  "actorOverlayCount", "RUN_PRESETS", "ROUND_SCHEDULES", "FIRST_ROUND_START_MINUTE", "SYNTHETIC_EVIDENCE_LABEL", "EVIDENCE_GRADE_LABEL", "MOCK_MODE_LABEL",
+  "EXAMPLES",
+  "exampleByKey",
+  "REPORT_TEMPLATES",
+  "scenarioTemplate",
+  "scenarioTemplateDefaults",
+  "SEGMENT_LIBRARY",
+  "DEFAULT_LIBRARY_SHARES",
+  "ACTOR_OVERLAY",
+  "actorOverlayCount",
+  "RUN_PRESETS",
+  "ROUND_SCHEDULES",
+  "FIRST_ROUND_START_MINUTE",
+  "SYNTHETIC_EVIDENCE_LABEL",
+  "EVIDENCE_GRADE_LABEL",
+  "MOCK_MODE_LABEL",
 ] as const;
 
 describe("Phase 1 contract (§1)", () => {
@@ -78,16 +189,71 @@ describe("Phase 1 contract (§1)", () => {
   afterAll(async () => t.close());
 
   it("exposes every function Phase 2 calls, with the documented settings", () => {
-    const fns = [createLlmCallRecorder, costOf, meanCost, priceFor, projectBatchCost, wouldExceedCap, mockChatAnswer, mockSeedKey, createModelResolver, providerOptionsFor,
-      toSystemMessages, classifyError, createAiClient, getEnv, acceptsSampling, modelForRole, temperatureFor, getDb, seedTextStats, chunkDocuments, parseDocument,
-      validateUpload, fetchUrlSafely, dispatchQueuedRuns, toInngestFunction, jobEvent, createProgressReporter, progressFor, newId, createLogger, createRng, cyrb128, streamKey];
+    const fns = [
+      createLlmCallRecorder,
+      costOf,
+      meanCost,
+      priceFor,
+      projectBatchCost,
+      wouldExceedCap,
+      mockChatAnswer,
+      mockSeedKey,
+      createModelResolver,
+      providerOptionsFor,
+      toSystemMessages,
+      classifyError,
+      createAiClient,
+      getEnv,
+      acceptsSampling,
+      modelForRole,
+      temperatureFor,
+      getDb,
+      seedTextStats,
+      chunkDocuments,
+      parseDocument,
+      validateUpload,
+      fetchUrlSafely,
+      dispatchQueuedRuns,
+      toInngestFunction,
+      jobEvent,
+      createProgressReporter,
+      progressFor,
+      newId,
+      createLogger,
+      createRng,
+      cyrb128,
+      streamKey,
+    ];
     expect(fns.every((fn) => typeof fn === "function")).toBe(true);
-    expect([typeof InlineDriver.prototype.drain, typeof InlineDriver.prototype.failOnce, typeof eventIds.runReplica]).toEqual(["function", "function", "function"]);
-    expect([PRICE_TABLE_VERSION, STEP_BUDGET_S, PURPOSE_SETTINGS.agent_turn.maxOutputTokens, temperatureFor(getEnv(), "agent_turn"), acceptsSampling("claude-haiku-5-5")]).toEqual(["anthropic-2026-10-18", 120, 700, 0.9, false]);
+    expect([
+      typeof InlineDriver.prototype.drain,
+      typeof InlineDriver.prototype.failOnce,
+      typeof eventIds.runReplica,
+    ]).toEqual(["function", "function", "function"]);
+    expect([
+      PRICE_TABLE_VERSION,
+      STEP_BUDGET_S,
+      PURPOSE_SETTINGS.agent_turn.maxOutputTokens,
+      temperatureFor(getEnv(), "agent_turn"),
+      acceptsSampling("claude-haiku-5-5"),
+    ]).toEqual(["anthropic-2026-10-18", 120, 700, 0.9, false]);
     expect(mockSeedKey(7, "agent_turn", 3, 12)).toBe("pws:7:mock:agent_turn:3:12");
     const env = getEnv();
-    expect([env.AI_PROVIDER, env.MAX_REPLICA_COST_USD, env.MAX_RUN_GROUP_COST_USD, env.MAX_CONCURRENT_RUNS, env.DEFAULT_MAX_ACTIVE_PER_ROUND]).toEqual(["mock", 2, 10, 3, 40]);
-    for (const E of [ConflictError, LimitExceededError, NotFoundError, UpstreamAiError, ValidationError]) expect(typeof E).toBe("function");
+    expect([
+      env.AI_PROVIDER,
+      env.MAX_REPLICA_COST_USD,
+      env.MAX_RUN_GROUP_COST_USD,
+      env.MAX_CONCURRENT_RUNS,
+      env.DEFAULT_MAX_ACTIVE_PER_ROUND,
+    ]).toEqual(["mock", 2, 10, 3, 40]);
+    for (const E of [
+      ConflictError,
+      LimitExceededError,
+      NotFoundError,
+      UpstreamAiError,
+      ValidationError,
+    ])
+      expect(typeof E).toBe("function");
   });
 
   it("exposes every schema and normalizer Phase 2 parses with", () => {
@@ -98,12 +264,19 @@ describe("Phase 1 contract (§1)", () => {
     const registry = repos as unknown as Record<string, Record<string, unknown>>;
     expect(typeof repos.transaction).toBe("function");
     for (const [aggregate, keys] of Object.entries(REPOSITORY_KEYS)) {
-      for (const key of keys) expect(typeof registry[aggregate]?.[key], `${aggregate}.${key}`).toBe("function");
+      for (const key of keys)
+        expect(typeof registry[aggregate]?.[key], `${aggregate}.${key}`).toBe("function");
     }
   });
 
   it("exposes the template data Phase 2 reads", () => {
     for (const name of TEMPLATE_NAMES) expect(templates, name).toHaveProperty(name);
-    expect([templates.EXAMPLES.length, templates.SEGMENT_LIBRARY.length, templates.ACTOR_OVERLAY.length, templates.actorOverlayCount(12), templates.RUN_PRESETS.standard.size]).toEqual([3, 8, 12, 4, 80]);
+    expect([
+      templates.EXAMPLES.length,
+      templates.SEGMENT_LIBRARY.length,
+      templates.ACTOR_OVERLAY.length,
+      templates.actorOverlayCount(12),
+      templates.RUN_PRESETS.standard.size,
+    ]).toEqual([3, 8, 12, 4, 80]);
   });
 });
