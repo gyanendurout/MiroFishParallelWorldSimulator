@@ -1,5 +1,5 @@
 // tests/integration/helpers/engine-factories.ts — grows task by task; helpers mirror Phase 3's commands and the jobs' step order (Phase 1's factories.ts stays for repository tests)
-import type { ScenarioRecord, SeedRecord } from "@/lib/db/repositories";
+import type { ScenarioRecord, SeedRecord, WorldRecord } from "@/lib/db/repositories";
 import type { EngineContext } from "@/lib/engine/context";
 import {
   knowledgeChunkStep,
@@ -71,4 +71,28 @@ export async function extractKnowledge(
   const merge = await knowledgeMergeStep(ctx, { scenarioId });
   await knowledgeFinalizeStep(ctx, { scenarioId, merge: merge.summary });
   return merge.summary;
+}
+
+export async function scenarioWithKnowledge(
+  ctx: EngineContext,
+  overrides: ScenarioOverrides = {},
+): Promise<ScenarioRecord> {
+  const { scenario } = await seedScenario(ctx, overrides);
+  await extractKnowledge(ctx, scenario.id);
+  return (await ctx.repos.scenarios.findById(scenario.id)) ?? scenario;
+}
+
+/** Phase 3's createWorld command: a queued row (name "World A v1 · seed N"). */
+export async function createWorldRow(
+  ctx: EngineContext,
+  scenarioId: string,
+  input: { size: number; seed: number; specSource?: WorldRecord["specSource"] },
+): Promise<WorldRecord> {
+  return ctx.repos.worlds.insert({
+    scenarioId,
+    name: `World A v1 · seed ${input.seed}`,
+    seed: input.seed,
+    targetSize: input.size,
+    specSource: input.specSource ?? "generated",
+  });
 }
