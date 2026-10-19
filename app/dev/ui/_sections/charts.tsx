@@ -21,6 +21,7 @@ import {
   VARIANT_SERIES,
 } from "../_samples";
 import { BarChartsSpecimens } from "./charts-bars";
+import { PriceChartsSpecimens } from "./charts-price";
 import { Specimen } from "./specimen";
 
 const STATE_HEIGHT = 200;
@@ -225,6 +226,7 @@ export function ChartsSection() {
       <ObservatoryTrajectory />
       <ChartStates />
       <BarChartsSpecimens />
+      <PriceChartsSpecimens />
     </>
   );
 }
