@@ -1,0 +1,114 @@
+import {
+  formatPercent,
+  formatPercentRange,
+  formatPrice,
+  formatSentiment,
+  formatSentimentRange,
+} from "@/lib/utils/format";
+
+export type ValueUnit = "share" | "score" | "usd" | "count" | "index";
+export type Tick = Readonly<{ value: number; label: string }>;
+
+const LOCALE = "en-US";
+const MINUTES_PER_DAY = 1440;
+const COMPACT_FROM = 1000;
+const DEFAULT_TICK_COUNT = 4;
+const DEFAULT_DAY_TICKS = 12;
+const NICE_STEPS = [1, 2, 2.5, 5, 10];
+const SHARE_TICKS = [0, 0.25, 0.5, 0.75, 1];
+const SCORE_TICKS = [-1, 0, 1];
+const PRECISION = 1e9;
+const integer = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 0 });
+const compactTick = new Intl.NumberFormat(LOCALE, {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
+/** Round ticks covering [min, max] with a 1/2/2.5/5 × 10ⁿ step. */
+export function niceTicks(min: number, max: number, count = DEFAULT_TICK_COUNT): number[] {
+  if (!(max > min)) return [min];
+  const raw = (max - min) / count;
+  const magnitude = 10 ** Math.floor(Math.log10(raw));
+  const step =
+    NICE_STEPS.map((m) => m * magnitude).find((candidate) => candidate >= raw) ?? 10 * magnitude;
+  const first = Math.floor(min / step) * step;
+  const length = Math.round((Math.ceil(max / step) * step - first) / step) + 1;
+  return Array.from({ length }, (_, i) => Math.round((first + i * step) * PRECISION) / PRECISION);
+}
+
+/** Fixed domains keep axes still while a run is live (UI §7.3). */
+export function valueDomain(
+  unit: ValueUnit,
+  values: readonly number[] = [],
+): readonly [number, number] {
+  if (unit === "share") return [0, 1];
+  if (unit === "score") return [-1, 1];
+  const ticks = niceTicks(Math.min(0, ...values), Math.max(1, ...values));
+  return [ticks[0] ?? 0, ticks.at(-1) ?? 1];
+}
+
+/** Clean ticks: 0/25/50/75/100% for shares, −1/0/+1 for scores, nice steps otherwise (UI §7.3). */
+export function valueTicks(
+  unit: ValueUnit,
+  domain: readonly [number, number] = valueDomain(unit),
+): number[] {
+  if (unit === "share") return SHARE_TICKS;
+  if (unit === "score") return SCORE_TICKS;
+  return niceTicks(domain[0], domain[1]);
+}
+
+/** Axis tick text: tabular-friendly, compact from 1,000, true minus on scores. */
+export function tickLabel(unit: ValueUnit, value: number): string {
+  switch (unit) {
+    case "share":
+      return formatPercent(value);
+    case "score":
+      return value === 0 ? "0" : `${value > 0 ? "+" : "−"}${integer.format(Math.abs(value))}`;
+    case "usd":
+      return formatPrice(value);
+    case "count":
+      return Math.abs(value) >= COMPACT_FROM ? compactTick.format(value) : integer.format(value);
+    case "index":
+      return integer.format(value);
+  }
+}
+
+/** Full-precision values for tooltips and table twins. */
+export function formatValue(unit: ValueUnit, value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return "—";
+  switch (unit) {
+    case "share":
+      return formatPercent(value);
+    case "score":
+      return formatSentiment(value);
+    case "usd":
+      return formatPrice(value);
+    default:
+      return integer.format(value);
+  }
+}
+
+/** "36–47%" · "+0.09–0.24" · "$199–$249" */
+export function formatBandRange(unit: ValueUnit, low: number, high: number): string {
+  if (unit === "share") return formatPercentRange(low, high);
+  if (unit === "score") return formatSentimentRange(low, high);
+  return `${formatValue(unit, low)}–${formatValue(unit, high)}`;
+}
+
+/** Ticks at day starts across the schedule (the first at the schedule start), thinned to `maxTicks`. */
+export function dayTicks(
+  startMinute: number,
+  endMinute: number,
+  maxTicks = DEFAULT_DAY_TICKS,
+): Tick[] {
+  const firstDay = Math.floor(startMinute / MINUTES_PER_DAY) + 1;
+  const lastDay = Math.floor((endMinute - 1) / MINUTES_PER_DAY) + 1;
+  const days = Array.from({ length: Math.max(0, lastDay - firstDay + 1) }, (_, i) => firstDay + i);
+  const stride = Math.max(1, Math.ceil(days.length / maxTicks));
+  return days
+    .filter((_, i) => i % stride === 0)
+    .map((day) => ({
+      value: Math.max(startMinute, (day - 1) * MINUTES_PER_DAY),
+      label: `Day ${day}`,
+    }));
+}

@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+
+import { dayTicks, formatBandRange, niceTicks, tickLabel, valueTicks } from "./axis";
+
+describe("value ticks (UI §7.3: clean ticks, compact from 1,000)", () => {
+  it("uses fixed ticks for shares and scores", () => {
+    expect(valueTicks("share")).toEqual([0, 0.25, 0.5, 0.75, 1]);
+    expect(valueTicks("score")).toEqual([-1, 0, 1]);
+  });
+
+  it("finds nice steps", () => {
+    expect(niceTicks(0, 37)).toEqual([0, 10, 20, 30, 40]);
+    expect(niceTicks(149, 299)).toEqual([100, 150, 200, 250, 300]);
+  });
+
+  it.each([
+    ["share", 0.25, "25%"],
+    ["score", -1, "−1"],
+    ["score", 1, "+1"],
+    ["count", 1500, "1.5K"],
+    ["usd", 199, "$199"],
+  ] as const)("labels a %s tick %f as %s", (unit, value, label) => {
+    expect(tickLabel(unit, value)).toBe(label);
+  });
+
+  it("formats bands per unit", () => {
+    expect(formatBandRange("share", 0.36, 0.47)).toBe("36–47%");
+    expect(formatBandRange("score", 0.09, 0.24)).toBe("+0.09–0.24");
+  });
+});
+
+describe("dayTicks (UI §11.2: x = simulated time, ticks at day starts)", () => {
+  const launchWeekEnd = 540 + 192 * 60;
+
+  it("puts one tick per day, the first at the schedule start", () => {
+    const ticks = dayTicks(540, launchWeekEnd);
+
+    expect(ticks).toHaveLength(9);
+    expect(ticks[0]).toEqual({ value: 540, label: "Day 1" });
+    expect(ticks[1]).toEqual({ value: 1440, label: "Day 2" });
+  });
+
+  it("thins ticks for narrow screens", () => {
+    expect(dayTicks(540, launchWeekEnd, 6).map((tick) => tick.label)).toEqual([
+      "Day 1",
+      "Day 3",
+      "Day 5",
+      "Day 7",
+      "Day 9",
+    ]);
+  });
+});
