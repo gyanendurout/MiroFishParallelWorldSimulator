@@ -80,7 +80,23 @@ export type GraphBuild = {
   readonly mergedByModel: number;
 };
 
-const trimForm = (name: string): string => name.trim().replace(/^[\s\p{P}]+|[\s\p{P}]+$/gu, "");
+/**
+ * Edge characters without name content: whitespace and punctuation that normalizeName drops. "&"
+ * (normalised to "and") and brackets (which pair up) stay, so normalizeName(trimForm(x)) equals
+ * normalizeName(x) and a merged name keeps the normalised form of its group: two groups can never
+ * share (type, normalizedName), the entities' unique key.
+ */
+const isEdgeNoise = (ch: string): boolean =>
+  /^[\s\p{P}]$/u.test(ch) && !/^[\p{Ps}\p{Pe}]$/u.test(ch) && normalizeName(ch) === "";
+
+function trimForm(name: string): string {
+  const points = Array.from(name);
+  let start = 0;
+  let end = points.length;
+  while (start < end && isEdgeNoise(points[start] ?? "")) start++;
+  while (end > start && isEdgeNoise(points[end - 1] ?? "")) end--;
+  return points.slice(start, end).join("");
+}
 
 /** Exact groups on (type, normalizedName); organisation items whose name also occurs as a brand become brand. */
 export function exactClusters(mentions: readonly EntityMention[]): Cluster[] {
@@ -201,7 +217,9 @@ function nameIndex(
   const index = new Map<string, string>();
   for (const e of entities) {
     const forms = [e.name, ...e.aliases, ...(clustersByEntity.get(e.id) ?? []).map((x) => x.name)];
-    for (const f of forms) if (!index.has(normalizeName(f))) index.set(normalizeName(f), e.id);
+    // A form that normalises to "" (no Latin letters or digits) must not catch every such name.
+    for (const key of forms.map(normalizeName))
+      if (key !== "" && !index.has(key)) index.set(key, e.id);
   }
   return index;
 }
