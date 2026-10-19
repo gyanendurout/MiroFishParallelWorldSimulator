@@ -14,11 +14,23 @@ import {
   bytes,
   textContent,
 } from "@/tests/fixtures/ingest/build";
+import { centralHeaderOffset } from "@/tests/fixtures/ingest/hostile";
 
 import { parseDocument } from "./index";
 import { normalizeSeedText } from "./text";
 
 const reason = (value: string) => ({ code: "VALIDATION", details: { reason: value } });
+
+/** A deflated Word file whose document data starts with an invalid deflate block (type 3). */
+function damagedDeflateDocx(): Uint8Array {
+  const docx = buildDocx(["Kestrel"], {}, {}, { deflate: true });
+  const view = new DataView(docx.buffer, docx.byteOffset, docx.byteLength);
+  const local = view.getUint32(centralHeaderOffset(docx, 2) + 42, true);
+  const data = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+  const damaged = docx.slice();
+  damaged.fill(0xff, data, data + 4);
+  return damaged;
+}
 
 describe("normalizeSeedText (DATA_MODEL.md section 4.2)", () => {
   it("applies NFC, LF line ends, no trailing spaces and at most two blank lines", () => {
@@ -153,7 +165,7 @@ describe("parseDocument limits and PDF reading (T1.8)", () => {
     });
   });
 
-  it("measures a damaged FlateDecode stream as nothing and still reads the page", async () => {
+  it("refuses a damaged FlateDecode stream, which it cannot measure, as unreadable (T1.9)", async () => {
     const damaged = {
       dict: "/Filter /FlateDecode",
       data: new Uint8Array([0x78, 0x9c, 0xff, 0xff]),
@@ -167,9 +179,10 @@ describe("parseDocument limits and PDF reading (T1.8)", () => {
       damaged,
     ]);
 
-    await expect(parseDocument({ kind: "pdf", bytes: pdf })).resolves.toMatchObject({
-      text: "Kestrel launch brief",
-    });
+    const error = await parseDocument({ kind: "pdf", bytes: pdf }).catch((e: unknown) => e);
+
+    expect(error).toMatchObject(reason("corrupt_file"));
+    expect((error as Error).cause).toMatchObject({ code: "Z_DATA_ERROR" });
   });
 
   it("ignores a stream keyword left dangling at the end of the file", async () => {
@@ -186,13 +199,17 @@ describe("parseDocument limits and PDF reading (T1.8)", () => {
       streamTextContent: () => unknown;
     };
     await sample.loadingTask.destroy();
+    const broken = new Error("broken content stream");
     vi.spyOn(pages, "streamTextContent").mockImplementation(() => {
-      throw new Error("broken content stream");
+      throw broken;
     });
 
-    await expect(
-      parseDocument({ kind: "pdf", bytes: buildPdf(["Kestrel"]) }),
-    ).rejects.toMatchObject(reason("corrupt_file"));
+    const error = await parseDocument({ kind: "pdf", bytes: buildPdf(["Kestrel"]) }).catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toMatchObject(reason("corrupt_file"));
+    expect((error as Error).cause).toBe(broken);
   });
 
   it("caps one document at MAX_SEED_CHARS by default, the most a scenario holds", async () => {
@@ -275,6 +292,16 @@ describe("parseDocument edge cases", () => {
     await expect(parseDocument({ kind: "docx", bytes: data })).rejects.toMatchObject(
       reason("corrupt_file"),
     );
+  });
+
+  it.each([
+    ["a damaged deflate stream (JSZip)", damagedDeflateDocx()],
+    ["a document that is not XML (mammoth)", buildZip({ "word/document.xml": "<<<not xml" })],
+  ])("keeps the reader's error as the cause of %s (T1.9)", async (_label, data) => {
+    const error = await parseDocument({ kind: "docx", bytes: data }).catch((e: unknown) => e);
+
+    expect(error).toMatchObject(reason("corrupt_file"));
+    expect((error as Error).cause).toBeInstanceOf(Error);
   });
 
   it("reports a Word file whose central directory is damaged as corrupt", async () => {

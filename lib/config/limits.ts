@@ -93,11 +93,15 @@ export const INGEST_LIMITS = {
   maxDocxEntries: 1_000,
   /** Pages a PDF may have. */
   maxPdfPages: 200,
-  /** Inflated bytes of the FlateDecode streams text extraction may decode (images excluded). */
+  /** Inflated bytes of a PDF's FlateDecode streams other than declared images (one shared budget). */
   maxPdfInflatedBytes: 67_108_864,
+  /** Inflated bytes of a PDF's FlateDecode streams declared as images (their own shared budget). */
+  maxPdfImageInflatedBytes: 134_217_728,
   /** Streams a PDF may hold (each FlateDecode one is inflated once to measure it). */
   maxPdfStreams: 4_000,
   urlFetchTimeoutMs: 10_000,
+  /** Least time one vetted address gets to answer before the next is tried (its slice of the rest). */
+  urlFetchMinAttemptMs: 2_000,
   /** Cap on the decompressed response body. */
   urlFetchMaxBytes: 5_242_880,
   urlFetchMaxRedirects: 3,

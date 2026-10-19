@@ -298,6 +298,30 @@ describe("step failures under Inngest (API.md section 5.2)", () => {
     ]);
   });
 
+  it("logs the original error of a step Inngest will retry once, at warn (T1.9)", async () => {
+    const stderr = captureStderr();
+    const internal = new TypeError("Cannot read properties of undefined (reading 'apiKey')");
+    const engine = new InngestTestEngine({
+      function: toInngestFunction(
+        client,
+        failingJob([], () => internal),
+        memoryRuntime().runtime,
+      ),
+      events: [extractEvent()],
+    });
+
+    await engine.execute();
+
+    expect(stderr().filter((line) => line.msg === "job step retry")).toEqual([
+      expect.objectContaining({
+        level: "warn",
+        step: "extract-batch-01",
+        attempt: 1,
+        err: expect.objectContaining({ name: "TypeError", message: internal.message }),
+      }),
+    ]);
+  });
+
   it("marks a final failure outside any step with no step and this attempt", async () => {
     const planning = threeStepJob([], {
       handler: async () => {

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { timed } from "@/tests/fixtures/ingest/hostile";
+
 import { chunkDocuments, chunkText, type TextChunk } from "./chunk";
 
 /** `count` six-character words with no sentence or paragraph breaks. */
@@ -98,6 +100,19 @@ describe("chunkText (ENGINE.md section 2.1)", () => {
 
     expect(first?.text.endsWith("launch. ")).toBe(true);
     expect(first?.text.length).toBeGreaterThan(11_900);
+  });
+
+  it.each([
+    ["a line break every 20,000 characters", ("x".repeat(19_999) + "\n").repeat(15)],
+    ["a blank line every 12,500 characters", ("x".repeat(12_498) + "\n\n").repeat(24)],
+  ])("ignores whitespace in the first half of the window too (T1.9: %s)", async (_label, text) => {
+    const { cpuMs, value: chunks = [] } = await timed(() => chunkText(text));
+
+    expect(cpuMs).toBeLessThan(100);
+    expectTiling(text, chunks);
+    expectHalfFull(text, chunks);
+    expect(chunks.length).toBeGreaterThanOrEqual(27);
+    expect(chunks.length).toBeLessThanOrEqual(30);
   });
 
   it("never splits a surrogate pair, at a hard cut or at an overlap start", () => {

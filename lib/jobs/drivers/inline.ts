@@ -27,8 +27,16 @@ export class InjectedStepFailure extends InternalError {
   }
 }
 
+/** Runs the queue task now or later, or throws without running it (after() outside a request). */
 export type Scheduler = (task: () => Promise<void>) => void;
 type LooseDefinition<E> = JobDefinition<JobEventName, E>;
+
+/** The scheduler refused the queue task: nothing was enqueued (API.md sections 1 and 6.5). */
+function notEnqueued(cause: unknown): InternalError {
+  return new InternalError("The job could not be enqueued. Try again shortly.", { cause }, 503, {
+    reason: "job_enqueue_failed",
+  });
+}
 
 /**
  * On Vercel the queue runs inside `after()` (bounded by the calling route's maxDuration; env.ts
@@ -97,13 +105,27 @@ export class InlineDriver<E> implements JobDriver {
     private readonly schedule: Scheduler = defaultScheduler,
   ) {}
 
+  /**
+   * Queues the events not seen before and starts the worker. When the scheduler refuses, the events
+   * this call added are taken back (nothing runs for them later, and a retry with the same id is not
+   * deduplicated away) and the call rejects with 503 `job_enqueue_failed`.
+   */
   async enqueue(events: JobEvent | readonly JobEvent[]): Promise<void> {
+    const added: JobEvent[] = [];
     for (const event of [events].flat()) {
       if (this.seen.has(event.id)) continue;
       this.seen.add(event.id);
       this.queue.push(event);
+      added.push(event);
     }
-    this.kick();
+    try {
+      this.kick();
+    } catch (error) {
+      // A refusing scheduler never ran the task, so this call's events are still the queue's tail.
+      for (const event of added) this.seen.delete(event.id);
+      this.queue.splice(this.queue.length - added.length);
+      throw error;
+    }
   }
 
   /** Inline steps stop at their next assertNotCancelled; the database flag is the signal. */
@@ -114,7 +136,10 @@ export class InlineDriver<E> implements JobDriver {
     this.hooks.faults.add(stepName);
   }
 
-  /** Resolves when the queue is empty and no job is running. */
+  /**
+   * Resolves when the queue is empty and no job is running. Each pass makes at most one schedule
+   * attempt and a refusal rejects with the same 503, so drain() can never spin on a refusing scheduler.
+   */
   async drain(): Promise<void> {
     while (this.worker || this.queue.length > 0) {
       this.kick();
@@ -123,8 +148,9 @@ export class InlineDriver<E> implements JobDriver {
   }
 
   /**
-   * Starts the worker unless one runs. A scheduler that throws (after() outside a request scope) is
-   * logged and leaves no worker behind, so the next enqueue or drain() starts the queue again.
+   * Starts the worker unless one runs. A scheduler that throws (after() outside a request scope)
+   * leaves no worker behind and is rethrown as 503 `job_enqueue_failed`, its error as the cause; the
+   * caller logs it once (as API commands do), so the driver does not log it as well.
    */
   private kick(): void {
     if (this.worker || this.queue.length === 0) return;
@@ -135,19 +161,21 @@ export class InlineDriver<E> implements JobDriver {
       resolve();
     };
     try {
-      this.schedule(async () => {
-        try {
-          for (let next = this.queue.shift(); next; next = this.queue.shift())
-            await this.execute(next);
-        } catch (error) {
-          // execute() settles every job; this guard only keeps the task from ever rejecting.
-          logger.error("inline driver: the queue worker failed", { err: error });
-        } finally {
-          settle();
-        }
-      });
+      this.schedule(() => this.work(settle));
     } catch (error) {
-      logger.error("inline driver: could not schedule the queue", { err: error });
+      settle();
+      throw notEnqueued(error);
+    }
+  }
+
+  /** The queue task: runs every queued job in order, then settles the worker; it never rejects. */
+  private async work(settle: () => void): Promise<void> {
+    try {
+      for (let next = this.queue.shift(); next; next = this.queue.shift()) await this.execute(next);
+    } catch (error) {
+      // execute() settles every job; this guard only keeps the task from ever rejecting.
+      logger.error("inline driver: the queue worker failed", { err: error });
+    } finally {
       settle();
     }
   }
