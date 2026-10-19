@@ -212,3 +212,12 @@
 }
 
 /* ---- end of UI_DESIGN_SYSTEM §3.10 paste · Phase 4 additions below (each names its task) ---- */
+
+/* Phase 4 · T4.1.15 — chart texture fallback (UI §7.4): the angle carries the sign */
+@media print, (forced-colors: active) {
+  .viz-bin-neg path, .viz-bin-neg rect { fill: url(#pws-tex-neg); }
+  .viz-bin-pos path, .viz-bin-pos rect { fill: url(#pws-tex-pos); }
+}
+@media (forced-colors: active) {
+  #pws-tex-neg path, #pws-tex-pos path { stroke: CanvasText; }
+}

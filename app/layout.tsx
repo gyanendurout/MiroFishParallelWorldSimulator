@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { TexturePatterns } from "@/components/charts/texture-patterns";
 import { RouteFocus } from "@/components/layout/route-focus";
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import { Toaster } from "@/components/layout/toaster";
@@ -13,11 +14,15 @@ export const metadata: Metadata = {
   description: APP_TAGLINE,
 };
 
-/** Providers, the skip link, route focus and the toaster; each page renders its own AppShell (phase 4 plan PD-07). */
+/**
+ * Chart texture defs, providers, the skip link, route focus and the toaster; each page renders its own AppShell
+ * (phase 4 plan PD-07).
+ */
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" suppressHydrationWarning className={fontVariables}>
       <body>
+        <TexturePatterns />
         <ThemeProvider>
           <a
             href="#main"

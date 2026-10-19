@@ -1,4 +1,6 @@
+import type { DistributionRow } from "@/components/charts/bars-model";
 import { segmentColor, VIZ } from "@/components/charts/palette";
+import type { SegmentSlice } from "@/components/charts/segment-bar";
 import type { TrajectorySeries } from "@/components/charts/trajectory-model";
 import { toBandPoint, type BandPoint } from "@/components/charts/transforms";
 
@@ -92,3 +94,50 @@ export const EMPTY_SERIES: readonly TrajectorySeries[] = [
 ];
 
 export const AWARENESS_SPARK: readonly number[] = curve(0.45).map((point) => point.median ?? 0);
+
+export const SENTIMENT_BY_SEGMENT: readonly DistributionRow[] = [
+  { id: "club", label: "Club players", hist: [0.05, 0.13, 0.3, 0.32, 0.2], n: 27 },
+  { id: "rec", label: "Recreational", hist: [0.08, 0.17, 0.41, 0.24, 0.1], n: 22 },
+  { id: "coaches", label: "Coaches", hist: [0.03, 0.1, 0.37, 0.31, 0.19], n: 18 },
+  { id: "value", label: "Value seekers", hist: [0.14, 0.24, 0.38, 0.17, 0.07], n: 13 },
+];
+
+export const SENTIMENT_BY_DAY: readonly DistributionRow[] = [
+  { id: "d1", label: "Day 1", hist: [0.02, 0.08, 0.7, 0.15, 0.05], n: 80 },
+  { id: "d2", label: "Day 2", hist: [0.04, 0.12, 0.56, 0.2, 0.08], n: 80 },
+  { id: "d3", label: "Day 3", hist: [0.1, 0.2, 0.36, 0.22, 0.12], n: 80 },
+  { id: "d4", label: "Day 4", hist: [0.08, 0.17, 0.35, 0.26, 0.14], n: 80 },
+  { id: "d5", label: "Day 5", hist: [0.07, 0.15, 0.34, 0.28, 0.16], n: 80 },
+  { id: "d6", label: "Day 6", hist: [0.06, 0.14, 0.34, 0.29, 0.17], n: 80 },
+];
+
+export const SOV_SHARES = {
+  subject: 0.38,
+  rival: 0.24,
+  courtline: 0.17,
+  budget: 0.1,
+  unbranded: 0.11,
+};
+export const SOV_LABELS = {
+  subject: "Paddle X",
+  rival: "Rival Co",
+  courtline: "Courtline",
+  budget: "Budget brands",
+  unbranded: "Unbranded",
+};
+
+export const SEGMENT_SLICES: readonly SegmentSlice[] = [
+  {
+    id: "club",
+    name: "Club players",
+    share: 0.34,
+    agents: 27,
+    slot: 1,
+    description: "Play weekly ladders",
+  },
+  { id: "rec", name: "Recreational", share: 0.22, agents: 18, slot: 2 },
+  { id: "coaches", name: "Coaches", share: 0.14, agents: 11, slot: 3 },
+  { id: "juniors", name: "Juniors", share: 0.12, agents: 10, slot: 4 },
+  { id: "seniors", name: "Seniors", share: 0.1, agents: 8, slot: 5 },
+  { id: "tournament", name: "Tournament", share: 0.08, agents: 6, slot: 6 },
+];
