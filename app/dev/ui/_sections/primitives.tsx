@@ -1,6 +1,8 @@
 import { CircleAlertIcon, PlusIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { TableExport } from "@/components/shared/table-export";
+import type { TableColumn } from "@/components/shared/table-format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -186,10 +188,30 @@ const SEGMENT_ROWS = [
   ["Recreational", "28%", "22", "19%"],
   ["Coaches", "22%", "18", "33%"],
 ] as const;
+const EXPORT_COLUMNS: readonly TableColumn[] = [
+  { key: "segment", label: "Segment" },
+  { key: "share", label: "Share", numeric: true },
+  { key: "agents", label: "Agents", numeric: true },
+  { key: "intent", label: "Intent", numeric: true },
+];
+const EXPORT_ROWS = SEGMENT_ROWS.map(([segment, share, agents, intent]) => ({
+  segment,
+  share,
+  agents,
+  intent,
+}));
 
 function TableSpecimen() {
   return (
-    <Specimen name="Table" note="Muted head, 40 px rows, hairline rules, tabular figures.">
+    <Specimen
+      name="Table"
+      note="Muted head, 40 px rows, hairline rules, tabular figures; caption-row export toolbar."
+      className="block"
+    >
+      <div className="flex max-w-xl flex-wrap items-center justify-between gap-2 pb-2">
+        <p className="readout text-sm text-muted-foreground">Segments · n = 80 agents</p>
+        <TableExport filename="gallery-segments.csv" columns={EXPORT_COLUMNS} rows={EXPORT_ROWS} />
+      </div>
       <Table className="max-w-xl">
         <TableHeader>
           <TableRow>
