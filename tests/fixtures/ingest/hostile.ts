@@ -2,9 +2,20 @@
  * Hostile ingest inputs (T1.8): inputs built to make a parser slow or to exhaust memory. Tests assert
  * that each is refused, or handled, within a time bound instead of hanging.
  */
-import { deflateSync } from "node:zlib";
+import { deflateRawSync, deflateSync } from "node:zlib";
 
-import { assemblePdf, buildDocx, buildPdfPages, textContent, type PdfObject } from "./build";
+import {
+  assemblePdf,
+  buildDocx,
+  buildPdfPages,
+  concat,
+  docxFiles,
+  endOfCentralDirectory,
+  textContent,
+  zipRecords,
+  type PdfObject,
+  type ZipFile,
+} from "./build";
 
 /** The largest upload: hostile inputs are built at this size. */
 export const FOUR_MB = 4 * 1024 * 1024;
@@ -12,13 +23,13 @@ export const MIB = 1024 * 1024;
 
 /** The CPU time every hostile input must be handled within, in milliseconds. */
 export const HOSTILE_BUDGET_MS = 500;
+/** The CPU budget of a page refused for its nesting: the counting parser stops at level 101. */
+export const BYPASS_BUDGET_MS = 50;
 /**
- * The CPU budget of a PDF whose text extraction must stop early: pdf.js loads the document and its
- * standard font, and fills its 100-item text window, before the first characters arrive (300 to 450
- * ms of CPU on an idle machine, up to four times that while every test file runs in parallel).
- * Extracting the whole 16 MB flood, the failure this guards against, takes about 10 s of CPU.
+ * The CPU budget of a heavy hostile case, run once: a parser library does real work before the
+ * guard can stop it (JSZip inflating up to the 10 MB budget, pdf.js loading a document and font).
  */
-export const PDF_TEXT_BUDGET_MS = 3_000;
+export const HEAVY_BUDGET_MS = 1_000;
 
 export interface Timed<T> {
   /** Wall-clock time: what a user waits, inflated by whatever else the machine is running. */
@@ -88,6 +99,55 @@ export function spreadBombDocx(parts: number, partBytes: number): Uint8Array {
   );
 }
 
+/**
+ * A Word file whose central directory holds a 4th record its end record does not count. A reader
+ * that trusts the count sees a small document; JSZip, mammoth's reader, reads every consecutive
+ * record, and the last word/document.xml, a bomb, wins.
+ */
+export function hiddenRecordDocx(inflatedBytes: number): Uint8Array {
+  const files: ZipFile[] = [
+    ...docxFiles(["Kestrel"]),
+    ["word/document.xml", filler(inflatedBytes)],
+  ];
+  const parts = zipRecords(files, {}, { deflate: true });
+  const locals = concat(parts.map((p) => p.local));
+  const directory = concat(parts.map((p) => p.central));
+  const end = endOfCentralDirectory(parts.length - 1, directory.length, locals.length);
+  return concat([locals, directory, end]);
+}
+
+/**
+ * A Word file whose end record points at a benign decoy directory, with the real one between the
+ * decoy and the end record. JSZip takes the gap for prepended data, shifts every offset by it and
+ * reads the real directory, whose document is a bomb.
+ */
+export function decoyDirectoryDocx(inflatedBytes: number): Uint8Array {
+  const benign = zipRecords(docxFiles(["Kestrel"]), {}, { deflate: true });
+  const benignLocals = concat(benign.map((p) => p.local));
+  const decoy = concat(benign.map((p) => p.central));
+  const bombFiles = docxFiles(["x"], { "word/document.xml": filler(inflatedBytes) });
+  // The real records point at the bomb's local records minus the shift JSZip adds back.
+  const bomb = zipRecords(bombFiles, {}, { deflate: true }, benignLocals.length - decoy.length);
+  const bombLocals = concat(bomb.map((p) => p.local));
+  const real = concat(bomb.map((p) => p.central));
+  const decoyAt = benignLocals.length + bombLocals.length;
+  const end = endOfCentralDirectory(bomb.length, real.length, decoyAt);
+  return concat([benignLocals, bombLocals, decoy, real, end]);
+}
+
+/** A Word file with two entries named word/document.xml (JSZip keeps the last). */
+export function duplicateNameDocx(): Uint8Array {
+  const files: ZipFile[] = [...docxFiles(["Kestrel"]), ...docxFiles(["Apex"]).slice(2)];
+  const parts = zipRecords(files);
+  const locals = concat(parts.map((p) => p.local));
+  const directory = concat(parts.map((p) => p.central));
+  return concat([
+    locals,
+    directory,
+    endOfCentralDirectory(parts.length, directory.length, locals.length),
+  ]);
+}
+
 /** A Word file padded with `count` empty media entries. */
 export function manyEntriesDocx(count: number): Uint8Array {
   const media = Array.from({ length: count }, (_, i) => [`word/media/e${i}.bin`, ""] as const);
@@ -117,6 +177,35 @@ function onePagePdf(
 export const streamBombPdf = (inflatedBytes: number): Uint8Array =>
   onePagePdf(new Uint8Array(inflatedBytes).fill(0x20));
 
+/** A one-page PDF whose content stream has exactly this dictionary (besides /Length) and data. */
+export function contentStreamPdf(dict: string, data: Uint8Array): Uint8Array {
+  return assemblePdf([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    { dict, data },
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    "[/ASCIIHexDecode /FlateDecode]",
+  ]);
+}
+
+/**
+ * A stream bomb whose zlib header announces a 64 KB window (CINFO 8): pdf.js does not check the
+ * window size, so it decodes the stream.
+ */
+export function wideWindowBombPdf(inflatedBytes: number): Uint8Array {
+  const header = new Uint8Array([0x88, 0x1c]);
+  const data = concat([
+    header,
+    new Uint8Array(deflateRawSync(new Uint8Array(inflatedBytes).fill(0x20))),
+  ]);
+  return contentStreamPdf("/Filter /FlateDecode", data);
+}
+
+/** A content stream whose single FlateDecode yields more zlib data (a hidden second layer). */
+export const nestedFlatePdf = (inflatedBytes: number): Uint8Array =>
+  contentStreamPdf("/Filter /FlateDecode", flate(flate(new Uint8Array(inflatedBytes).fill(0x20))));
+
 /** A PDF showing `text` with an unused FlateDecode image that inflates to `inflatedBytes`. */
 export function imageBombPdf(text: string, inflatedBytes: number): Uint8Array {
   const width = 8_192;
@@ -127,11 +216,31 @@ export function imageBombPdf(text: string, inflatedBytes: number): Uint8Array {
   return onePagePdf(textContent([text]), [image], " /XObject << /Im1 5 0 R >>");
 }
 
-/** A PDF of `chars` characters of text shown on the page (each line placed at the same spot). */
-export function textFloodPdf(chars: number): Uint8Array {
-  const line = "The Apex paddle costs $249 and ships in March to every club.";
-  const show = `1 0 0 1 72 700 Tm (${line}) Tj\n`.repeat(Math.ceil(chars / line.length));
+/**
+ * A PDF of `items` short text items shown on the page (each at the same spot). Short items keep
+ * pdf.js's first 100-item window, all a capped extraction reads, cheap; reading every item is not.
+ */
+export function textFloodPdf(items: number): Uint8Array {
+  const show = "1 0 0 1 72 700 Tm (Apex) Tj\n".repeat(items);
   return onePagePdf(new TextEncoder().encode(`BT /F1 12 Tf\n${show}ET`));
+}
+
+/** A pdf.js text stream of `items` empty end-of-line items: text that normalises to nothing. */
+export function blankItemStream(
+  items: number,
+  perChunk = 100,
+): ReadableStream<{ items: object[] }> {
+  let sent = 0;
+  return new ReadableStream({
+    pull(controller) {
+      if (sent >= items) return controller.close();
+      const count = Math.min(perChunk, items - sent);
+      sent += count;
+      controller.enqueue({
+        items: Array.from({ length: count }, () => ({ str: "", hasEOL: true })),
+      });
+    },
+  });
 }
 
 /** A PDF carrying `count` tiny unused FlateDecode streams besides its content. */

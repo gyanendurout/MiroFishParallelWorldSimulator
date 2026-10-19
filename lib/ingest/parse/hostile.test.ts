@@ -1,14 +1,25 @@
+import { deflateSync } from "node:zlib";
+
 import { Readability } from "@mozilla/readability";
 import mammoth from "mammoth";
+import { getDocumentProxy } from "unpdf";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { buildDocx, bytes } from "@/tests/fixtures/ingest/build";
+import { buildDocx, buildPdf, bytes } from "@/tests/fixtures/ingest/build";
 import {
+  BYPASS_BUDGET_MS,
   FOUR_MB,
+  HEAVY_BUDGET_MS,
   HOSTILE_BUDGET_MS,
+  decoyDirectoryDocx,
+  duplicateNameDocx,
+  hiddenRecordDocx,
   MIB,
-  PDF_TEXT_BUDGET_MS,
+  blankItemStream,
+  contentStreamPdf,
   imageBombPdf,
+  nestedFlatePdf,
+  wideWindowBombPdf,
   manyEntriesDocx,
   manyPagesPdf,
   manyStreamsPdf,
@@ -64,24 +75,57 @@ describe("Word zip bombs are refused before mammoth inflates anything (T1.8 I2)"
     const extract = vi.spyOn(mammoth, "extractRawText");
     const bomb = zipBombDocx(16 * MIB);
 
-    const { cpuMs, error } = await timed(() => parseDocument({ kind: "docx", bytes: bomb }));
+    const { cpuMs, error } = await timed(() => parseDocument({ kind: "docx", bytes: bomb }), 1);
 
     expect(error).toMatchObject({
       ...corrupt,
       message: "This Word file expands to more than 10 MB.",
     });
-    expect(cpuMs).toBeLessThan(HOSTILE_BUDGET_MS);
+    expect(cpuMs).toBeLessThan(HEAVY_BUDGET_MS);
     expect(extract).not.toHaveBeenCalled();
   });
 
   it("counts every entry against one shared 10 MB budget", async () => {
     const spread = spreadBombDocx(4, 3 * MIB);
 
-    const { cpuMs, error } = await timed(() => parseDocument({ kind: "docx", bytes: spread }));
+    const { cpuMs, error } = await timed(() => parseDocument({ kind: "docx", bytes: spread }), 1);
 
     expect(error).toMatchObject(corrupt);
-    expect(cpuMs).toBeLessThan(HOSTILE_BUDGET_MS);
+    expect(cpuMs).toBeLessThan(HEAVY_BUDGET_MS);
   });
+
+  it.each([
+    ["an end record that points at a decoy directory (T1.9)", () => decoyDirectoryDocx(16 * MIB)],
+    ["a 4th central record the end record does not count (T1.9)", () => hiddenRecordDocx(16 * MIB)],
+    ["two entries with the same name (T1.9)", duplicateNameDocx],
+  ])("refuses %s before mammoth reads it", async (_label, build) => {
+    const extract = vi.spyOn(mammoth, "extractRawText");
+    const crafted = build();
+
+    const { cpuMs, error } = await timed(() => parseDocument({ kind: "docx", bytes: crafted }), 1);
+
+    expect(error).toMatchObject(corrupt);
+    expect(cpuMs).toBeLessThan(HEAVY_BUDGET_MS);
+    expect(extract).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["entry counts", 8, 2, 0xffff],
+    ["directory size", 12, 4, 0xffffffff],
+    ["directory offset", 16, 4, 0xffffffff],
+  ] as const)(
+    "refuses zip64 markers in the end record's %s (T1.9)",
+    async (_label, at, size, max) => {
+      const docx = buildDocx(["Kestrel"]);
+      const marked = docx.slice();
+      const view = new DataView(marked.buffer);
+      const field = marked.length - 22 + at;
+      if (size === 2) view.setUint16(field, max, true);
+      else view.setUint32(field, max, true);
+
+      await expect(parseDocument({ kind: "docx", bytes: marked })).rejects.toMatchObject(corrupt);
+    },
+  );
 
   it("refuses a Word file with more than 1,000 entries", async () => {
     const { cpuMs, error } = await timed(() =>
@@ -125,10 +169,10 @@ describe("PDF stream bombs, page floods and text floods are refused quickly (T1.
   it("refuses a PDF whose content stream inflates past 64 MB before pdf.js decodes it", async () => {
     const bomb = streamBombPdf(72 * MIB);
 
-    const { cpuMs, error } = await timed(() => parseDocument({ kind: "pdf", bytes: bomb }));
+    const { cpuMs, error } = await timed(() => parseDocument({ kind: "pdf", bytes: bomb }), 1);
 
     expect(error).toMatchObject({ ...corrupt, message: "This PDF expands to more than 64 MB." });
-    expect(cpuMs).toBeLessThan(HOSTILE_BUDGET_MS);
+    expect(cpuMs).toBeLessThan(HEAVY_BUDGET_MS);
   });
 
   it("refuses a PDF with more than 4,000 streams to measure", async () => {
@@ -140,12 +184,46 @@ describe("PDF stream bombs, page floods and text floods are refused quickly (T1.
     expect(cpuMs).toBeLessThan(HOSTILE_BUDGET_MS);
   });
 
-  it("does not count image streams, which text extraction never decodes", async () => {
+  it("counts image streams against their own, larger budget", async () => {
     const pictured = imageBombPdf("Kestrel Apex launch brief", 72 * MIB);
 
     await expect(parseDocument({ kind: "pdf", bytes: pictured })).resolves.toMatchObject({
       text: "Kestrel Apex launch brief",
     });
+  });
+
+  it("refuses image streams past 128 MB: a declared image is no exemption (T1.9)", async () => {
+    const pictured = imageBombPdf("Kestrel Apex launch brief", 136 * MIB);
+
+    const { cpuMs, error } = await timed(() => parseDocument({ kind: "pdf", bytes: pictured }), 1);
+
+    expect(error).toMatchObject({ ...corrupt, message: "This PDF expands to more than 128 MB." });
+    expect(cpuMs).toBeLessThan(HEAVY_BUDGET_MS);
+  });
+
+  it("measures a stream whose zlib header announces a window pdf.js still accepts (T1.9)", async () => {
+    const wide = wideWindowBombPdf(72 * MIB);
+
+    const { cpuMs, error } = await timed(() => parseDocument({ kind: "pdf", bytes: wide }), 1);
+
+    expect(error).toMatchObject({ ...corrupt, message: "This PDF expands to more than 64 MB." });
+    expect(cpuMs).toBeLessThan(HEAVY_BUDGET_MS);
+  });
+
+  it.each([
+    ["a filter array of two filters", "/Filter [/ASCIIHexDecode /FlateDecode]"],
+    ["a filter given by reference, which can hide an array", "/Filter 6 0 R"],
+  ])("refuses a stream with %s (T1.9)", async (_label, dict) => {
+    const hex = Buffer.from(deflateSync(Buffer.alloc(1_024, 0x20))).toString("hex");
+    const chained = contentStreamPdf(dict, bytes(`${hex}>`));
+
+    await expect(parseDocument({ kind: "pdf", bytes: chained })).rejects.toMatchObject(corrupt);
+  });
+
+  it("refuses a stream that inflates to more zlib data (T1.9)", async () => {
+    const nested = nestedFlatePdf(16 * MIB);
+
+    await expect(parseDocument({ kind: "pdf", bytes: nested })).rejects.toMatchObject(corrupt);
   });
 
   it("refuses a PDF with more than 200 pages before extracting any", async () => {
@@ -162,18 +240,42 @@ describe("PDF stream bombs, page floods and text floods are refused quickly (T1.
   });
 
   it("stops extracting a PDF as soon as its text passes the character cap", async () => {
-    const flood = textFloodPdf(4 * FOUR_MB);
+    // A 4 KB file: reading all 50,000 items costs about 1.8 s of CPU, stopping at the cap ~0.1 s.
+    const flood = textFloodPdf(50_000);
 
-    const { cpuMs, error } = await timed(() =>
-      parseDocument({ kind: "pdf", bytes: flood, maxChars: 20_000 }),
+    const { cpuMs, error } = await timed(
+      () => parseDocument({ kind: "pdf", bytes: flood, maxChars: 1_000 }),
+      1,
     );
 
     expect(error).toMatchObject({
       code: "LIMIT_EXCEEDED",
       status: 422,
-      details: { limit: "MAX_SEED_CHARS", max: 20_000 },
+      details: { limit: "MAX_SEED_CHARS", max: 1_000 },
     });
-    expect(cpuMs).toBeLessThan(PDF_TEXT_BUDGET_MS);
+    expect(cpuMs).toBeLessThan(HEAVY_BUDGET_MS);
+  });
+
+  it("stops a flood of blank text items by its raw length (T1.9)", async () => {
+    // pdf.js drops white-space glyphs, so the flood is modelled where it bites: 300,000 empty
+    // end-of-line items from the page's text stream, which normalise to no visible text at all.
+    const sample = await getDocumentProxy(buildPdf(["x"]));
+    const pages = Object.getPrototypeOf(await sample.getPage(1)) as {
+      streamTextContent: () => unknown;
+    };
+    await sample.loadingTask.destroy();
+    vi.spyOn(pages, "streamTextContent").mockImplementation(() => blankItemStream(300_000));
+
+    const { cpuMs, error } = await timed(
+      () => parseDocument({ kind: "pdf", bytes: buildPdf(["Kestrel"]), maxChars: 5_000 }),
+      1,
+    );
+
+    expect(error).toMatchObject({
+      code: "LIMIT_EXCEEDED",
+      details: { limit: "MAX_SEED_CHARS", max: 5_000 },
+    });
+    expect(cpuMs).toBeLessThan(HEAVY_BUDGET_MS);
   });
 });
 
@@ -193,11 +295,44 @@ describe("HTML too deep, too wide or too large is refused before linkedom parses
     expect(cpuMs).toBeLessThan(HOSTILE_BUDGET_MS);
   });
 
+  /** Shapes that fooled the hand-written T1.8 pre-scan: each nests ~99,000 deep in htmlparser2. */
+  const N = 99_000;
+  const divs = "<div>".repeat(N);
+  it.each([
+    ["SVG desc integration points", "<svg><desc/>".repeat(N)],
+    ["SVG title integration points", "<svg><title/>".repeat(N)],
+    ["SVG foreignObject integration points", "<svg><foreignObject/>".repeat(N)],
+    ["MathML mi integration points", "<math><mi/>".repeat(N)],
+    ["SVG groups ending in an unquoted '/'", "<svg><g a=/>".repeat(N)],
+    ["SVG groups ending in an unquoted 'b/'", "<svg><g a=b/>".repeat(N)],
+    ["divs named with a no-break space", "<div\u00a0></div>".repeat(N)],
+    ["list items named with a vertical tab", "<li\u000b>".repeat(N)],
+    ["divs after a script tag named with a vertical tab", `<script\u000b>${divs}`],
+    ["divs after a textarea tag named with a no-break space", `<textarea\u00a0>${divs}`],
+    ["divs after a lowercase CDATA opener", `<![cdata[${divs}`],
+    ["divs after the empty comment <!-->", `<!-->${divs}-->`],
+    ["divs after the empty comment <!--->", `<!--->${divs}-->`],
+    ['divs after the attributes b=c= "x', `<a b=c= "x>${divs}`],
+    ['divs after the attribute x==">', `<a x==">${divs}`],
+    ["divs after the attribute x=='>", `<a x=='>${divs}`],
+  ])("refuses %s within 50 ms of CPU (T1.9 bypass)", async (_label, body) => {
+    const input = page(`${body}Kestrel`);
+
+    const { cpuMs, error } = await timed(() => parseDocument({ kind: "html", bytes: input }));
+
+    expect(error).toMatchObject({ ...corrupt, message: "This page is too complex to read." });
+    expect(cpuMs).toBeLessThan(BYPASS_BUDGET_MS);
+  });
+
   it("refuses a page with more than 100,000 elements quickly", async () => {
-    const { cpuMs, error } = await timed(() => parseHtmlPage("<p>a</p>".repeat(100_001)));
+    // A heavy case (run once): counting stops at element 100,001 however long the page is, while
+    // linkedom without the guard would build all 350,000 (2.8 MB, under the 3 MB parse budget).
+    const wide = "<p>a</p>".repeat(350_000);
+
+    const { cpuMs, error } = await timed(() => parseHtmlPage(wide), 1);
 
     expect(error).toMatchObject(corrupt);
-    expect(cpuMs).toBeLessThan(HOSTILE_BUDGET_MS);
+    expect(cpuMs).toBeLessThan(HEAVY_BUDGET_MS);
   });
 
   it("refuses a page larger than the 3 MB parse budget with 413", async () => {
@@ -231,14 +366,17 @@ describe("HTML too deep, too wide or too large is refused before linkedom parses
     ).resolves.toMatchObject({ text: "Kestrel Apex costs $249 at launch." });
   });
 
-  it("reports a parser failure as an unreadable page", async () => {
+  it("reports a parser failure as an unreadable page, keeping the failure as its cause", async () => {
+    const overflow = new RangeError("Maximum call stack size exceeded");
     vi.spyOn(Readability.prototype, "parse").mockImplementation(() => {
-      throw new RangeError("Maximum call stack size exceeded");
+      throw overflow;
     });
 
-    await expect(parseHtmlPage("<article><p>Kestrel</p></article>")).rejects.toMatchObject({
-      ...corrupt,
-      message: "This page could not be read.",
-    });
+    const error = await parseHtmlPage("<article><p>Kestrel</p></article>").catch(
+      (failure: unknown) => failure,
+    );
+
+    expect(error).toMatchObject({ ...corrupt, message: "This page could not be read." });
+    expect((error as Error).cause).toBe(overflow);
   });
 });

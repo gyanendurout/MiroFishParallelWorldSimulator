@@ -13,6 +13,7 @@ import {
   type AppError,
   type UpstreamAiDetails,
 } from "@/lib/utils/errors";
+import { logger } from "@/lib/utils/logger";
 
 import type {
   Json,
@@ -162,6 +163,12 @@ async function failedAttempt(
     const mark = { step: name, attempt: attempt.index + 1, code: jobErrorInfo(error).code };
     return finalFailure(jobErrorMessage(error), mark, error);
   }
+  // Users see the sanitised message; the server log keeps the original (attempt = the one that failed).
+  logger.warn("job step retry", {
+    step: name,
+    attempt: attempt.index + 1,
+    err: loggableError(error),
+  });
   await progress.log("warn", "step.retry", `Retrying step ${name}`, {
     attempt: attempt.index + 2,
     error: jobErrorMessage(error),

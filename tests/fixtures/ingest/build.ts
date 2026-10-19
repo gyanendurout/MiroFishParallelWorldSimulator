@@ -7,7 +7,8 @@ import { deflateRawSync, deflateSync } from "node:zlib";
 
 const encoder = new TextEncoder();
 
-function concat(parts: readonly Uint8Array[]): Uint8Array {
+/** The byte arrays one after another. */
+export function concat(parts: readonly Uint8Array[]): Uint8Array {
   const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
   parts.reduce((offset, part) => {
     out.set(part, offset);
@@ -101,7 +102,7 @@ function crc32(bytes: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-interface ZipPart {
+export interface ZipPart {
   readonly local: Uint8Array;
   readonly central: Uint8Array;
 }
@@ -151,34 +152,75 @@ function zipPart(
   };
 }
 
+/** One ZIP entry before it is laid out: a name (which may repeat) and its content. */
+export type ZipFile = readonly [name: string, content: ZipContent];
+
+/**
+ * The local and central records of `files`, in order; each central record points at its local
+ * record as if the local records were laid out from `start` (crafted archives shift it).
+ */
+export function zipRecords(
+  files: readonly ZipFile[],
+  declaredSizes: Readonly<Record<string, number>> = {},
+  options: ZipOptions = {},
+  start = 0,
+): ZipPart[] {
+  return files.reduce<ZipPart[]>((acc, [name, content]) => {
+    const offset = start + acc.reduce((sum, part) => sum + part.local.length, 0);
+    const part = zipPart(name, content, offset, { ...options, declaredSize: declaredSizes[name] });
+    return [...acc, part];
+  }, []);
+}
+
+/** An end-of-central-directory record: `count` records of `size` bytes starting at `offset`. */
+export function endOfCentralDirectory(count: number, size: number, offset: number): Uint8Array {
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, count, true);
+  end.setUint16(10, count, true);
+  end.setUint32(12, size, true);
+  end.setUint32(16, offset, true);
+  return new Uint8Array(end.buffer);
+}
+
 /** A ZIP of stored (or deflated) entries; `declaredSizes` overrides uncompressed sizes in the directory. */
 export function buildZip(
-  files: Readonly<Record<string, ZipContent>>,
+  files: Readonly<Record<string, ZipContent>> | readonly ZipFile[],
   declaredSizes: Readonly<Record<string, number>> = {},
   options: ZipOptions = {},
 ): Uint8Array {
-  const parts = Object.entries(files).reduce<ZipPart[]>((acc, [name, content]) => {
-    const offset = acc.reduce((sum, part) => sum + part.local.length, 0);
-    return [
-      ...acc,
-      zipPart(name, content, offset, { ...options, declaredSize: declaredSizes[name] }),
-    ];
-  }, []);
+  const list = Array.isArray(files) ? (files as readonly ZipFile[]) : Object.entries(files);
+  const parts = zipRecords(list, declaredSizes, options);
   const locals = concat(parts.map((p) => p.local));
   const centrals = concat(parts.map((p) => p.central));
-  const end = new DataView(new ArrayBuffer(22));
-  end.setUint32(0, 0x06054b50, true);
-  end.setUint16(8, parts.length, true);
-  end.setUint16(10, parts.length, true);
-  end.setUint32(12, centrals.length, true);
-  end.setUint32(16, locals.length, true);
-  return concat([locals, centrals, new Uint8Array(end.buffer)]);
+  return concat([
+    locals,
+    centrals,
+    endOfCentralDirectory(parts.length, centrals.length, locals.length),
+  ]);
 }
 
 const CONTENT_TYPES =
   '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>';
 const RELS =
   '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>';
+
+/** The entries of a Word document with one run per paragraph; `extra` adds or replaces entries. */
+export function docxFiles(
+  paragraphs: readonly string[],
+  extra: Readonly<Record<string, ZipContent>> = {},
+): ZipFile[] {
+  const body = paragraphs
+    .map((p) => `<w:p><w:r><w:t xml:space="preserve">${p}</w:t></w:r></w:p>`)
+    .join("");
+  const document = `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}</w:body></w:document>`;
+  return Object.entries({
+    "[Content_Types].xml": CONTENT_TYPES,
+    "_rels/.rels": RELS,
+    "word/document.xml": document,
+    ...extra,
+  });
+}
 
 /** A Word document with one run per paragraph; `extra` adds (or replaces) entries such as `word/media/*`. */
 export function buildDocx(
@@ -187,17 +229,7 @@ export function buildDocx(
   declaredSizes: Readonly<Record<string, number>> = {},
   options: ZipOptions = {},
 ): Uint8Array {
-  const body = paragraphs
-    .map((p) => `<w:p><w:r><w:t xml:space="preserve">${p}</w:t></w:r></w:p>`)
-    .join("");
-  const document = `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}</w:body></w:document>`;
-  const files = {
-    "[Content_Types].xml": CONTENT_TYPES,
-    "_rels/.rels": RELS,
-    "word/document.xml": document,
-    ...extra,
-  };
-  return buildZip(files, declaredSizes, options);
+  return buildZip(docxFiles(paragraphs, extra), declaredSizes, options);
 }
 
 export const SAMPLE_MARKDOWN = [

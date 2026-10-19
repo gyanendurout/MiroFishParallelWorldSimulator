@@ -1,5 +1,10 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import {
+  createServer as createTcpServer,
+  type AddressInfo,
+  type Server as TcpServer,
+  type Socket,
+} from "node:net";
 import { gzipSync } from "node:zlib";
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -271,14 +276,39 @@ describe("fetchUrl transport limits", () => {
 });
 
 describe("fetchUrl deadline, address fallback, unread bodies and logs (T1.8)", () => {
-  /** Nothing listens on the IPv6 loopback; the test server answers on the IPv4 one. */
-  const UNREACHABLE: ResolvedAddress = { address: "::1", family: 6 };
+  /** A second loopback address at the test server's port (all of 127/8 is local on Linux, Windows). */
+  const SIDE: ResolvedAddress = { address: "127.0.0.2", family: 4 };
   const SERVER: ResolvedAddress = { address: "127.0.0.1", family: 4 };
   const resolvingTo = (...addresses: ResolvedAddress[]): Partial<FetchDeps> => ({
     ...testDeps,
     resolve: async () => addresses,
-    isBlocked: (address) => !["::1", "127.0.0.1"].includes(address) && isBlockedAddress(address),
+    isBlocked: (address) =>
+      ![SIDE.address, SERVER.address].includes(address) && isBlockedAddress(address),
   });
+
+  /** A TCP server on SIDE at the test server's port, or null where SIDE cannot be bound (macOS). */
+  async function sideServer(onConnection: (socket: Socket) => void): Promise<TcpServer | null> {
+    const side = createTcpServer(onConnection);
+    return new Promise((resolve) => {
+      side.once("error", () => resolve(null));
+      side.listen((server.address() as AddressInfo).port, SIDE.address, () => resolve(side));
+    });
+  }
+
+  const closeSide = (side: TcpServer): Promise<void> =>
+    new Promise((resolve) => side.close(() => resolve()));
+
+  /**
+   * SIDE refuses connections: bound and closed just now, so nothing listens there. Hermetic,
+   * unlike an address that merely happens to be unused.
+   */
+  let refusing = false;
+  beforeAll(async () => {
+    const probe = await sideServer(() => undefined);
+    if (probe) await closeSide(probe);
+    refusing = probe !== null;
+  });
+  const UNREACHABLE = SIDE;
 
   it("keeps the DNS lookup under the fetch deadline", async () => {
     const silentDns: Partial<FetchDeps> = {
@@ -293,13 +323,37 @@ describe("fetchUrl deadline, address fallback, unread bodies and logs (T1.8)", (
     expect(ms).toBeLessThan(2_000);
   }, 10_000);
 
-  it("tries the next vetted address when one cannot be reached", async () => {
+  it("tries the next vetted address when one cannot be reached", async (ctx) => {
+    if (!refusing) ctx.skip();
+
     await expect(
       fetchUrl(`${base}/article`, resolvingTo(UNREACHABLE, SERVER)),
     ).resolves.toMatchObject({ text: "<p>Apex costs $249</p>" });
   });
 
-  it("opens a new connection per request, so no pooled socket serves an address it did not vet", async () => {
+  it("gives an address that never answers only its slice of the deadline, then tries the next (T1.9)", async (ctx) => {
+    const held = new Set<Socket>();
+    const silent = await sideServer((socket) => void held.add(socket));
+    if (!silent) return ctx.skip();
+    try {
+      const { ms, value, error } = await timed(
+        () => fetchUrl(`${base}/article`, { ...resolvingTo(SIDE, SERVER), timeoutMs: 4_000 }),
+        1,
+      );
+
+      expect(error).toBeUndefined();
+      expect(value).toMatchObject({ text: "<p>Apex costs $249</p>" });
+      // The silent address was tried first and given half of the 4 s (the 2 s floor), not all of it.
+      expect(held.size).toBe(1);
+      expect(ms).toBeGreaterThanOrEqual(1_900);
+    } finally {
+      for (const socket of held) socket.destroy();
+      await closeSide(silent);
+    }
+  }, 10_000);
+
+  it("opens a new connection per request, so no pooled socket serves an address it did not vet", async (ctx) => {
+    if (!refusing) ctx.skip();
     await fetchUrl(`${base}/article`, testDeps);
 
     await expect(fetchUrl(`${base}/article`, resolvingTo(UNREACHABLE))).rejects.toMatchObject(
@@ -307,7 +361,9 @@ describe("fetchUrl deadline, address fallback, unread bodies and logs (T1.8)", (
     );
   });
 
-  it("keeps the connection error as the cause of fetch_failed", async () => {
+  it("keeps the connection error as the cause of fetch_failed", async (ctx) => {
+    if (!refusing) ctx.skip();
+
     const error = await fetchUrl(`${base}/article`, resolvingTo(UNREACHABLE)).catch(
       (failure: unknown) => failure,
     );
