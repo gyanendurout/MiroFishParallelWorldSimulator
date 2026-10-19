@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { AppShell } from "@/components/layout/app-shell";
 import { IS_DEV_UI_ENABLED } from "@/lib/config/app";
 
+import { ConfirmSection } from "./_sections/confirm";
 import { FeedbackSection } from "./_sections/feedback";
 import { HeadersSection } from "./_sections/headers";
 import { PrimitivesSection } from "./_sections/primitives";
@@ -17,6 +18,7 @@ const SECTIONS = [
   { id: "status", title: "Status and cost", Section: StatusSection },
   { id: "headers", title: "Page headers", Section: HeadersSection },
   { id: "feedback", title: "Empty, error and callouts", Section: FeedbackSection },
+  { id: "confirm", title: "Confirmations", Section: ConfirmSection },
 ] as const;
 
 function GalleryContents() {
