@@ -3,15 +3,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AppError,
   ConflictError,
+  ForbiddenOriginError,
   INTERNAL_MESSAGE,
   InternalError,
   InvalidStateError,
+  JobEnqueueError,
   LimitExceededError,
   NotFoundError,
   UnauthorizedError,
   UpstreamAiError,
   UpstreamDbError,
   ValidationError,
+  assertWithinLimit,
   isAppError,
   toAppError,
 } from "./errors";
@@ -24,6 +27,7 @@ const upload = {
   reason: "upload_too_large",
 };
 const queue = { limit: "MAX_QUEUED_RUNS", max: 28 };
+const groupCap = { limit: "group_cost_cap", max: 1, actual: 2 };
 
 const CASES: readonly (readonly [AppError, string, number, unknown])[] = [
   [new ValidationError("Bad", { issues: [] }), "VALIDATION", 400, { issues: [] }],
@@ -34,6 +38,7 @@ const CASES: readonly (readonly [AppError, string, number, unknown])[] = [
     { reason: "blocked_address" },
   ],
   [new UnauthorizedError(), "UNAUTHORIZED", 401, undefined],
+  [new ForbiddenOriginError(), "UNAUTHORIZED", 403, { reason: "forbidden_origin" }],
   [new NotFoundError("Scenario"), "NOT_FOUND", 404, undefined],
   [
     new ConflictError("Already a seed", "duplicate_seed"),
@@ -49,6 +54,7 @@ const CASES: readonly (readonly [AppError, string, number, unknown])[] = [
   ],
   [new LimitExceededError("Too big", upload, 413), "LIMIT_EXCEEDED", 413, upload],
   [new LimitExceededError("Too many", limit), "LIMIT_EXCEEDED", 422, limit],
+  [new LimitExceededError("Over cap", groupCap), "LIMIT_EXCEEDED", 422, groupCap],
   [new LimitExceededError("Queue full", queue, 429), "LIMIT_EXCEEDED", 429, queue],
   [
     new UpstreamAiError("Down", { provider: "anthropic", reason: "provider_unavailable" }),
@@ -76,6 +82,7 @@ const CASES: readonly (readonly [AppError, string, number, unknown])[] = [
     503,
     { reason: "job_enqueue_failed" },
   ],
+  [new JobEnqueueError(), "INTERNAL", 503, { reason: "job_enqueue_failed" }],
 ];
 
 describe("AppError classes (API.md section 9.1, one base class per wire code)", () => {
@@ -100,8 +107,10 @@ describe("AppError classes (API.md section 9.1, one base class per wire code)", 
     [new UpstreamAiError("x", { provider: "openai", reason: "provider_not_configured" }), false],
     [new UpstreamDbError(), true],
     [new UnauthorizedError(), false],
+    [new ForbiddenOriginError(), false],
     [new InternalError(), false],
     [new InternalError(undefined, undefined, 503), true],
+    [new JobEnqueueError(), true],
   ] as const)("%s has retryable=%s", (error, retryable) => {
     expect(error.retryable).toBe(retryable);
   });
@@ -125,6 +134,10 @@ describe("AppError classes (API.md section 9.1, one base class per wire code)", 
     expect(new UnauthorizedError().message).toBe("Access code required");
     expect(new UpstreamDbError().message).toMatch(/database/i);
     expect(new InternalError().message).toBe(INTERNAL_MESSAGE);
+    expect(new ForbiddenOriginError().message).toBe("This request came from another site.");
+    expect(new JobEnqueueError().message).toBe(
+      "The job could not be started. Try again, or use Resume.",
+    );
   });
 
   it("keeps the subclass relation, the cause and the class name", () => {
@@ -133,6 +146,9 @@ describe("AppError classes (API.md section 9.1, one base class per wire code)", 
 
     expect(new InvalidStateError("x", "y")).toBeInstanceOf(ConflictError);
     expect(new InvalidStateError("x", "y").name).toBe("InvalidStateError");
+    expect(new ForbiddenOriginError()).toBeInstanceOf(UnauthorizedError);
+    expect(new JobEnqueueError()).toBeInstanceOf(InternalError);
+    expect(new JobEnqueueError(undefined, { cause }).cause).toBe(cause);
     expect(error).toBeInstanceOf(Error);
     expect(error.cause).toBe(cause);
     expect(error.name).toBe("UpstreamDbError");
@@ -152,7 +168,9 @@ describe("AppError classes (API.md section 9.1, one base class per wire code)", 
     ],
     ["UpstreamDbError", UpstreamDbError, () => new UpstreamDbError()],
     ["UnauthorizedError", UnauthorizedError, () => new UnauthorizedError()],
+    ["ForbiddenOriginError", ForbiddenOriginError, () => new ForbiddenOriginError()],
     ["InternalError", InternalError, () => new InternalError()],
+    ["JobEnqueueError", JobEnqueueError, () => new JobEnqueueError()],
   ] as const)("%s keeps its name when the class name is mangled", (name, errorClass, create) => {
     const original = Object.getOwnPropertyDescriptor(errorClass, "name");
     Object.defineProperty(errorClass, "name", { value: "e", configurable: true });
@@ -192,6 +210,24 @@ describe("toEnvelope", () => {
     const error = new InternalError(undefined, { cause: new Error("password=hunter2") });
 
     expect(JSON.stringify(error.toEnvelope())).not.toContain("hunter2");
+  });
+});
+
+describe("assertWithinLimit", () => {
+  it("accepts values up to the cap", () => {
+    expect(() => assertWithinLimit("MAX_REPLICAS", 7, 7, "replicas")).not.toThrow();
+    expect(() => assertWithinLimit("MAX_REPLICAS", 0, 7, "replicas")).not.toThrow();
+  });
+
+  it("throws 422 LIMIT_EXCEEDED above the cap, naming the limit (PD-6)", () => {
+    expect(() => assertWithinLimit("MAX_REPLICAS", 9, 7, "replicas")).toThrow(
+      expect.objectContaining({
+        code: "LIMIT_EXCEEDED",
+        status: 422,
+        message: "At most 7 replicas allowed (got 9).",
+        details: { limit: "MAX_REPLICAS", max: 7, actual: 9 },
+      }),
+    );
   });
 });
 

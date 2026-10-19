@@ -1,6 +1,7 @@
 /**
  * AppError root (CONVENTIONS.md section 4.3) and exactly one base class per wire code of API.md
- * sections 1.2 and 9.1, which are authoritative for `code`, HTTP `status` and the `details` shapes.
+ * sections 1.2 and 9.1, which are authoritative for `code`, HTTP `status` and the `details` shapes,
+ * plus two thin subclasses with a fixed `details.reason` (ForbiddenOriginError, JobEnqueueError).
  * Messages are safe to show users (CONVENTIONS.md section 4.4); the cause stays in server logs.
  * Every class sets `name` from a string literal, so minified class names never reach logs.
  */
@@ -178,6 +179,14 @@ export class UnauthorizedError extends AppError {
   }
 }
 
+/** 403: a state-changing request whose Origin is present and foreign (API.md section 9). */
+export class ForbiddenOriginError extends UnauthorizedError {
+  constructor(options?: ErrorOptions) {
+    super("This request came from another site.", options, 403, { reason: "forbidden_origin" });
+    this.name = "ForbiddenOriginError";
+  }
+}
+
 export const INTERNAL_MESSAGE =
   "Something went wrong. Try again; if it keeps failing, share the request id.";
 
@@ -191,6 +200,28 @@ export class InternalError extends AppError {
   ) {
     super({ code: "INTERNAL", status, retryable: status === 503, message, details }, options);
     this.name = "InternalError";
+  }
+}
+
+/** 503, retryable: the job could not be enqueued; its new rows are marked failed (ARCHITECTURE §12). */
+export class JobEnqueueError extends InternalError {
+  constructor(
+    message = "The job could not be started. Try again, or use Resume.",
+    options?: ErrorOptions,
+  ) {
+    super(message, options, 503, { reason: "job_enqueue_failed" });
+    this.name = "JobEnqueueError";
+  }
+}
+
+/** 422 above a domain cap (API.md section 1.6); values below a minimum are 400 through Zod (PD-6). */
+export function assertWithinLimit(limit: string, actual: number, max: number, unit: string): void {
+  if (actual > max) {
+    throw new LimitExceededError(`At most ${max} ${unit} allowed (got ${actual}).`, {
+      limit,
+      max,
+      actual,
+    });
   }
 }
 
