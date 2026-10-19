@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { AppShell } from "@/components/layout/app-shell";
 import { IS_DEV_UI_ENABLED } from "@/lib/config/app";
 
+import { HeadersSection } from "./_sections/headers";
 import { PrimitivesSection } from "./_sections/primitives";
 import { StatusSection } from "./_sections/status";
 
@@ -13,6 +14,7 @@ export const metadata: Metadata = { title: "UI gallery" };
 const SECTIONS = [
   { id: "primitives", title: "Primitives", Section: PrimitivesSection },
   { id: "status", title: "Status and cost", Section: StatusSection },
+  { id: "headers", title: "Page headers", Section: HeadersSection },
 ] as const;
 
 function GalleryContents() {
