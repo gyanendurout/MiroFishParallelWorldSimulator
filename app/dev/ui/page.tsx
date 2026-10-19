@@ -9,6 +9,7 @@ import { FeedbackSection } from "./_sections/feedback";
 import { HeadersSection } from "./_sections/headers";
 import { PrimitivesSection } from "./_sections/primitives";
 import { StatusSection } from "./_sections/status";
+import { WorldBitsSection } from "./_sections/world-bits";
 
 export const metadata: Metadata = { title: "UI gallery" };
 
@@ -19,6 +20,7 @@ const SECTIONS = [
   { id: "headers", title: "Page headers", Section: HeadersSection },
   { id: "feedback", title: "Empty, error and callouts", Section: FeedbackSection },
   { id: "confirm", title: "Confirmations", Section: ConfirmSection },
+  { id: "world", title: "World pieces", Section: WorldBitsSection },
 ] as const;
 
 function GalleryContents() {

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Callout } from "@/components/shared/callout";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
+import { ObservatoryWindow } from "@/components/shared/observatory-window";
 import { Button } from "@/components/ui/button";
 
 import { RetryableErrorDemo } from "./feedback-demos";
@@ -37,7 +38,7 @@ function EmptyStates() {
         note="Centred on the graticule inside the glass."
         className="block"
       >
-        <div data-surface="observatory" className="window p-3">
+        <ObservatoryWindow label="Knowledge graph">
           <EmptyState
             surface="observatory"
             icon={OrbitIcon}
@@ -45,7 +46,7 @@ function EmptyStates() {
             body="Extract knowledge from your seeds to see who and what this world knows."
             action={<Button>Extract knowledge</Button>}
           />
-        </div>
+        </ObservatoryWindow>
       </Specimen>
     </>
   );

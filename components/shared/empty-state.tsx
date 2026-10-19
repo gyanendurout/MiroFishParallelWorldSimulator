@@ -15,7 +15,8 @@ type EmptyStateProps = Readonly<{
 
 /**
  * UI §5.8 / §8.5: what fills this area + how to fill it + one action, as one serif line and one sans sentence. The
- * observatory variant is centred on the graticule; render it inside an observatory surface.
+ * observatory variant is centred and sits on the window's graticule: render it inside an ObservatoryWindow, which
+ * owns the dot grid (a second grid here would double the dots).
  */
 export function EmptyState({
   icon: Icon,
@@ -30,7 +31,7 @@ export function EmptyState({
     <div
       className={cn(
         "flex flex-col items-start gap-3 py-10",
-        surface === "observatory" && "items-center rounded-lg graticule px-6 text-center",
+        surface === "observatory" && "items-center px-6 text-center",
         className,
       )}
     >
