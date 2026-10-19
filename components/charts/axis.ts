@@ -112,3 +112,22 @@ export function dayTicks(
       label: `Day ${day}`,
     }));
 }
+
+/**
+ * Keeps the first tick and every later tick at least `minGapPx` from the last one kept, measured in plot pixels,
+ * so labels never collide however narrow the plot (the first schedule day is often a short one).
+ */
+export function thinTicksToFit(
+  ticks: readonly Tick[],
+  domain: readonly [number, number],
+  widthPx: number,
+  minGapPx: number,
+): Tick[] {
+  const span = domain[1] - domain[0];
+  if (widthPx <= 0 || span <= 0) return [...ticks];
+  const toPx = (value: number): number => ((value - domain[0]) / span) * widthPx;
+  return ticks.reduce<Tick[]>((kept, tick) => {
+    const last = kept.at(-1);
+    return !last || toPx(tick.value) - toPx(last.value) >= minGapPx ? [...kept, tick] : kept;
+  }, []);
+}

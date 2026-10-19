@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { AppShell } from "@/components/layout/app-shell";
 import { IS_DEV_UI_ENABLED } from "@/lib/config/app";
 
+import { ChartsSection } from "./_sections/charts";
 import { ConfirmSection } from "./_sections/confirm";
 import { FeedbackSection } from "./_sections/feedback";
 import { HeadersSection } from "./_sections/headers";
@@ -21,6 +22,7 @@ const SECTIONS = [
   { id: "feedback", title: "Empty, error and callouts", Section: FeedbackSection },
   { id: "confirm", title: "Confirmations", Section: ConfirmSection },
   { id: "world", title: "World pieces", Section: WorldBitsSection },
+  { id: "charts", title: "Charts", Section: ChartsSection },
 ] as const;
 
 function GalleryContents() {

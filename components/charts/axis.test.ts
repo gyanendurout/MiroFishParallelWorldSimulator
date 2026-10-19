@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { dayTicks, formatBandRange, niceTicks, tickLabel, valueTicks } from "./axis";
+import {
+  dayTicks,
+  formatBandRange,
+  niceTicks,
+  thinTicksToFit,
+  tickLabel,
+  valueTicks,
+} from "./axis";
 
 describe("value ticks (UI §7.3: clean ticks, compact from 1,000)", () => {
   it("uses fixed ticks for shares and scores", () => {
@@ -48,5 +55,25 @@ describe("dayTicks (UI §11.2: x = simulated time, ticks at day starts)", () => 
       "Day 7",
       "Day 9",
     ]);
+  });
+});
+
+describe("thinTicksToFit (labels never overlap in a narrow plot)", () => {
+  const ticks = dayTicks(540, 540 + 192 * 60);
+  const domain = [540, 540 + 192 * 60] as const;
+
+  it("keeps every tick when the plot is wide enough", () => {
+    expect(thinTicksToFit(ticks, domain, 1200, 64)).toHaveLength(9);
+  });
+
+  it("drops ticks closer than the minimum gap and always keeps the first", () => {
+    const labels = thinTicksToFit(ticks, domain, 400, 64).map((tick) => tick.label);
+
+    expect(labels[0]).toBe("Day 1");
+    expect(labels).toEqual(["Day 1", "Day 3", "Day 5", "Day 7", "Day 9"]);
+  });
+
+  it("leaves ticks alone before the plot is measured", () => {
+    expect(thinTicksToFit(ticks, domain, 0, 64)).toHaveLength(9);
   });
 });
