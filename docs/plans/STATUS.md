@@ -2,7 +2,7 @@
 
 > **For Claude (resume instructions):** Read `CLAUDE.md`, then this file, then the tail of `docs/plans/2026-10-18-cross-lane-addendum.md` (binding rulings, newest at the bottom), then `task_plan.md`. Run the "Resume procedure" below before dispatching any work. Execution model: superpowers `subagent-driven-development` — one implementer subagent per task group, then ONE reviewer subagent doing spec-compliance then code-quality in sequence, then a fix cycle by the same implementer, then merge. Lanes with disjoint folders run in parallel; parallel implementers use git worktrees (`isolation: "worktree"`); the engine lane may run directly on `main` when it is the only writer there.
 
-Snapshot taken: 2026-10-19 10:24 IST · `main` = `f9730d7` · last full gate on main: 1,048 tests green at `8e6a7ba` (G3 has added more since) · coverage gate 80% on `lib/**` enforced by `pnpm test:coverage` (actual ≈ 97/89/95/98).
+Snapshot taken: 2026-10-19 (pre-restart, all 4 agents stopped at clean commits) · `main` = merge of T1.9 (see `git log -1`); engine lane last at `1fe0e4e` · last full gate on main: 1,048 tests green at `8e6a7ba` (G3 has added more since) · coverage gate 80% on `lib/**` enforced by `pnpm test:coverage` (actual ≈ 97/89/95/98).
 
 ---
 
@@ -26,16 +26,16 @@ Snapshot taken: 2026-10-19 10:24 IST · `main` = `f9730d7` · last full gate on 
 
 ---
 
-## 2. In flight at snapshot time (4 agents; all asked to stop at their next clean commit)
+## 2. Lanes at snapshot time (all 4 agents STOPPED at clean commits; nothing uncommitted anywhere)
 
 | Lane | Task | Where | Resume at |
 |---|---|---|---|
 | A (engine) | G3 = T2.3a–b, T2.4a–d, T2.5a–b | `main` (STOPPED CLEANLY at `1fe0e4e`, 97 files / 1,120 tests; tree clean) | **T2.4d** (plan lines 3493–3659), then T2.5a (3660–3951), T2.5b (3952–4394), then `pnpm build` once |
 | C (UI) | T4.1 = Tasks 4.0.1, 4.1.1–4.1.17 | **COMPLETE** on branch `worktree-agent-ae613239ed62ea971` at `783a716` (89 files / 1,207 tests on that branch; lint/typecheck/build/check:tokens/e2e 9/9 green; tree clean) | Two-stage review (Sonnet; load `dataviz`/`ui-ux-pro-max` context), fix cycle, merge into `main`, then **T4.2.1** |
 | B (API) | T3.1 = Tasks 1–11 | branch `worktree-agent-a00f37891221e7c46` at `f348d2e` (Tasks 1–9 committed; tree clean) | **Task 10** (nonce CSP + access gate in `proxy.ts`, plan lines 1794–1969) then Task 11 (static headers, 1970–2034), `pnpm build`, review, merge |
-| B (hardening) | T1.9 = parser-guard bypass fixes | branch `worktree-agent-aa93c602a727da30a` still at `e606ca7`; **UNCOMMITTED work in progress** in that worktree (modified `docs/API.md`, `docs/ARCHITECTURE.md`, `docs/ENGINE.md`, `docs/ROADMAP.md`, `lib/config/limits.ts`, plus untracked new files; `package.json`/lockfile add `htmlparser2` and `jszip`) | Inspect `git status` there; continue the T1.9 list (§4 Lane B item 1 and the two "T1.9" rulings recorded below) from the partial work, or stash and redo |
+| B (hardening) | T1.9 = parser-guard bypass fixes | **COMPLETE and MERGED into `main`** (branch `worktree-agent-aa93c602a727da30a` at `c7db789`; 1,019 tests on that branch; lint/typecheck green on the merged main) | Two-stage review of `c7db789` (fix-forward), then remove the worktree |
 
-If the machine restarted mid-task: committed work on each branch survives; uncommitted edits remain on disk in that tree. See the resume procedure.
+All work is committed. Open worktrees/branches: UI (`worktree-agent-ae613239ed62ea971`, T4.1 complete, awaiting review+merge) and API (`worktree-agent-a00f37891221e7c46`, Tasks 1–9, resume at Task 10). The T1.9 worktree is merged and can be removed.
 
 ---
 
@@ -82,7 +82,7 @@ Useful commands: `pnpm dev` (zero-setup), `pnpm check` (all gates), `pnpm test:e
 8. G9 = T2.11a–f (examples, facade, job definitions incl. ledger retry-once + warn event + charge, canonical mock pipeline test, determinism tests, feature-path tests). Reviewer: Opus.
 
 ### Lane B — API (`docs/plans/2026-10-18-phase-3-api.md`)
-1. Merge T1.9 when reported; review it (two-stage); fix cycle.
+1. Review T1.9 (`c7db789`, already merged) two-stage; fix-forward cycle; remove its worktree. Open PDF residual-risk call: measure or refuse LZW/RunLength on non-image streams as a stopgap (ARCHITECTURE §10.3/§13, ROADMAP v1.1 item 12).
 2. Finish T3.1 (Tasks 1–11) → review → fix → merge.
 3. T3.2 = Tasks 12–17 (needs engine `prepareSeed` — exists; `ScenarioSettingsPatchSchema.strict()` + undefined-dropping merge per addendum; example actions `loadExample`/`tryExample`/`resetExamples`; R2 dashboard stats; `isSubject` on graph entities; skip repository methods Phase 1 already provides).
 4. T3.3 = Tasks 18–29 (needs the Phase 2 facade from G9; R23 returns all chart tables + `citedPosts`; R15 estimate without worldId; `GET /api/runs/:id/agent-states`; panel `dryRun`; `GET /api/health?include=spend`).
