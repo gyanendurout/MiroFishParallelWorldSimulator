@@ -162,3 +162,13 @@ Minor (do in the same task): M1 clear cached rejected `refs` in progress reporte
 - Structured-call hygiene as implemented: `broken` attempt kind (throw after the slot is granted → `failed` row + original error rethrown); event issue path segments not declared by either schema layer are masked with `*`, lines capped at 300 code points; warning sinks via `Promise.resolve(x).catch(...)`; untrusted refs limited to one 120-char line.
 - Docs-keeper backlog: ARCHITECTURE §12 "invalid analyst output fails the step" → "purposes without a fallback"; non-Latin-only names normalise to "" and are dropped (English-first; ROADMAP i18n).
 - T2.11c: the per-step `onWarning` handler returns the job-event write promise (so sinks are awaited/isolated correctly).
+
+## G2 review (READY) — G4's first commit `fix(engine): G2 review follow-ups` (before the round engine)
+- Merge rule (docs-first, ENGINE §2.3 step 3): never auto-merge two names whose ordered digit tokens differ ("Gen 2" vs "Gen 3", "2025" vs "2026"); such pairs go to `askPairs`.
+- `nameIndex` is built in two passes: primary names and member-mention names first, aliases second (an alias must never capture an exact entity name); test with the "Kestrel Paddles"/"Kestrel" case.
+- `isolatedWarnings` tracks pending sink promises; `structuredCall` flushes them before returning (or `recordAll` awaits the sink for `llm.ledger_write_failed`), so the T2.11c charge can never land after the step ends.
+- `escapeUntrusted` uses `/<\s*\/?\s*untrusted/gi` (update ENGINE §0.5 first); kg-merge prompt says the pair number is in `ref="pair N"`.
+- `extract-batch`: upsert each chunk's staging row as its call returns and skip already-staged chunks on retry; count fallbacks and fail the extraction (`failExtraction`) when every chunk fell back; `merge-entities` asserts the staged row count equals `expectedChunks` passed from the chunk step.
+- Surrogate-safe cuts in `issues.ts:46` and `structured.ts:274` (use `truncate`); merge counters count merges (unions), not pairs; ranking comparator final tiebreak on key; aliases kept by frequency before the cap of 12 (document the cap).
+- Tests: multi-chunk/multi-seed extraction (3 batches), both fallback lambdas, `kg.truncated`, null `subjectHint`, batch retry idempotency, chunk step clearing stale staging, no-seed scenario, one failing call in a batch, relations and quotes asserted in the integration test; keep a small merge fuzz property test (unique keys + determinism).
+- Deferred (ROADMAP/perf): inverted trigram index for `planMerge` (O(C²) today; bounded by MAX_SEED_CHARS — give `MAX_SEED_CHARS` a max in ENV_TUNABLES, e.g. 2,000,000); exact-span quote anchoring; `normalizeName` transliteration via `foldAccents`.
