@@ -8,10 +8,9 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { formatCount } from "@/lib/utils/format";
 
-import type { SeedDto } from "../contract-stub";
+import type { SeedDto } from "@/lib/engine/schemas/dto";
 import { countWords, pastedTextError } from "../seed-model";
-// Contract stub: switch to "../actions" when Lane B T3.2 lands (T4.7.5 at the latest).
-import { addTextSeedAction } from "../stub-actions";
+import { addTextSeedAction } from "../actions";
 
 const TITLE_MAX = 120;
 

@@ -1,3 +1,7 @@
+import type { SeedDto } from "@/lib/engine/schemas/dto";
+
+export type { SeedDto };
+
 /** Client-side seed rules (UI §5.3, API.md §1.6). The server enforces every one of them again. */
 export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 export const PASTE_MIN_CHARS = 50;

@@ -1,8 +1,7 @@
 import { AppShell } from "@/components/layout/app-shell";
 import { Dashboard } from "@/features/scenarios/components/dashboard";
 import { FIXTURE_NOW } from "@/features/scenarios/fixtures";
-// Contract stub (plan §0.3): switch to "@/features/scenarios/queries" when Lane B T3.2 lands (T4.7.5 at the latest).
-import { listScenarios } from "@/features/scenarios/stub-queries";
+import { listScenarios } from "@/features/scenarios/queries";
 import { toTemplateCardModels } from "@/features/scenarios/template-model";
 import { getEnv } from "@/lib/config/env";
 import { SCENARIO_TEMPLATES } from "@/lib/templates";

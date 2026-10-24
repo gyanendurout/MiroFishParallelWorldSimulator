@@ -5,10 +5,10 @@ import { useEffect, useRef, useState, type Dispatch, type RefObject } from "reac
 
 import { notify } from "@/components/shared/notify";
 
-import type { ApiResult } from "../contract-stub";
-// Contract stub: switch to "../actions" when Lane B T3.2 lands (T4.7.5 at the latest).
-import { createScenarioAction, updateScenarioAction } from "../stub-actions";
+import type { ApiResult } from "@/lib/utils/api";
+import { createScenarioAction, updateScenarioAction } from "../actions";
 import {
+  asTemplate,
   stepFromParam,
   toSettingsPatch,
   type WizardAction,
@@ -59,13 +59,13 @@ async function saveQuestion(state: WizardState, requestId: string) {
   if (state.scenarioId) {
     return updateScenarioAction(state.scenarioId, {
       question: state.question,
-      template: state.template,
+      template: asTemplate(state.template),
     });
   }
   return createScenarioAction({
     requestId,
     question: state.question,
-    template: state.template,
+    template: asTemplate(state.template) ?? "custom",
     settings: toSettingsPatch(state),
   });
 }

@@ -1,3 +1,4 @@
+import { SCENARIO_TEMPLATE_IDS, type ScenarioTemplate } from "@/lib/engine/schemas/enums";
 import type { ScenarioSettingsPatch } from "@/lib/engine/schemas/scenario";
 
 /** Pure state of the 3-step wizard (UI §6.2, §11.1); the components only render it and dispatch actions. */
@@ -157,9 +158,16 @@ export function toSettingsPatch(state: WizardState): ScenarioSettingsPatch {
   };
 }
 
+const TEMPLATE_IDS: readonly string[] = SCENARIO_TEMPLATE_IDS;
+
+/** The wizard keeps the template as a plain string (empty = none yet); the API wants the enum. */
+export function asTemplate(value: string): ScenarioTemplate | undefined {
+  return TEMPLATE_IDS.includes(value) ? (value as ScenarioTemplate) : undefined;
+}
+
 export type AutosavePatch = Readonly<{
   question?: string;
-  template?: string;
+  template?: ScenarioTemplate;
   settings: ScenarioSettingsPatch;
 }>;
 
@@ -179,7 +187,7 @@ export function autosavePatch(
   if (questionLocked) return { settings };
   return {
     ...(questionError(state.question) === null ? { question: state.question.trim() } : {}),
-    ...(state.template ? { template: state.template } : {}),
+    ...(asTemplate(state.template) ? { template: asTemplate(state.template) } : {}),
     settings,
   };
 }

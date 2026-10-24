@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/sheet";
 import { formatCount } from "@/lib/utils/format";
 
-import type { SeedDto } from "../contract-stub";
+import type { SeedDto } from "@/lib/engine/schemas/dto";
 import { seedSourceLabel, type RejectedFile } from "../seed-model";
 
 const KIND_ICONS: Readonly<Record<SeedDto["kind"], LucideIcon>> = {

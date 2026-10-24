@@ -24,9 +24,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
-import type { ApiErr } from "../contract-stub";
-// USE_FIXTURES / contract stub: switch to "../actions" when Lane B T3.2 lands (T4.7.5 at the latest).
-import { deleteScenarioAction, updateScenarioAction } from "../stub-actions";
+import type { ApiErr } from "@/lib/utils/api";
+import { deleteScenarioAction, updateScenarioAction } from "../actions";
 
 const TITLE_MAX = 120;
 const DESCRIPTION_MAX = 2000;

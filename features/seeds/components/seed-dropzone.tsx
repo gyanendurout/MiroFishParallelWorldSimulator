@@ -6,7 +6,7 @@ import { useRef, useState, type DragEvent } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 
-import type { SeedDto } from "../contract-stub";
+import type { SeedDto } from "@/lib/engine/schemas/dto";
 import { useUploadSeeds } from "../hooks";
 import { ACCEPTED_EXTENSIONS, precheckFiles, type RejectedFile } from "../seed-model";
 import { SeedTextForm } from "./seed-text-form";

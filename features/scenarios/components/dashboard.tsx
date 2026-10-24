@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { buttonVariants } from "@/components/ui/button-variants";
 
-import type { ScenarioSummaryDto } from "../contract-stub";
+import type { ScenarioSummaryDto } from "@/lib/engine/schemas/dto";
 import { templateLabel, type TemplateCardModel } from "../template-model";
 import {
   dashboardStats,
