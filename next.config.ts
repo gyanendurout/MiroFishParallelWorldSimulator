@@ -16,9 +16,22 @@ import type { NextConfig } from "next";
  * assets instead), and lib/db/migrations/** is traced from the static path in lib/db/paths.ts.
  * PGlite is the local/demo/test driver; production on Vercel uses DATABASE_DRIVER=postgres.
  */
+/** API.md §9 static headers (values per API.md, PD-11). The CSP is per request in proxy.ts (nonce, ARCHITECTURE §10.6). */
+const SECURITY_HEADERS = [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), browsing-topics=()" },
+  { key: "X-Frame-Options", value: "DENY" },
+];
+const HSTS = { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" };
+
 const nextConfig: NextConfig = {
   cacheComponents: false,
   serverExternalPackages: ["@electric-sql/pglite", "postgres", "unpdf", "mammoth", "linkedom"],
+  async headers() {
+    const hsts = process.env.NODE_ENV === "production" ? [HSTS] : [];
+    return [{ source: "/:path*", headers: [...SECURITY_HEADERS, ...hsts] }];
+  },
   turbopack: {
     rules: {
       "*.css": {
