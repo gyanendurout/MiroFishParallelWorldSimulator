@@ -112,6 +112,17 @@ export const INGEST_LIMITS = {
   /** Element nesting and element count accepted before linkedom parses a page (deep trees are quadratic). */
   maxHtmlDepth: 100,
   maxHtmlElements: 100_000,
+  /** Elements above which Readability is skipped for the plain body text (its scoring is super-linear). */
+  maxReadabilityElements: 12_000,
+  /**
+   * Sum of every element's depth above which Readability is skipped too: its cost grows with how deep
+   * the elements sit (about 10 microseconds per unit), which a count of elements alone does not see.
+   */
+  maxReadabilityDepthSum: 15_000,
+  /** Nodes (elements, text runs and comments) above which Readability is skipped: it walks them all, repeatedly. */
+  maxReadabilityNodes: 4_000,
+  /** Comments a page may hold before linkedom parses it (a flood of them is parse and Readability cost without text). */
+  maxHtmlComments: 20_000,
   /** Token estimate used for chunking (ENGINE.md section 2.1). */
   charsPerToken: 4,
 } as const satisfies Readonly<Record<string, number | readonly (number | string)[]>>;

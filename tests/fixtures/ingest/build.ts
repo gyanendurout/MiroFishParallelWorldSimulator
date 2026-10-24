@@ -32,8 +32,11 @@ function pdfBody(object: PdfObject, number: number): Uint8Array {
   return concat([encoder.encode(`${number} 0 obj\n`), ...parts, encoder.encode("\nendobj\n")]);
 }
 
-/** PDF 1.4 bytes for objects 1..n (object 1 is the catalog) with a correct cross-reference table. */
-export function assemblePdf(objects: readonly PdfObject[]): Uint8Array {
+/**
+ * PDF 1.4 bytes for objects 1..n (object 1 is the catalog) with a correct cross-reference table;
+ * `trailerEntries` (such as ` /Encrypt 6 0 R`) are added to the trailer dictionary.
+ */
+export function assemblePdf(objects: readonly PdfObject[], trailerEntries = ""): Uint8Array {
   const header = encoder.encode("%PDF-1.4\n");
   const bodies = objects.map((object, i) => pdfBody(object, i + 1));
   const offsets: number[] = [];
@@ -48,7 +51,7 @@ export function assemblePdf(objects: readonly PdfObject[]): Uint8Array {
     "0000000000 65535 f ",
     ...offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n `),
   ].join("\n");
-  const trailer = `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`;
+  const trailer = `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R${trailerEntries} >>\nstartxref\n${xrefAt}\n%%EOF\n`;
   return concat([header, ...bodies, encoder.encode(`${xref}\n${trailer}`)]);
 }
 
