@@ -1,0 +1,171 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  initialWizardState,
+  nextBlocker,
+  questionError,
+  toSettingsPatch,
+  wizardReducer,
+  type UserSegment,
+  type WizardState,
+} from "./wizard-model";
+
+const QUESTION = "How will club players react to a $219 paddle?";
+const base = initialWizardState({ template: "launch_pricing" });
+const segment = (name: string, share: number): UserSegment => ({
+  key: name,
+  name,
+  share,
+  description: `${name} who play several times a week at local clubs`,
+});
+const onPopulation = (overrides: Partial<WizardState>): WizardState => ({
+  ...base,
+  step: 2,
+  question: QUESTION,
+  ...overrides,
+});
+
+describe("wizardReducer", () => {
+  it("starts on the standard preset with 80 agents (UI §11.1)", () => {
+    expect([base.preset, base.populationSize]).toEqual(["standard", 80]);
+  });
+
+  it("applies a preset's world size", () => {
+    expect(wizardReducer(base, { type: "preset", value: "thorough" }).populationSize).toBe(150);
+  });
+
+  it("marks the choice custom when the size is edited", () => {
+    const state = wizardReducer(base, { type: "populationSize", value: 120 });
+
+    expect([state.preset, state.populationSize]).toEqual(["custom", 120]);
+  });
+
+  it("keeps the preset when the size is set back to the preset's own", () => {
+    expect(wizardReducer(base, { type: "populationSize", value: 80 }).preset).toBe("standard");
+  });
+
+  it("clamps the size to 20–300 in steps of 10", () => {
+    expect(wizardReducer(base, { type: "populationSize", value: 7 }).populationSize).toBe(20);
+    expect(wizardReducer(base, { type: "populationSize", value: 304 }).populationSize).toBe(300);
+    expect(wizardReducer(base, { type: "populationSize", value: 124 }).populationSize).toBe(120);
+  });
+
+  it("records edits, saves and steps without touching other fields", () => {
+    const edited = [
+      { type: "question", value: QUESTION },
+      { type: "template", value: "message_test" },
+      { type: "segmentSource", value: "library" },
+      { type: "libraryShares", value: { NEW: 50, REG: 50 } },
+      { type: "userSegments", value: [segment("Club", 100)] },
+      { type: "saved", scenarioId: "s1", at: "2026-10-18T12:41:00Z" },
+      { type: "go", step: 1 },
+    ] as const;
+
+    const state = edited.reduce(wizardReducer, base);
+
+    expect(state).toMatchObject({
+      question: QUESTION,
+      template: "message_test",
+      segmentSource: "library",
+      libraryShares: { NEW: 50, REG: 50 },
+      scenarioId: "s1",
+      savedAt: "2026-10-18T12:41:00Z",
+      step: 1,
+    });
+    expect(state.userSegments).toHaveLength(1);
+  });
+});
+
+describe("validation", () => {
+  it("requires a 20–300 character question (FR-SCN-04)", () => {
+    expect(questionError("Too short")).toBe("Write a question of 20–300 characters.");
+    expect(questionError("x".repeat(301))).toBe("Write a question of 20–300 characters.");
+    expect(questionError(QUESTION)).toBeNull();
+  });
+
+  it("names why Next is disabled", () => {
+    expect(nextBlocker({ ...base, question: "short" })).toBe(
+      "Write a question of 20–300 characters.",
+    );
+    expect(nextBlocker({ ...base, question: QUESTION, template: "" })).toBe("Pick a template.");
+    expect(nextBlocker({ ...base, question: QUESTION })).toBeNull();
+  });
+
+  it("lets the proposed segments through on the population step", () => {
+    expect(nextBlocker(onPopulation({}))).toBeNull();
+  });
+
+  it("requires own segments to total 100%", () => {
+    const state = onPopulation({
+      segmentSource: "user",
+      userSegments: [
+        segment("Club", 60),
+        segment("Rec", 32),
+        segment("Coach", 4),
+        segment("Value", 2),
+      ],
+    });
+
+    expect(nextBlocker(state)).toBe("Segments must total 100% (now 98%).");
+  });
+
+  it("requires 4–8 named and described own segments", () => {
+    const three = [segment("A", 40), segment("B", 30), segment("C", 30)];
+    const unnamed = [...three.slice(0, 2), segment("C", 20), { ...segment("D", 10), name: " " }];
+    const undescribed = [
+      ...three.slice(0, 2),
+      segment("C", 20),
+      { ...segment("D", 10), description: "short" },
+    ];
+
+    expect(nextBlocker(onPopulation({ segmentSource: "user", userSegments: three }))).toBe(
+      "Define 4–8 segments.",
+    );
+    expect(nextBlocker(onPopulation({ segmentSource: "user", userSegments: unnamed }))).toBe(
+      "Name every segment.",
+    );
+    expect(nextBlocker(onPopulation({ segmentSource: "user", userSegments: undescribed }))).toBe(
+      "Describe every segment in at least 20 characters.",
+    );
+  });
+
+  it("requires library shares to total 100% over 4–8 segments", () => {
+    const shares = { NEW: 30, REG: 30, IMP: 20, COMP: 15 };
+
+    expect(nextBlocker(onPopulation({ segmentSource: "library", libraryShares: shares }))).toBe(
+      "Library shares must total 100% (now 95%).",
+    );
+    expect(
+      nextBlocker(onPopulation({ segmentSource: "library", libraryShares: { NEW: 50, REG: 50 } })),
+    ).toBe("Use 4–8 library segments.");
+  });
+});
+
+describe("toSettingsPatch", () => {
+  it("sends the population settings to updateScenarioAction", () => {
+    expect(toSettingsPatch(base)).toEqual({
+      populationSize: 80,
+      segmentSource: "seeds",
+      defaultPreset: "standard",
+    });
+  });
+
+  it("sends library shares or own segments with their source, and standard for a custom preset", () => {
+    const library = toSettingsPatch({
+      ...base,
+      preset: "custom",
+      segmentSource: "library",
+      libraryShares: { NEW: 100 },
+    });
+    const own = toSettingsPatch({
+      ...base,
+      segmentSource: "user",
+      userSegments: [segment("Club", 100)],
+    });
+
+    expect(library).toMatchObject({ defaultPreset: "standard", libraryShares: { NEW: 100 } });
+    expect(own.userSegments).toEqual([
+      { name: "Club", share: 100, description: segment("Club", 100).description },
+    ]);
+  });
+});
