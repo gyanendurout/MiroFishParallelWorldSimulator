@@ -11,3 +11,5 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 ## Parallel World Simulator — agent instructions
 
 This repository's working rules for any AI coding agent live in `CLAUDE.md` at the repo root (document map, commands, non-negotiable rules, lane ownership, commit rules, Definition of Done). Read it first, then the documents it points to under `docs/`. Specifications are the source of truth; update them before changing behaviour.
+
+For enhancements use the project harness: `/enhance <requirement>` (see `docs/HARNESS.md`). Agents live in `.claude/agents/pws-*.md`, skills in `.claude/skills/`, architecture maps in `docs/CODEMAPS/`, durable notes in `docs/MEMORY.md`.
