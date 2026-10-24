@@ -17,6 +17,7 @@ import {
   posts,
   reactions,
   runGroups,
+  runRounds,
   runs,
 } from "../schema";
 import { assertSpend, parseForWrite } from "./helpers";
@@ -144,7 +145,8 @@ export async function updateRunState(
 /**
  * D11: a resumed or retried round starts from nothing; rounds before it are never touched. Round 0 holds
  * the run's seed-post copies (materialised once by init), so only rounds 1 and later can be reset. The
- * run_rounds row is kept: round-RR-events rewrites its status and counters. Call inside a transaction.
+ * run_rounds row is kept but returned to `pending` with counters, metrics and timestamps cleared (the only
+ * backwards move: a replica can stop after settle and before narratives, DATA_MODEL §8.3). Call inside a transaction.
  */
 export async function resetRunRound(db: Database, runId: string, round: number): Promise<void> {
   if (!Number.isInteger(round) || round < 1) {
@@ -163,4 +165,18 @@ export async function resetRunRound(db: Database, runId: string, round: number):
     .delete(agentStates)
     .where(and(eq(agentStates.runId, runId), eq(agentStates.round, round)));
   await db.delete(posts).where(and(eq(posts.runId, runId), eq(posts.round, round)));
+  await db
+    .update(runRounds)
+    .set({
+      status: "pending",
+      activeCount: 0,
+      plannedBatches: 0,
+      completedBatches: 0,
+      llmCalls: 0,
+      costUsd: 0,
+      metrics: null,
+      startedAt: null,
+      settledAt: null,
+    })
+    .where(and(eq(runRounds.runId, runId), eq(runRounds.round, round)));
 }

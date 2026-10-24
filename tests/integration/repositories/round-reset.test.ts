@@ -176,6 +176,20 @@ describe("runRounds.reset (D11, G1 review)", () => {
     expect((await repos.runRounds.listRange(first)).map((r) => r.round)).toEqual([0, 1, 2]);
   });
 
+  it("returns the round's run_rounds row to pending with counters and metrics cleared, even after it settled (resume)", async () => {
+    const f = await fixture();
+    const [first, second] = f.runs.map((r) => r.id) as [string, string];
+    for (const runId of [first, second]) {
+      await repos.runRounds.update(runId, 2, { status: "running", activeCount: 3, plannedBatches: 1, completedBatches: 1, llmCalls: 3, costUsd: 0.5, startedAt: new Date("2026-10-18T12:00:00Z") });
+      await repos.runRounds.update(runId, 2, { status: "settled", settledAt: new Date("2026-10-18T12:05:00Z") });
+    }
+    await repos.transaction((tx) => tx.runRounds.reset(first, 2));
+    const view = async (runId: string) => (await repos.runRounds.listRange(runId, { from: 2, to: 2 })).map((r) => [r.status, r.activeCount, r.plannedBatches, r.completedBatches, r.llmCalls, r.costUsd, r.metrics, r.startedAt, r.settledAt]);
+    expect(await view(first)).toEqual([["pending", 0, 0, 0, 0, 0, null, null, null]]);
+    expect((await view(second))[0]?.[0]).toBe("settled");
+    await repos.runRounds.update(first, 2, { status: "running" }); // the events step can start the round again
+  });
+
   it("refuses round 0 (the seed copies) and non-integer rounds", async () => {
     const f = await fixture();
     const runId = f.runs[0]?.id ?? "";
