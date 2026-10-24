@@ -99,7 +99,10 @@ export function cascades(posts: readonly MetricsPost[]): Cascade[] {
   const children = new Map<string, MetricsPost[]>();
   for (const p of posts) {
     const up = p.parentId ?? p.quotedId;
-    if (up !== null) children.set(up, [...(children.get(up) ?? []), p]);
+    if (up === null) continue;
+    const siblings = children.get(up);
+    if (siblings) siblings.push(p);
+    else children.set(up, [p]);
   }
   return posts.filter((p) => (p.kind === "post" || p.kind === "event") && p.parentId === null && p.quotedId === null).map((root) => {
     let level: MetricsPost[] = [root];
@@ -158,7 +161,7 @@ function postMetrics(input: RoundMetricsInput, segmentOf: ReadonlyMap<string, st
     virality: now.filter((p) => p.kind === "repost" || p.kind === "quote").length / Math.max(1, now.filter((p) => p.kind === "post" || p.kind === "event").length),
     topPosts: input.posts.toSorted((a, b) => b.engagement - a.engagement || a.seq - b.seq).slice(0, 5)
       .map((p) => ({ postId: p.id, seq: p.seq, engagement: p.engagement, authorSegmentId: p.authorId === null ? null : (segmentOf.get(p.authorId) ?? null) })),
-    cascades: { top: casc.slice(0, 3), count: casc.length, sizeOneShare: clamp01(shareOf(sizes, (s) => s === 1)), meanSize: mean(sizes) ?? 0, maxSize: Math.max(0, ...sizes) },
+    cascades: { top: casc.slice(0, 3), count: casc.length, sizeOneShare: clamp01(shareOf(sizes, (s) => s === 1)), meanSize: mean(sizes) ?? 0, maxSize: sizes.reduce((m, v) => Math.max(m, v), 0) },
     eiIndex: ei.value, eiEdges: { external: ei.external, internal: ei.internal }, engagementGini: clamp01(gini([...authored.values()])),
   };
 }

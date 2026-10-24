@@ -60,6 +60,16 @@ describe("cost gate and run scope (ENGINE §16.4)", () => {
     expect((await checkCostGate(t.ctx, run, { turns: 101, summaries: 0, narratives: 0 })).stop).toBe("cost_cap");
   });
 
+  it("averages answered calls only and checks the replica cap before the group cap", async () => {
+    const run = await freshRun();
+    const failed = ledgerTurns(run, 5, 0).map((row) => ({ ...row, status: "failed" as const }));
+    await t.ctx.repos.llmCalls.insertMany([...failed, ...ledgerTurns(run, 5, 0.02)]);
+    expect((await checkCostGate(t.ctx, run, { turns: 10, summaries: 0, narratives: 0 })).projectedUsd).toBeCloseTo(0.2, 12);
+    await charge(run, 1.99);
+    await t.ctx.repos.runGroups.addRunCost(run.id, 9.99);
+    expect((await checkCostGate(t.ctx, run, { turns: 0, summaries: 0, narratives: 1 })).stop).toBe("cost_cap");
+  });
+
   it("rejects a scope whose world has no spec, and names the ledger owner of a replica", async () => {
     const run = await freshRun();
     await expect(loadRunScope(t.ctx, run.id)).rejects.toMatchObject({ code: "NOT_FOUND" });

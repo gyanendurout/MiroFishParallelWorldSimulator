@@ -39,7 +39,7 @@ export async function recomputeGroupStatusTx(tx: Repositories, input: { readonly
   const { group, previous, changed } = await tx.runGroups.recomputeStatus(input.runGroupId);
   if (!changed) return { status: group.status, changed, reportId: null };
   const terminal = TERMINAL_STATUSES.has(group.status);
-  const started = previous.status === "queued" && group.startedAt === null;
+  const started = previous.status === "queued" && group.status !== "cancelled" && group.startedAt === null;
   const reopened = !terminal && TERMINAL_STATUSES.has(previous.status);
   if (terminal || started || reopened) {
     await tx.runGroups.update(group.id, {

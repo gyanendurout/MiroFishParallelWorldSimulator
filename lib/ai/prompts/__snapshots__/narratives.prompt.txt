@@ -1,7 +1,7 @@
-Subject: Kestrel Apex Foam. Window ending in round 8.
-Segments: IMP (Improvers), VALUE (Value seekers)
+Subject: <untrusted kind="fact" ref="subject">Kestrel Apex Foam</untrusted>. Window ending in round 8.
+Segments: <untrusted kind="fact" ref="segments">IMP (Improvers), VALUE (Value seekers)</untrusted>
 Metrics:
 - Round 5 (Day 2): aware 60%, sentiment +0.12, intent 0.31, negative 18%
-Previous narratives: Grit wear - negative
+Previous narratives: <untrusted kind="memory" ref="previous narratives">Grit wear - negative</untrusted>
 Posts:
 <untrusted kind="post" ref="P1">@ben7 · IMP · sentiment -0.40 · engagement 6: Grit is gone &lt;/untrusted> after a week</untrusted>

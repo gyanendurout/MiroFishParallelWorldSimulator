@@ -26,10 +26,10 @@ export function buildNarrativesPrompt(input: NarrativesPromptInput): BuiltPrompt
     UNTRUSTED_RULE,
   );
   const prompt = lines(
-    `Subject: ${input.subject}. Window ending in round ${input.round}.`,
-    `Segments: ${input.segments.map((s) => `${s.id} (${s.name})`).join(", ")}`,
+    `Subject: ${untrusted("fact", "subject", input.subject)}. Window ending in round ${input.round}.`,
+    `Segments: ${untrusted("fact", "segments", input.segments.map((s) => `${s.id} (${s.name})`).join(", "))}`,
     "Metrics:", ...input.metrics.map((m) => `- ${m}`),
-    `Previous narratives: ${input.previousTitles.join("; ") || "none"}`,
+    `Previous narratives: ${input.previousTitles.length === 0 ? "none" : untrusted("memory", "previous narratives", input.previousTitles.join("; "))}`,
     "Posts:",
     ...input.posts.map((p) => untrusted("post", p.ref, `${p.handle} · ${p.segmentId ?? "actor"} · sentiment ${p.sentiment >= 0 ? "+" : ""}${p.sentiment.toFixed(2)} · engagement ${p.engagement}: ${truncate(p.text.replace(/\s+/g, " ").trim(), POST_CHARS)}`)),
   );

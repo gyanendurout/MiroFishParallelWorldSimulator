@@ -1,5 +1,5 @@
 // lib/db/repositories/run-data.ts — a run's reactions, exposures and ledger rows; ledger sums; the round reset of plan decision D11
-import { and, asc, between, count, eq, sql } from "drizzle-orm";
+import { and, asc, between, count, eq, inArray, sql } from "drizzle-orm";
 
 import { WorldVarsSchema, type WorldVars } from "@/lib/engine/schemas/common";
 import type { JobRefType } from "@/lib/engine/schemas/enums";
@@ -63,7 +63,7 @@ export async function listRunExposures(
   return rows.map((row) => row.exposure);
 }
 
-/** The cost gate's running means (ENGINE §16.4): purpose and cost of each of the run's ledger rows, nothing else. */
+/** The cost gate's running means (ENGINE §16.4): purpose and cost of each answered call (ok or repaired), so failed attempts never pull a mean down. */
 export async function listRunCallCosts(
   db: Database,
   runId: string,
@@ -71,7 +71,7 @@ export async function listRunCallCosts(
   return db
     .select({ purpose: llmCalls.purpose, costUsd: llmCalls.costUsd })
     .from(llmCalls)
-    .where(eq(llmCalls.runId, runId))
+    .where(and(eq(llmCalls.runId, runId), inArray(llmCalls.status, ["ok", "repaired"])))
     .orderBy(asc(llmCalls.createdAt), asc(llmCalls.id));
 }
 

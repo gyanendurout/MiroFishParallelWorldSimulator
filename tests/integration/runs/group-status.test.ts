@@ -99,6 +99,14 @@ describe("group aggregate and status (ENGINE §15, DM §8.3)", () => {
     expect((await t.ctx.repos.reports.listByScenario(group.scenarioId)).length).toBe(1);
   });
 
+  it("does not stamp startedAt on a group cancelled before any replica ran", async () => {
+    const { group, run } = await singleRun(true);
+    await t.ctx.repos.runs.transition(run.id, "cancelled");
+    expect(await recomputeGroupStatus(t.ctx, group.id)).toEqual({ status: "cancelled", changed: true, reportId: null });
+    const stored = await t.ctx.repos.runGroups.findById(group.id);
+    expect([stored?.startedAt, stored?.completedAt === null]).toEqual([null, false]);
+  });
+
   it("rejects an unknown group", async () => {
     await expect(computeGroupAggregate(t.ctx, "00000000-0000-7000-8000-000000000000")).rejects.toMatchObject({ code: "NOT_FOUND" });
   });

@@ -3,6 +3,7 @@ import { mockSeedKey } from "@/lib/ai/mock";
 import { buildNarrativesPrompt, PROMPT_VERSION } from "@/lib/ai/prompts/narratives";
 import type { NewNarrativeRecord, PostRecord } from "@/lib/db/repositories";
 import { NarrativeSetLLMSchema, NarrativeSetSchema, normalizeNarrativeSet, type NarrativeItem, type NarrativeSet, type RoundMetrics } from "@/lib/engine/schemas";
+import { truncate } from "@/lib/engine/schemas/normalize";
 
 import { callSettings, modelLabel, stepNames } from "../calls";
 import { NARRATIVES } from "../constants";
@@ -37,8 +38,13 @@ function narrativeRows(scope: RunScope, set: NarrativeSet, model: string): NewNa
   return [...set.narratives.map((n, i) => ({ ...row("narrative", i, n), risk: null })), ...set.risks.map((r, i) => ({ ...row("risk", i, r), risk: r.risk }))];
 }
 
+const signed = (v: number | null): string => (v === null ? "n/a" : `${v >= 0 ? "+" : ""}${v.toFixed(2)}`);
+/** Most refs and characters per ref echoed in the `narratives.ids_removed` event (the refs are model output). */
+const MAX_REPORTED_REFS = 10;
+const MAX_REF_CHARS = 40;
+
 const metricLine = (m: RoundMetrics): string =>
-  `Round ${m.round} (Day ${m.simDay}): aware ${Math.round(100 * m.awarenessRate)}%, sentiment ${(m.sentimentMean ?? 0) >= 0 ? "+" : ""}${(m.sentimentMean ?? 0).toFixed(2)}, intent ${m.intentMean.toFixed(2)}, negative ${Math.round(100 * m.negShare)}%`;
+  `Round ${m.round} (Day ${m.simDay}): aware ${Math.round(100 * m.awarenessRate)}%, sentiment ${signed(m.sentimentMean)}, intent ${m.intentMean.toFixed(2)}, negative ${Math.round(100 * m.negShare)}%`;
 
 /** The window (rounds r − 3 … r) and the one before it, from run rows only (seed copies are round 0). */
 async function windowInputs(ctx: EngineContext, scope: RunScope, round: number) {
@@ -55,7 +61,9 @@ async function windowInputs(ctx: EngineContext, scope: RunScope, round: number) 
   };
 }
 
-async function callNarratives(ctx: EngineContext, scope: RunScope, round: number): Promise<NarrativeSet> {
+type NarrativeCall = { readonly set: NarrativeSet; readonly fellBack: boolean };
+
+async function callNarratives(ctx: EngineContext, scope: RunScope, round: number): Promise<NarrativeCall> {
   const input = await windowInputs(ctx, scope, round);
   const handle = (p: PostRecord): string => (p.authorAgentId ? (scope.agentById.get(p.authorAgentId)?.handle ?? "@unknown") : (p.authorLabel ?? "Narrator"));
   const posts = input.picked.map((p, i) => ({ ref: `P${i + 1}`, post: p }));
@@ -71,7 +79,13 @@ async function callNarratives(ctx: EngineContext, scope: RunScope, round: number
     instructions: prompt.instructions, prompt: prompt.prompt, ref: runRef(scope.run), stepId: stepNames.roundNarratives(round),
     mockContext: prompt.mock, mockSeedKey: mockSeedKey(scope.run.seed, "narratives", round, 0),
   });
-  return result.value;
+  return { set: result.value, fellBack: result.status === "fallback" };
+}
+
+function removedRefsEvents(set: NarrativeSet): DomainEvent[] {
+  if (set.removedRefs.length === 0) return [];
+  const refs = set.removedRefs.slice(0, MAX_REPORTED_REFS).map((ref) => truncate(ref, MAX_REF_CHARS));
+  return [domainEvent("warn", "narratives.ids_removed", `${set.removedRefs.length} narrative refs were not in the input`, { count: set.removedRefs.length, refs })];
 }
 
 /** Step round-RR-narratives (ENGINE §14): cost gate, one analyst call, validated rows, then the round is complete (D13). */
@@ -81,13 +95,15 @@ export const roundNarrativesStep: EngineStep<{ runId: string; round: number }, {
   const gate = await checkCostGate(ctx, scope.run, { turns: 0, summaries: 0, narratives: 1 });
   if (gate.stop) {
     await ctx.repos.runs.update(runId, { currentRound: round });
-    return stepResult({ stop: gate.stop, narratives: 0, risks: 0, skipped: true }, [domainEvent("warn", "cost.cap_reached", "Narratives skipped: cost cap reached", { costSoFarUsd: gate.costSoFarUsd, projectedBatchUsd: gate.projectedUsd, capUsd: gate.capUsd })]);
+    return stepResult({ stop: gate.stop, narratives: 0, risks: 0, skipped: true }, [domainEvent("warn", "cost.cap_reached", "Narratives skipped: cost cap reached", { costSoFarUsd: gate.costSoFarUsd, projectedUsd: gate.projectedUsd, capUsd: gate.capUsd })]);
   }
-  const set = await callNarratives(ctx, scope, round);
+  const { set, fellBack } = await callNarratives(ctx, scope, round);
   await ctx.repos.transaction(async (tx) => {
-    await tx.narratives.replaceRound(runId, round, narrativeRows(scope, set, modelLabel(ctx, "analyst")));
+    // An invalid analyst reply must not wipe the round's existing narratives (the fallback is empty).
+    if (!fellBack) await tx.narratives.replaceRound(runId, round, narrativeRows(scope, set, modelLabel(ctx, "analyst")));
     await tx.runs.update(runId, { currentRound: round });
   });
-  const events: DomainEvent[] = set.removedRefs.length > 0 ? [domainEvent("warn", "narratives.ids_removed", `${set.removedRefs.length} narrative refs were not in the input`, { refs: [...set.removedRefs] })] : [];
-  return stepResult({ stop: null, narratives: set.narratives.length, risks: set.risks.length, skipped: false }, events, { phase: "narratives", round, totalRounds: scope.run.totalRounds });
+  const progress = { phase: "narratives", round, totalRounds: scope.run.totalRounds };
+  if (fellBack) return stepResult({ stop: null, narratives: 0, risks: 0, skipped: true }, [domainEvent("warn", "narratives.fallback", "The analyst reply was invalid; this round's narratives were left unchanged")], progress);
+  return stepResult({ stop: null, narratives: set.narratives.length, risks: set.risks.length, skipped: false }, removedRefsEvents(set), progress);
 };

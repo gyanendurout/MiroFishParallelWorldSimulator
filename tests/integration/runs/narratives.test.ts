@@ -66,4 +66,28 @@ describe("round-RR-narratives step (mock)", () => {
     expect((await t.ctx.repos.runs.findById(capped.id))?.currentRound).toBe(4);
     expect(await t.ctx.repos.narratives.listByRun(capped.id)).toEqual([]);
   });
+
+  it("keeps the round's narratives when the analyst reply falls back, and reports removed refs bounded", async () => {
+    const scenario = await scenarioWithKnowledge(t.ctx);
+    const world = await buildWorld(t.ctx, scenario.id, { size: 12, seed: 11 });
+    const { runs } = await createRunGroup(t.ctx, { world, config: { replicas: 1 } });
+    const run = runs[0];
+    if (!run) throw new Error("expected a run");
+    await t.ctx.repos.runs.update(run.id, { status: "running" });
+    await roundNarrativesStep(t.ctx, { runId: run.id, round: 1 });
+    const before = (await t.ctx.repos.narratives.listByRun(run.id)).map((r) => r.id);
+    const answer = (value: { narratives: never[]; risks: never[]; removedRefs: string[] }, status: "ok" | "fallback") =>
+      ({ ...t.ctx, ai: { ...t.ctx.ai, structured: async () => ({ value, status, calls: [] }) } }) as unknown as typeof t.ctx;
+
+    const fell = await roundNarrativesStep(answer({ narratives: [], risks: [], removedRefs: [] }, "fallback"), { runId: run.id, round: 1 });
+    expect(fell.summary).toEqual({ stop: null, narratives: 0, risks: 0, skipped: true });
+    expect(fell.events.map((e) => e.code)).toEqual(["narratives.fallback"]);
+    expect((await t.ctx.repos.narratives.listByRun(run.id)).map((r) => r.id)).toEqual(before);
+
+    const refs = Array.from({ length: 30 }, (_, i) => `P${i}${"x".repeat(100)}`);
+    const removed = await roundNarrativesStep(answer({ narratives: [], risks: [], removedRefs: refs }, "ok"), { runId: run.id, round: 1 });
+    const [event] = removed.events;
+    expect([event?.code, event?.data.count, (event?.data.refs as string[]).length, Math.max(...(event?.data.refs as string[]).map((r) => r.length))]).toEqual(["narratives.ids_removed", 30, 10, 40]);
+    expect(await t.ctx.repos.narratives.listByRun(run.id)).toEqual([]);
+  });
 });
