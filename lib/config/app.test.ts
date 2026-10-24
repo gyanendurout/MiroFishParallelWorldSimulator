@@ -52,6 +52,25 @@ describe("dev UI gallery switch (phase 4 plan PD-17)", () => {
 
   it("hides /dev/ui in production builds", async () => {
     vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("ENABLE_DEV_UI", undefined);
+
+    const { IS_DEV_UI_ENABLED } = await loadAppConfig();
+
+    expect(IS_DEV_UI_ENABLED).toBe(false);
+  });
+
+  it("serves /dev/ui from a production build only when ENABLE_DEV_UI=1 (e2e in CI)", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("ENABLE_DEV_UI", "1");
+
+    const { IS_DEV_UI_ENABLED } = await loadAppConfig();
+
+    expect(IS_DEV_UI_ENABLED).toBe(true);
+  });
+
+  it.each(["0", "true", ""])("ignores ENABLE_DEV_UI=%s in production", async (value) => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("ENABLE_DEV_UI", value);
 
     const { IS_DEV_UI_ENABLED } = await loadAppConfig();
 

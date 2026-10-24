@@ -4,6 +4,7 @@ import {
   endLabelMargin,
   endLabelSpecs,
   endLabelText,
+  labelledSeries,
   trajectoryTable,
   zeroLabelSide,
   type TrajectorySeries,
@@ -38,6 +39,25 @@ describe("end labels (UI §7.3 direct labels at line ends)", () => {
     expect(endLabelMargin(series, "score")).toBeGreaterThanOrEqual(
       estimateTextWidth("Mean sentiment +0.13", 12),
     );
+  });
+});
+
+describe("labelledSeries (UI §3.3 relief rule)", () => {
+  const coloured = (slot: number): TrajectorySeries => ({
+    ...line(`S${slot}`, [0.1]),
+    color: `var(--viz-cat-${slot})`,
+  });
+
+  it("labels every series up to four", () => {
+    const series = [1, 2, 3, 4].map(coloured);
+
+    expect(labelledSeries(series)).toEqual(series);
+  });
+
+  it("still labels sub-3:1 slots when there are too many series for all labels", () => {
+    const series = [1, 2, 3, 4, 5, 6].map(coloured);
+
+    expect(labelledSeries(series).map((s) => s.label)).toEqual(["S4", "S6"]);
   });
 });
 

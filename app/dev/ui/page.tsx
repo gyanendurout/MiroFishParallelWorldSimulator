@@ -9,6 +9,8 @@ import { ConfirmSection } from "./_sections/confirm";
 import { FeedbackSection } from "./_sections/feedback";
 import { HeadersSection } from "./_sections/headers";
 import { PrimitivesSection } from "./_sections/primitives";
+import { ScenariosSection } from "./_sections/scenarios";
+import { SeedsSection } from "./_sections/seeds";
 import { StatusSection } from "./_sections/status";
 import { WorldBitsSection } from "./_sections/world-bits";
 
@@ -23,6 +25,8 @@ const SECTIONS = [
   { id: "confirm", title: "Confirmations", Section: ConfirmSection },
   { id: "world", title: "World pieces", Section: WorldBitsSection },
   { id: "charts", title: "Charts", Section: ChartsSection },
+  { id: "scenarios", title: "Scenarios", Section: ScenariosSection },
+  { id: "seeds", title: "Seeds", Section: SeedsSection },
 ] as const;
 
 function GalleryContents() {

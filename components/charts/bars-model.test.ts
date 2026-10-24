@@ -26,4 +26,18 @@ describe("describeDistribution", () => {
 
     expect(text).toBe("Club players: 18% negative, 52% positive.");
   });
+
+  it("says when it summarises only the first rows", () => {
+    const rows = [1, 2, 3, 4, 5, 6].map((n) => ({
+      id: `s${n}`,
+      label: `Segment ${n}`,
+      hist: [0.2, 0.2, 0.2, 0.2, 0.2],
+      n: 10,
+    }));
+
+    const text = describeDistribution(rows);
+
+    expect(text).toMatch(/^First 4 of 6 groups\. Segment 1: 40% negative, 40% positive;/);
+    expect(text).not.toContain("Segment 5");
+  });
 });

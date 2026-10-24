@@ -25,12 +25,13 @@ const PHONE_WIDTH = 390;
 const PHONE_HEIGHT = 844;
 
 test.describe("dev UI gallery (T4.1)", () => {
-  // The gallery is dev-only: production builds (CI runs `next start`) answer 404, so there is nothing to check.
+  // The Playwright web server sets ENABLE_DEV_UI=1, so the gallery exists under `next dev` and `next start` alike;
+  // a 404 means the server was started without it and must fail the run, not skip it.
   test.beforeAll(async ({ playwright }) => {
     const api = await playwright.request.newContext({ baseURL: test.info().project.use.baseURL });
     const response = await api.head("/dev/ui");
     await api.dispose();
-    test.skip(response.status() === 404, "The UI gallery is served by `next dev` only");
+    expect(response.status(), "GET /dev/ui (start the server with ENABLE_DEV_UI=1)").toBe(200);
   });
 
   test("renders every section", async ({ page }) => {

@@ -30,11 +30,18 @@ export function toShareOfVoiceBars(
   );
 }
 
-/** One-sentence summary of a diverging distribution: negative and positive shares per row (first four rows). */
+/**
+ * One-sentence summary of a diverging distribution: negative and positive shares per row. Only the first four rows
+ * are read out, and the summary says so when there are more (the table view has every row).
+ */
 export function describeDistribution(rows: readonly DistributionRow[]): string {
   const parts = rows.slice(0, MAX_DESCRIBED_ROWS).map(({ label, hist }) => {
     const [n2 = 0, n1 = 0, , p1 = 0, p2 = 0] = hist;
     return `${label}: ${formatPercent(n2 + n1)} negative, ${formatPercent(p1 + p2)} positive`;
   });
-  return `${parts.join("; ")}.`;
+  const scope =
+    rows.length > MAX_DESCRIBED_ROWS
+      ? `First ${MAX_DESCRIBED_ROWS} of ${rows.length} groups. `
+      : "";
+  return `${scope}${parts.join("; ")}.`;
 }

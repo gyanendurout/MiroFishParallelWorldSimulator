@@ -8,6 +8,7 @@ import {
   formatDate,
   formatDuration,
   formatEta,
+  formatClockTime,
   formatLogClock,
   formatPercent,
   formatPercentRange,
@@ -161,6 +162,7 @@ describe("real time", () => {
   it("formats bylines and log clocks", () => {
     expect(formatDate("2026-10-18T14:32:05.120Z", "UTC")).toBe("Oct 18, 2026");
     expect(formatLogClock("2026-10-18T14:32:05.120Z", "UTC")).toBe("14:32:05.120");
+    expect(formatClockTime("2026-10-18T09:05:59Z", "UTC")).toBe("09:05");
   });
 });
 

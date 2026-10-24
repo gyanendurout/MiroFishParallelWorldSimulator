@@ -224,6 +224,17 @@ export function formatDate(iso: string, timeZone?: string): string {
   return format.format(new Date(iso));
 }
 
+/** "12:41" (wizard "Saved · 12:41", draft restore) */
+export function formatClockTime(iso: string, timeZone?: string): string {
+  const format = new Intl.DateTimeFormat(LOCALE, {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone,
+  });
+  return format.format(new Date(iso));
+}
+
 /** "14:32:05.120" (log drawer) */
 export function formatLogClock(iso: string, timeZone?: string): string {
   const format = new Intl.DateTimeFormat(LOCALE, {

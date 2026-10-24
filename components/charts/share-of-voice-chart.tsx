@@ -1,5 +1,3 @@
-"use client";
-
 import { toShareOfVoiceBars } from "./bars-model";
 import { RankedBarChart } from "./ranked-bar-chart";
 

@@ -413,7 +413,13 @@ describe(".env.example", () => {
 
 describe("test environment (tests/setup/env.ts)", () => {
   /** Read by lib/config besides the schema: the Vercel guards, runtime.ts and app.ts. */
-  const PLATFORM_NAMES = ["NODE_ENV", "VERCEL", "VERCEL_ENV", "NEXT_PUBLIC_APP_NAME"];
+  const PLATFORM_NAMES = [
+    "NODE_ENV",
+    "VERCEL",
+    "VERCEL_ENV",
+    "NEXT_PUBLIC_APP_NAME",
+    "ENABLE_DEV_UI",
+  ];
 
   it("blanks or pins every variable lib/config reads, so the shell never leaks into tests", () => {
     const uncovered = [...ENV_KEYS, ...PLATFORM_NAMES].filter((name) => !(name in TEST_ENV));
@@ -463,5 +469,15 @@ describe("getEnv and env", () => {
     }).toThrow(TypeError);
     expect(() => Object.defineProperty(view, "MAX_ROUNDS", { value: 1 })).toThrow(TypeError);
     expect(() => delete view.MAX_ROUNDS).toThrow(TypeError);
+  });
+});
+
+describe("USE_FIXTURES (temporary UI-lane flag, removed in T4.7.5)", () => {
+  it("defaults to off", () => {
+    expect(parseEnv({}).USE_FIXTURES).toBe(false);
+  });
+
+  it("turns on with 1", () => {
+    expect(parseEnv({ USE_FIXTURES: "1" }).USE_FIXTURES).toBe(true);
   });
 });

@@ -29,6 +29,8 @@ export type TrajectoryFigureProps = Readonly<{
   height?: number;
   zeroBaseline?: boolean;
   showReplicas?: boolean;
+  /** Fixed value domain for live views (no rescaling mid-run). */
+  domain?: readonly [number, number];
   size?: FigureSize;
   state?: ChartState;
   onRetry?: () => void;
@@ -78,6 +80,7 @@ export function TrajectoryFigure(props: TrajectoryFigureProps) {
         playheadX={props.playheadX}
         height={props.height}
         zeroBaseline={props.zeroBaseline}
+        domain={props.domain}
         showReplicas={props.showReplicas}
       />
     </ChartFigure>

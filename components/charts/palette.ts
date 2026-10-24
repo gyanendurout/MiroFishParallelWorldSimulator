@@ -35,6 +35,17 @@ export function segmentColor(slot: number): string {
   return `var(--viz-cat-${clamped})`;
 }
 
+/**
+ * Slots under 3:1 against the light paper (saffron 4, persimmon 6; UI §3.3 relief rule). Their order is fixed by the
+ * CVD-adjacency search, so instead of moving them every chart that draws them must label them directly.
+ */
+const RELIEF_SLOT_COLORS: ReadonlySet<string> = new Set([segmentColor(4), segmentColor(6)]);
+
+/** True when a mark in this colour needs a visible direct label (an end label, a value label or a legend row). */
+export function needsDirectLabel(color: string): boolean {
+  return RELIEF_SLOT_COLORS.has(color);
+}
+
 /** This system's single-series colour: ink on paper, world-glow in the observatory (UI §7.2). */
 export function singleSeriesColor(surface: SurfaceKind): string {
   return surface === "observatory" ? VIZ.glow : VIZ.ink;

@@ -1,5 +1,3 @@
-"use client";
-
 import { formatPercent } from "@/lib/utils/format";
 
 import { describeDistribution, type DistributionRow } from "./bars-model";

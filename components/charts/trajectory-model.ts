@@ -3,10 +3,13 @@ import type { TableColumn, TableRow } from "@/components/shared/table-format";
 import { formatBandRange, formatValue, type ValueUnit } from "./axis";
 import type { ChartTable } from "./data-table";
 import { END_LABEL_FONT_PX, END_LABEL_GAP, type EndLabelSpec } from "./label-layout";
+import { needsDirectLabel } from "./palette";
 import { estimateTextWidth, type BandPoint, type XY } from "./transforms";
 
 const END_LABEL_PAD = 8;
 const MIN_RIGHT_MARGIN = 16;
+/** Above this many series end labels would collide, so only relief-rule colours keep theirs (UI §3.3). */
+export const MAX_LABELLED_SERIES = 4;
 
 export type TrajectorySeries = Readonly<{
   id: string;
@@ -95,6 +98,15 @@ export function endLabelSpecs(
     const text = endLabelText(line.label, last.median, unit);
     return [{ key: line.id, text, x: last.x, value: last.median }];
   });
+}
+
+/**
+ * The series that get end labels: all of them up to four; beyond that only the sub-3:1 slots, which the relief rule
+ * says must always be labelled directly (context lines are drawn in viz-other, so they never qualify).
+ */
+export function labelledSeries(series: readonly TrajectorySeries[]): readonly TrajectorySeries[] {
+  if (series.length <= MAX_LABELLED_SERIES) return series;
+  return series.filter((line) => line.role !== "context" && needsDirectLabel(line.color));
 }
 
 /** Right plot margin wide enough for the longest end label, so none is clipped at the chart edge. */
