@@ -9,6 +9,13 @@ import { captureScreens, waitForHydration } from "./support/screens";
  */
 const RUNNING = "/runs/fx-grp-running";
 
+// A dev server compiles the run route on first request (tens of seconds, and the page reloads when it finishes); warm it
+// so the 5 s expectations measure the UI.
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(180_000);
+  for (const path of [RUNNING, "/runs/fx-grp-done"]) await request.get(path, { timeout: 170_000 });
+});
+
 test("the run page opens in the observatory with one lane per replica", async ({ page }) => {
   await page.goto(RUNNING);
   await waitForHydration(page);
