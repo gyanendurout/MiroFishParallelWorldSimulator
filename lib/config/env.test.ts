@@ -446,3 +446,13 @@ describe("getEnv and env", () => {
     expect(() => delete view.MAX_ROUNDS).toThrow(TypeError);
   });
 });
+
+describe("USE_FIXTURES (temporary UI-lane flag, removed in T4.7.5)", () => {
+  it("defaults to off", () => {
+    expect(parseEnv({}).USE_FIXTURES).toBe(false);
+  });
+
+  it("turns on with 1", () => {
+    expect(parseEnv({ USE_FIXTURES: "1" }).USE_FIXTURES).toBe(true);
+  });
+});

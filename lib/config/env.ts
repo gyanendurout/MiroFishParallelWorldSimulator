@@ -100,6 +100,8 @@ const RawEnvSchema = z.object({
   ...TUNABLE_FIELDS,
   LOG_LEVEL: LogLevelSchema.default(DEFAULT_LOG_LEVEL),
   LOG_PROMPTS: z.stringbool().default(false),
+  /** Temporary UI-lane flag (CONVENTIONS §13): pages serve fx-* fixtures. Remove in T4.7.5. */
+  USE_FIXTURES: z.stringbool().default(false),
   ACCESS_CODE: z.string().min(12, "must be at least 12 characters").optional(),
 });
 
