@@ -1,8 +1,8 @@
-import type { RunGroupRecord } from "@/lib/db/repositories";
+import type { RunGroupRecord, ScenarioRecord } from "@/lib/db/repositories";
 import type { EngineContext } from "@/lib/engine/context";
 import { canonicalRunExport } from "@/lib/engine/runs/digest";
 
-import { runReplica } from "./run-replica";
+import { completeReplica, runReplica } from "./run-replica";
 import {
   buildWorld,
   createRunGroup,
@@ -91,4 +91,17 @@ export async function finishedGroupRecord(
   });
   for (const run of runs) await runReplica(ctx, run.id);
   return { group, runIds: runs.map((r) => r.id) };
+}
+
+/** A group whose replicas all ran and finalized (usable for reports), with its record and scenario (report tests). */
+export async function reportGroup(
+  ctx: EngineContext,
+  input: { readonly replicas?: number } = {},
+): Promise<{ group: RunGroupRecord; scenario: ScenarioRecord; runIds: string[] }> {
+  const setup = await replicaSetup(ctx, { replicas: input.replicas ?? 2 });
+  for (const id of setup.runIds) await completeReplica(ctx, id);
+  const group = await ctx.repos.runGroups.findById(setup.groupId);
+  const scenario = group ? await ctx.repos.scenarios.findById(group.scenarioId) : null;
+  if (!group || !scenario) throw new Error("report group setup failed");
+  return { group, scenario, runIds: setup.runIds };
 }
