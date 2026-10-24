@@ -202,3 +202,9 @@ Minor (do in the same task): M1 clear cached rejected `refs` in progress reporte
 - run-simulation job order: `initRunStep` → per round: events → batches → settle (`batchStop`) → narratives (never after a stop) → `finalizeRunStep({ runId, stop })`; `onFailure` = `failRun` (idempotent, handles queued replicas). After finalize/failRun send follow-ups: auto-report event when `reportId` non-null, dispatch request keyed on `dispatchCount`. After `cancelRunGroup`: Inngest cancel event for `signalRunIds`, then dispatcher; after `resumeRunGroup`: dispatcher.
 - Facade must re-export `estimateRunGroup`, `estimateRunGroupForSize` (pure no-world form for R15), `cancelRunGroup`, `resumeRunGroup`.
 - Test helpers: `tests/integration/helpers/canonical.ts` exports `LAUNCH_EVENT`, `replicaSetup`, `finishedGroup` (ids), `finishedGroupRecord` (record, interview tests), `canonicalRun`. Engine integration tests are slow (10–20 s per world): share one test engine per describe.
+
+## T2.9c–f report engine part 2 (on main, review fix 2e97d72) — 2026-10-25
+- Ruling: keep the `sqrt(min(1, n/5))` sample-size factor in count-metric prediction confidence; only the range changed (`max(|median|, 1)`). ENGINE §17 to state the full formula.
+- Report LLM calls carry `refType: "report"` and no `runId` (never charged to runs/groups). Audit inputs come from job events (`report.section_written`, `report.section_failed`, `report.summary_written`, `report.verdict_clamped`): the driver must persist step events.
+- Test helpers: `reportGroup(ctx, { replicas })` (finalized replicas) in `canonical.ts`; `tests/integration/helpers/report-job.ts`.
+- Deferred Minors: section cost `sumByRef` prefix ambiguity; every section prompt lists all chart keys; retry keeps original `startedAt`; pack size bound (~0.5 MB at max) undocumented.
