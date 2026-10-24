@@ -8,6 +8,7 @@ import {
   clampSigned,
   cleanText,
   containsTerm,
+  cutToSentence,
   slugList,
   truncate,
   truncateAtWord,
@@ -15,12 +16,19 @@ import {
 } from "./normalize";
 import { PLATFORM_CHAR_LIMITS } from "./agent";
 
+/** Forum thread titles: DATA_MODEL posts.title (addendum G12), code points like the DB check. */
+export const THREAD_TITLE_MAX = 120;
+/** A derived title is the content's first sentence within its first 12 words (plan decision D48). */
+const DERIVED_TITLE_WORDS = 12;
+
 /* ---- domain (ENGINE.md section 9.1) ---- */
 export const ContentActionSchema = z
   .object({
     type: z.enum(["post", "reply", "repost", "quote"]),
     platform: PlatformEnum,
     community: SlugSchema.optional(),
+    /** Forum thread posts only. */
+    title: z.string().min(1).optional(),
     targetPostId: z.uuid().optional(),
     content: z.string().max(800),
     sentiment: SignedUnitSchema,
@@ -29,7 +37,15 @@ export const ContentActionSchema = z
   })
   .refine((a) => Array.from(a.content).length <= PLATFORM_CHAR_LIMITS[a.platform], {
     message: "content longer than the platform allows",
-  });
+  })
+  .refine(
+    (a) =>
+      a.title === undefined ||
+      (a.type === "post" &&
+        a.platform === "forum" &&
+        Array.from(a.title).length <= THREAD_TITLE_MAX),
+    { message: "only Forum thread posts carry a title of at most 120 characters" },
+  );
 export const SocialActionSchema = z.object({
   type: z.enum(["like", "follow"]),
   targetId: z.uuid(),
@@ -79,6 +95,10 @@ export const AgentTurnLLMSchema = z.object({
       type: z.enum(AGENT_ACTION_TYPES),
       platform: PlatformEnum.nullable(),
       community: z.string().nullable(),
+      title: z
+        .string()
+        .nullable()
+        .describe("Forum thread posts only: a title of at most 120 characters"),
       target: z
         .string()
         .nullable()
@@ -208,6 +228,14 @@ function placePost(
   return { platform: "forum", community };
 }
 
+/** Rule 6 for Forum thread roots: the model's title cleaned and cut at a word, else the content's first sentence. */
+export function threadTitle(raw: string | null, content: string): string {
+  const own = truncateAtWord(cleanText(raw ?? ""), THREAD_TITLE_MAX);
+  return own !== ""
+    ? own
+    : truncateAtWord(cutToSentence(content, DERIVED_TITLE_WORDS), THREAD_TITLE_MAX);
+}
+
 /** Rules 2, 3, 5, 6 and 7 for posts, replies, reposts and quotes. */
 function contentStep(raw: RawAction, ctx: AgentTurnContext, acc: Acc, state: TurnState): Acc {
   const kind = raw.type as ContentAction["type"];
@@ -226,9 +254,12 @@ function contentStep(raw: RawAction, ctx: AgentTurnContext, acc: Acc, state: Tur
     PLATFORM_CHAR_LIMITS[place.platform],
   );
   if (content === "" && type !== "repost") return dropAs(acc, type, "empty_content");
+  const title =
+    type === "post" && place.platform === "forum" ? threadTitle(raw.title, content) : "";
   const action: ContentAction = {
     type,
     ...place,
+    ...(title !== "" ? { title } : {}),
     ...(target ? { targetPostId: target.postId } : {}),
     content,
     sentiment: raw.sentiment === null ? state.sentiment : clampSigned(raw.sentiment),

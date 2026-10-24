@@ -15,9 +15,11 @@ export const MOCK_POST_PROBABILITY: Readonly<Record<ActivityTier, number>> = {
 };
 
 type Action = AgentTurnLLM["actions"][number];
+const MOCK_TITLE_WORDS = 8;
 const blank = {
   platform: null,
   community: null,
+  title: null,
   target: null,
   content: null,
   sentiment: null,
@@ -65,11 +67,14 @@ function contentAction(ctx: AgentTurnMock, rng: Rng, sentiment: number, aware: b
   const content = fill(rng.pick(mention ? bank : OFF_SUBJECT_LINES), words);
   const topics = [...ctx.interestTags.slice(0, 2), ...(mention ? [slugify(ctx.subjectName)] : [])];
   const platform = ctx.platformsUsed[0] ?? "feed";
+  const thread = !reply && platform === "forum";
   return {
     ...blank,
     type: reply ? "reply" : "post",
     platform: reply ? null : platform,
-    community: !reply && platform === "forum" ? ctx.community : null,
+    community: thread ? ctx.community : null,
+    // A Forum thread's title is its first eight words: no extra draw, so other mock values stay put.
+    title: thread ? truncateWords(content, MOCK_TITLE_WORDS) : null,
     target: reply ? (first?.ref ?? null) : null,
     content,
     sentiment,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  ContentActionSchema,
   normalizeAgentTurn,
   normalizeMemorySummary,
   type AgentTurnContext,
@@ -57,6 +58,7 @@ const action = (overrides: Partial<RawAction>): RawAction => ({
   type: "post",
   platform: "feed",
   community: null,
+  title: null,
   target: null,
   content: "Interesting launch.",
   sentiment: 0.2,
@@ -264,5 +266,69 @@ describe("normalizeAgentTurn repeats, placement and text", () => {
 
     expect(result.turn.actions).toEqual([expect.objectContaining({ content: "Hi" })]);
     expect(result.dropped).toEqual([{ type: "post", reason: "empty_content" }]);
+  });
+});
+
+describe("Forum thread titles (addendum G12)", () => {
+  it("keeps a cleaned title on Forum posts, derives one when it is missing and never sets one elsewhere", () => {
+    const result = normalizeAgentTurn(
+      turn([
+        action({
+          platform: "forum",
+          community: "gear-talk",
+          title: "  Grit   wear after a week ",
+          content: "Mine lost grit in a week.",
+        }),
+        action({
+          platform: "forum",
+          content: "Is the Apex worth it? I keep going back and forth on the price.",
+        }),
+        action({ title: "ignored", content: "Feed posts have no title" }),
+      ]),
+      ctx,
+    );
+
+    expect(result.turn.actions.map((a) => ("title" in a ? a.title : "no title"))).toEqual([
+      "Grit wear after a week",
+      "Is the Apex worth it?",
+      "no title",
+    ]);
+  });
+
+  it("cuts a long title at a word boundary and gives replies no title", () => {
+    const result = normalizeAgentTurn(
+      turn([
+        action({ platform: "forum", title: "word ".repeat(40), content: "Long title" }),
+        action({ type: "reply", target: "T1", title: "Re: grit", content: "Same here" }),
+      ]),
+      ctx,
+    );
+    const [long, reply] = result.turn.actions;
+
+    expect(long && "title" in long ? long.title?.length : 0).toBe(119);
+    expect(reply).toMatchObject({ type: "reply", platform: "forum" });
+    expect(reply).not.toHaveProperty("title");
+  });
+
+  it("gives a Forum post moved to the Feed no title, and the domain schema refuses a stray one", () => {
+    const feedOnly = { ...ctx, platformsUsed: ["feed" as const] };
+    const result = normalizeAgentTurn(
+      turn([action({ platform: "forum", title: "Thread?", content: "Moved to the feed." })]),
+      feedOnly,
+    );
+
+    expect(result.turn.actions[0]).toMatchObject({ platform: "feed" });
+    expect(result.turn.actions[0]).not.toHaveProperty("title");
+    expect(
+      ContentActionSchema.safeParse({
+        type: "reply",
+        platform: "forum",
+        title: "no",
+        content: "x",
+        sentiment: 0,
+        topics: [],
+        mentionsSubject: false,
+      }).success,
+    ).toBe(false);
   });
 });

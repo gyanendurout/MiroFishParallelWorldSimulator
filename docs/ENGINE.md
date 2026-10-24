@@ -406,7 +406,8 @@ An item (feed post, thread root or shown reply) whose `mentions_subject` is true
 ### 9.1 Schemas
 ```ts
 ContentActionSchema = z.object({ type: z.enum(["post", "reply", "repost", "quote"]), platform: PlatformEnum,
-  community: z.string().optional(), targetPostId: z.uuid().optional(), content: z.string().max(800),
+  community: z.string().optional(), title: z.string().optional(),            // title: Forum thread posts only, ≤ 120 code points
+  targetPostId: z.uuid().optional(), content: z.string().max(800),
   sentiment: z.number().min(-1).max(1), topics: z.array(Slug).max(5), mentionsSubject: z.boolean() })
 AgentTurnSchema = z.object({
   innerThought: z.string().max(200),                                        // one sentence, never shown to others
@@ -418,7 +419,7 @@ AgentTurnSchema = z.object({
                     evidence: z.int().min(-2).max(2) }),                    // how today's reading moved me: −2 strongly against … +2 strongly for
   memoryNote: z.string().max(200) })
 AgentTurnLLMSchema: { innerThought: string; actions: { type: enum(post|reply|repost|quote|like|follow|none); platform: enum|null;
-  community: string|null; target: string|null;      // short refs from the prompt: P1..P8, T1..T5, R1..R3, or "@handle"
+  community: string|null; title: string|null; target: string|null;      // short refs from the prompt: P1..P8, T1..T5, R1..R3, or "@handle"
   content: string|null; sentiment: number|null; topics: string[]; mentionsSubject: boolean|null }[];
   state: { awareness: number; sentiment: number; intent: number; stanceText: string; confidence: number; evidence: number }; memoryNote: string }
 ```
@@ -433,7 +434,7 @@ System: blocks A and B (§4.4, cached). User message, in order: (1) clock — "N
 3. Like, reply, quote or repost of one's own post → drop (`self_target`); a second reply to the same target in one turn → drop (`duplicate`); like of an already-liked post → drop.
 4. Follow: target must be the author of a shown item or reply, not self, not already followed → else drop.
 5. Platform: replies, quotes and reposts inherit the target's platform and community; on the Forum, repost and quote become replies (the Forum has no reshares) **(spec decision)**; a Forum post needs one of the agent's communities (else the agent's first community); a post on a platform the agent does not use moves to the other.
-6. Content: NFC, trim, collapse whitespace, strip a leading "@ownhandle:"; truncate to 280 (Feed) / 800 (Forum) code points, cutting at the last whitespace within the final 20 characters (FR-RUN-06); empty content drops the action except for reposts (content `""`).
+6. Content: NFC, trim, collapse whitespace, strip a leading "@ownhandle:"; truncate to 280 (Feed) / 800 (Forum) code points, cutting at the last whitespace within the final 20 characters (FR-RUN-06); empty content drops the action except for reposts (content `""`). A Forum `post` carries a title: the model's, cleaned and cut at a word to 120 code points, else the content's first sentence (within its first 12 words); no other action has one (a post moved to the Feed by rule 5 loses it).
 7. Post fields: `sentiment` clamped (null → `state.sentiment`); topics slugified, de-duplicated, ≤ 5 of ≤ 32 chars; `mentionsSubject = model flag OR word-boundary, case-insensitive match of the subject name or an alias in the content`.
 8. State: clamp; `evidence = clamp(round(e), −2, 2)`; `stanceText` ≤ 200; the model's awareness is ignored (kept at the previous value) unless the agent was exposed to the subject this round or was already aware.
 9. **Drift guard**: `δ_S = 0.10 + 0.15·|evidence|`; `llmSentiment = clamp(state.sentiment, prev_S − δ_S, prev_S + δ_S)`, and when `evidence ≠ 0` a move against the sign of `evidence` is limited to 0.05. Intent likewise with `δ_I = 0.05 + 0.075·|evidence|`. The guarded values are stored as `llm_sentiment` / `llm_intent`. **(spec decision)**

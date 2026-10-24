@@ -296,3 +296,31 @@ describe("mock behaviour (ENGINE.md section 19)", () => {
     expect(gg).toEqual([...gg].toSorted((a, b) => b - a));
   });
 });
+
+describe("mock Forum titles (addendum G12)", () => {
+  it("titles every Forum thread post it writes and nothing else", () => {
+    const forum: C.AgentTurnMock = { ...turnCtx, platformsUsed: ["forum"], community: "gear-talk" };
+    const actions = Array.from(
+      { length: 40 },
+      (_, i) => mockAgentTurn(forum, createRng(`pws:1:mock:agent_turn:1:${i}`)).actions,
+    ).flat();
+    const posts = actions.filter((a) => a.type === "post");
+
+    expect(posts.length).toBeGreaterThan(0);
+    expect(
+      posts.every(
+        (a) =>
+          a.platform === "forum" && (a.title ?? "").length > 0 && (a.title ?? "").length <= 120,
+      ),
+    ).toBe(true);
+    expect(actions.filter((a) => a.type !== "post").every((a) => a.title === null)).toBe(true);
+  });
+
+  it("gives Feed posts no title", () => {
+    const actions = Array.from(
+      { length: 20 },
+      (_, i) => mockAgentTurn(turnCtx, createRng(`pws:1:mock:agent_turn:1:${i}`)).actions,
+    ).flat();
+    expect(actions.every((a) => a.title === null)).toBe(true);
+  });
+});
