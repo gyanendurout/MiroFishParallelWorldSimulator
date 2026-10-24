@@ -171,19 +171,63 @@ function request(
   });
 }
 
-/** Step 5 for each vetted address in turn: the first that answers serves the request. */
+/** The fetch's one deadline (step 8): the signal every step answers to, and when it fires. */
+interface Deadline {
+  readonly signal: AbortSignal;
+  readonly endsAt: number;
+}
+
+const deadlineIn = (ms: number): Deadline => ({
+  signal: AbortSignal.timeout(ms),
+  endsAt: performance.now() + ms,
+});
+
+/** One address's attempt: the deadline, or its slice of the time left if that ends sooner. */
+interface Attempt {
+  readonly signal: AbortSignal;
+  /** Ends the slice once headers have arrived, so the body read answers to the deadline alone. */
+  readonly disarm: () => void;
+}
+
+/**
+ * Step 5's slice: the addresses still to try share the time left (urlFetchMinAttemptMs at least),
+ * so one address that never answers cannot use up the whole deadline. The slice is a timer that
+ * can be disarmed, not AbortSignal.timeout, which would also cut the winning body read short.
+ */
+function attemptFor(deadline: Deadline, addressesLeft: number): Attempt {
+  const remaining = deadline.endsAt - performance.now();
+  const slice = Math.max(remaining / addressesLeft, INGEST_LIMITS.urlFetchMinAttemptMs);
+  if (slice >= remaining) return { signal: deadline.signal, disarm: () => undefined };
+  const sliceOver = new AbortController();
+  const timer = setTimeout(
+    () => sliceOver.abort(new DOMException("The address did not answer in time.", "TimeoutError")),
+    slice,
+  );
+  return {
+    signal: AbortSignal.any([deadline.signal, sliceOver.signal]),
+    disarm: () => clearTimeout(timer),
+  };
+}
+
+/**
+ * Step 5 for each vetted address in turn: the first that answers serves the request. An address
+ * that fails, or does not answer within its slice, hands over to the next; the deadline ends all.
+ */
 async function requestAny(
   url: URL,
   addresses: readonly ResolvedAddress[],
-  signal: AbortSignal,
+  deadline: Deadline,
 ): Promise<IncomingMessage> {
   let failure: unknown;
-  for (const address of addresses) {
+  for (const [index, address] of addresses.entries()) {
+    const attempt = attemptFor(deadline, addresses.length - index);
     try {
-      return await request(url, address, signal);
+      return await request(url, address, attempt.signal);
     } catch (error) {
-      if (signal.aborted) throw error;
+      if (deadline.signal.aborted) throw error;
       failure = error;
+    } finally {
+      attempt.disarm();
     }
   }
   throw refuse("fetch_failed", failure);
@@ -299,13 +343,13 @@ function inspectOrDiscard(
 async function fetchChain(
   start: URL,
   deps: FetchDeps,
-  signal: AbortSignal,
+  deadline: Deadline,
   onUrl: (url: URL) => void,
 ): Promise<FetchedPage> {
   let url = start;
   for (let redirects = 0; ; redirects += 1) {
     onUrl(url);
-    const response = await requestAny(url, await vet(url, deps, signal), signal);
+    const response = await requestAny(url, await vet(url, deps, deadline.signal), deadline);
     const next = inspectOrDiscard(url, response, deps, redirects);
     if (next instanceof URL) {
       url = next;
@@ -343,16 +387,16 @@ export async function fetchUrl(
   overrides: Partial<FetchDeps> = {},
 ): Promise<FetchedPage> {
   const deps = { ...DEFAULT_FETCH_DEPS, ...overrides };
-  const signal = AbortSignal.timeout(deps.timeoutMs);
+  const deadline = deadlineIn(deps.timeoutMs);
   let host = URL.canParse(raw) ? new URL(raw).hostname : null;
   try {
-    const page = await fetchChain(checkUrl(raw, deps), deps, signal, (url) => {
+    const page = await fetchChain(checkUrl(raw, deps), deps, deadline, (url) => {
       host = url.hostname;
     });
     log.info("url fetch", { host, outcome: "ok" });
     return page;
   } catch (error) {
-    const refusal = asRefusal(error, signal);
+    const refusal = asRefusal(error, deadline.signal);
     log.warn("url fetch", { host, outcome: outcomeOf(refusal) });
     throw refusal;
   }

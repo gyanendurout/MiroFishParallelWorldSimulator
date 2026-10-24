@@ -1,8 +1,12 @@
 "use client";
 
+// Re-themed per docs/UI_DESIGN_SYSTEM.md §5.0 (phase 4 plan T4.1.5).
 import { Progress as ProgressPrimitive } from "@base-ui/react/progress";
-import { cn } from "cn";
 
+import { cn } from "@/lib/utils";
+
+// Progress is world work (running state, UI §3.2): world fill on a muted track. The fill is not animated because
+// the primitive sizes it by width (motion animates transform and opacity only).
 function Progress({ className, children, value, ...props }: ProgressPrimitive.Root.Props) {
   return (
     <ProgressPrimitive.Root
@@ -36,7 +40,7 @@ function ProgressIndicator({ className, ...props }: ProgressPrimitive.Indicator.
   return (
     <ProgressPrimitive.Indicator
       data-slot="progress-indicator"
-      className={cn("h-full bg-primary transition-all", className)}
+      className={cn("h-full bg-world", className)}
       {...props}
     />
   );
@@ -55,7 +59,7 @@ function ProgressLabel({ className, ...props }: ProgressPrimitive.Label.Props) {
 function ProgressValue({ className, ...props }: ProgressPrimitive.Value.Props) {
   return (
     <ProgressPrimitive.Value
-      className={cn("ml-auto text-sm text-muted-foreground tabular-nums", className)}
+      className={cn("ml-auto readout text-sm text-muted-foreground", className)}
       data-slot="progress-value"
       {...props}
     />

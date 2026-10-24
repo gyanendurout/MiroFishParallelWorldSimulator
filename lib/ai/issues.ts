@@ -31,8 +31,11 @@ const MASKED_SEGMENT = "*";
 
 const log = createLogger("ai.structured");
 
+/** `String` keeps a symbol path segment printable (`join` would throw on it). */
 const zodIssueLines = (error: ZodError): string[] =>
-  error.issues.slice(0, MAX_ISSUES).map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`);
+  error.issues
+    .slice(0, MAX_ISSUES)
+    .map((i) => `${i.path.map(String).join(".") || "(root)"}: ${i.message}`);
 
 /** Issues for the repair prompt; a parse failure's message may quote the reply, which is fine there. */
 export function repairIssuesOf(error: unknown): string[] | null {
@@ -56,9 +59,16 @@ function zodErrorIn(error: unknown, depth = 0): ZodError | null {
 const isPlainObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && Object.getPrototypeOf(value) === Object.prototype;
 
+/** Definition entries that hold values, never schemas; reading `defaultValue` would run a default factory. */
+const VALUE_ENTRIES: ReadonlySet<string> = new Set(["defaultValue"]);
+/** Bounds the walk: a getter that builds a fresh schema on every read would never end it. */
+const MAX_SCHEMA_NODES = 2_000;
+
 /** The schemas a schema's definition refers to: fields, elements, options, inner, key and value types. */
 function childSchemas(schema: z.ZodType): z.ZodType[] {
-  const entries: unknown[] = Object.values(schema.def);
+  const entries: unknown[] = Object.keys(schema.def)
+    .filter((key) => !VALUE_ENTRIES.has(key))
+    .map((key): unknown => Reflect.get(schema.def, key));
   return entries
     .flatMap((value): unknown[] =>
       Array.isArray(value) ? value : isPlainObject(value) ? Object.values(value) : [value],
@@ -67,8 +77,8 @@ function childSchemas(schema: z.ZodType): z.ZodType[] {
 }
 
 /**
- * Every object key the schemas declare, at any depth. Record keys are the reply's own and never
- * declared (a lazy schema's keys are not visited, so they count as undeclared).
+ * Every object key the schemas declare, at any depth, over at most MAX_SCHEMA_NODES schemas. Record
+ * keys are the reply's own and never declared; so are the keys of a lazy schema not yet resolved.
  */
 export function declaredKeys(schemas: readonly z.ZodType[]): ReadonlySet<string> {
   const keys = new Set<string>();
@@ -76,11 +86,22 @@ export function declaredKeys(schemas: readonly z.ZodType[]): ReadonlySet<string>
   const pending = [...schemas];
   for (let schema = pending.pop(); schema !== undefined; schema = pending.pop()) {
     if (seen.has(schema)) continue;
+    if (seen.size >= MAX_SCHEMA_NODES) break;
     seen.add(schema);
     if (schema instanceof z.ZodObject) Object.keys(schema.shape).forEach((key) => keys.add(key));
     pending.push(...childSchemas(schema));
   }
   return keys;
+}
+
+/** A schema the walk cannot read (a throwing getter) masks every key: warning lines never fail a call. */
+function declaredKeysOrNone(schemas: readonly z.ZodType[]): ReadonlySet<string> {
+  try {
+    return declaredKeys(schemas);
+  } catch (error) {
+    log.warn("llm.issue_keys_unreadable", { error });
+    return new Set();
+  }
 }
 
 const maskedSegment = (segment: PropertyKey, declared: ReadonlySet<string>): string =>
@@ -104,7 +125,7 @@ function eventIssueLines(error: ZodError, declared: ReadonlySet<string>): string
  */
 export function eventIssuesOf(error: unknown, schemas: readonly z.ZodType[]): string[] {
   const zod = zodErrorIn(error);
-  if (zod) return eventIssueLines(zod, declaredKeys(schemas));
+  if (zod) return eventIssueLines(zod, declaredKeysOrNone(schemas));
   if (error instanceof NormalizationError) return [NOT_NORMALISED_ISSUE];
   if (NoOutputGeneratedError.isInstance(error)) return [EMPTY_REPLY_ISSUE];
   return [NOT_JSON_ISSUE];

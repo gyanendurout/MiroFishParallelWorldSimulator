@@ -1,19 +1,40 @@
 import type { Metadata } from "next";
 
-import { APP_NAME, APP_TAGLINE } from "@/lib/config/app";
+import { TexturePatterns } from "@/components/charts/texture-patterns";
+import { RouteFocus } from "@/components/layout/route-focus";
+import { ThemeProvider } from "@/components/layout/theme-provider";
+import { Toaster } from "@/components/layout/toaster";
+import { APP_NAME, APP_SHORT, APP_TAGLINE } from "@/lib/config/app";
 
 import { fontVariables } from "./fonts";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: APP_NAME,
+  title: { default: APP_NAME, template: `%s · ${APP_SHORT}` },
   description: APP_TAGLINE,
 };
 
+/**
+ * Chart texture defs, providers, the skip link, route focus and the toaster; each page renders its own AppShell
+ * (phase 4 plan PD-07).
+ */
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" suppressHydrationWarning className={`${fontVariables} h-full antialiased`}>
-      <body className="min-h-full">{children}</body>
+    <html lang="en" suppressHydrationWarning className={fontVariables}>
+      <body>
+        <TexturePatterns />
+        <ThemeProvider>
+          <a
+            href="#main"
+            className="sr-only rounded-md border border-border bg-card px-4 py-2 font-medium text-foreground shadow-float focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-(--z-toast)"
+          >
+            Skip to content
+          </a>
+          {children}
+          <RouteFocus />
+          <Toaster />
+        </ThemeProvider>
+      </body>
     </html>
   );
 }

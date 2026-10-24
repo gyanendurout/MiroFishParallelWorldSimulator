@@ -18,6 +18,11 @@ export const ROUTE_MAX_DURATION_S = 300;
 export const STEP_BUDGET_S = 120;
 export const SAFETY_MARGIN_S = 30;
 export const CHECKPOINT_MAX_RUNTIME_S = ROUTE_MAX_DURATION_S - STEP_BUDGET_S - SAFETY_MARGIN_S;
+/**
+ * Ceiling on the planned steps of one replica (ENGINE.md section 16.5, API.md section 6.3), far below
+ * Inngest's 1,000-step limit per function run; code-only, not environment-tunable.
+ */
+export const STEP_GUARD_LIMIT = 900;
 
 /** Default and accepted range of one numeric environment tunable; no `max` means unbounded above. */
 export type NumericTunable = {
@@ -121,11 +126,15 @@ export const INGEST_LIMITS = {
   maxDocxEntries: 1_000,
   /** Pages a PDF may have. */
   maxPdfPages: 200,
-  /** Inflated bytes of the FlateDecode streams text extraction may decode (images excluded). */
+  /** Inflated bytes of a PDF's FlateDecode streams other than declared images (one shared budget). */
   maxPdfInflatedBytes: 67_108_864,
+  /** Inflated bytes of a PDF's FlateDecode streams declared as images (their own shared budget). */
+  maxPdfImageInflatedBytes: 134_217_728,
   /** Streams a PDF may hold (each FlateDecode one is inflated once to measure it). */
   maxPdfStreams: 4_000,
   urlFetchTimeoutMs: 10_000,
+  /** Least time one vetted address gets to answer before the next is tried (its slice of the rest). */
+  urlFetchMinAttemptMs: 2_000,
   /** Cap on the decompressed response body. */
   urlFetchMaxBytes: 5_242_880,
   urlFetchMaxRedirects: 3,

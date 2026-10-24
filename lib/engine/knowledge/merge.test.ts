@@ -155,6 +155,46 @@ describe("merge (ENGINE §2.3)", () => {
     expect(graph.truncated).toBe(1);
     expect(graph.relations).toEqual([]);
   });
+
+  it("keeps '&' and brackets in canonical names, so separate groups never share a normalised name", () => {
+    // "Kestrel &" normalises to "kestrel and": cutting the "&" from its name would collide with "Kestrel".
+    const plan = planMerge([
+      m("Kestrel", "brand", 0, 0),
+      m("Kestrel &", "brand", 1, 0),
+      m("USA Pickleball (USAP),", "organization", 0, 1),
+    ]);
+    const graph = buildGraph({
+      plan,
+      sameDecisions: new Set(),
+      relations: [],
+      facts: [],
+      focusText: "",
+      maxEntities: 2000,
+      newId: ids,
+    });
+    expect(graph.entities.map((e) => [e.name, e.normalizedName]).sort()).toEqual([
+      ["Kestrel &", "kestrel and"],
+      ["Kestrel", "kestrel"],
+      ["USA Pickleball (USAP)", "usa pickleball usap"],
+    ]);
+  });
+
+  it("never binds a relation through a name that normalises to nothing", () => {
+    const plan = planMerge([m("Kestrel", "brand", 0, 0, ["東京"]), m("Leader", "brand", 0, 1)]);
+    const relations: RelationMention[] = [
+      { source: "東京", target: "Leader", type: "hosts", description: "", ref: ref(0) },
+    ];
+    const graph = buildGraph({
+      plan,
+      sameDecisions: new Set(),
+      relations,
+      facts: [],
+      focusText: "",
+      maxEntities: 2000,
+      newId: ids,
+    });
+    expect(graph.relations).toEqual([]);
+  });
 });
 
 describe("salience (ENGINE §2.3 step 6)", () => {

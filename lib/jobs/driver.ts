@@ -1,4 +1,5 @@
 import type { JobLevel } from "@/lib/engine/schemas/enums";
+import type { Json } from "@/lib/utils/json";
 
 import type { JobEvent, JobEventMap, JobEventName } from "./events";
 
@@ -7,7 +8,7 @@ import type { JobEvent, JobEventMap, JobEventName } from "./events";
  * drivers/inngest.ts adapt the same JobDefinitions, so step names and job events are identical under
  * both (FR-MOCK-05). `E` is the engine context; T2.11 binds it to `EngineContext` from @/lib/engine.
  */
-export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
+export type { Json };
 export type { JobEvent, JobEventMap, JobEventName } from "./events";
 
 /** Producer side, used by feature commands and the dispatcher. */

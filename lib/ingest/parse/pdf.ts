@@ -16,16 +16,25 @@ interface TextChunk {
 /** pdf.js VerbosityLevel.ERRORS: its warnings are not printed (they are not ours to log). */
 const PDFJS_ERRORS_ONLY = 0;
 const MIB = 1_048_576;
+/**
+ * The raw text pdf.js may hand over, as a multiple of the character cap: every character, white
+ * space included, plus one per item, so a flood of blank items is bounded too.
+ */
+const RAW_TEXT_FACTOR = 2;
 
-const unreadable = (): ValidationError =>
-  new ValidationError("This PDF could not be read.", { reason: "corrupt_file" });
-const tooComplex = (): ValidationError =>
-  new ValidationError("This PDF has too many streams to read.", { reason: "corrupt_file" });
-const expandsTooFar = (): ValidationError =>
+const corrupt = (message: string, cause?: unknown): ValidationError =>
   new ValidationError(
-    `This PDF expands to more than ${INGEST_LIMITS.maxPdfInflatedBytes / MIB} MB.`,
+    message,
     { reason: "corrupt_file" },
+    cause === undefined ? undefined : { cause },
   );
+const unreadable = (cause?: unknown): ValidationError =>
+  corrupt("This PDF could not be read.", cause);
+const tooComplex = (): ValidationError => corrupt("This PDF has too many streams to read.");
+const hiddenLayers = (): ValidationError =>
+  corrupt("This PDF stacks stream filters, which cannot be checked safely.");
+const expandsTooFar = (budget: number): ValidationError =>
+  corrupt(`This PDF expands to more than ${budget / MIB} MB.`);
 const tooManyPages = (actual: number): LimitExceededError =>
   new LimitExceededError(
     `This PDF has more than ${INGEST_LIMITS.maxPdfPages} pages. Upload the pages you need, or paste their text.`,
@@ -43,9 +52,14 @@ const CR = 0x0d;
 const WHITESPACE: ReadonlySet<number> = new Set([0x00, 0x09, 0x0a, 0x0c, 0x0d, 0x20]);
 const DELIMITERS: ReadonlySet<number> = new Set([...Buffer.from("()<>[]{}/%", "latin1")]);
 const GREATER_THAN = 0x3e;
-/** How far back from its `stream` keyword a stream's dictionary is searched for /Subtype /Image. */
+/** How far back from its `stream` keyword a stream's dictionary is read. */
 const DICT_WINDOW_BYTES = 4_096;
 const IMAGE_DICT = /\/Subtype\s*\/Image\b/;
+/** A /Filter array: a chain of filters cannot be measured without decoding every layer. */
+const FILTER_ARRAY = /\/Filter\s*\[([^\]]*)\]/;
+/** A /Filter given by reference, which may resolve to an array. */
+const FILTER_REFERENCE = /\/Filter\s+\d+\s+\d+\s+R\b/;
+const FILTER_NAME = /\/[^\s/[\]<>()]+/g;
 
 /** The next CR or LF at or after `from` (or -1). Calls move forward, so each byte is read once. */
 function eolFinder(buffer: Buffer): (from: number) => number {
@@ -73,35 +87,43 @@ function streamDataStart(buffer: Buffer, at: number, eolAfter: (from: number) =>
   return buffer[eol] === CR && buffer[eol + 1] === LF ? eol + 2 : eol + 1;
 }
 
-/** A zlib header pdf.js accepts for FlateDecode: deflate, window ≤ 32 KB, no preset dictionary. */
+/** A zlib header pdf.js inflates: method deflate, no preset dictionary (it ignores the window size). */
 function isZlibHeader(cmf: number | undefined, flg: number | undefined): boolean {
   if (cmf === undefined || flg === undefined) return false;
-  return (cmf & 0x0f) === 8 && cmf >> 4 <= 7 && (cmf * 256 + flg) % 31 === 0 && (flg & 0x20) === 0;
+  return (cmf & 0x0f) === 8 && (cmf * 256 + flg) % 31 === 0 && (flg & 0x20) === 0;
 }
 
-/** Whether the stream's dictionary declares an image: text extraction never decodes those. */
-function isImage(buffer: Buffer, at: number): boolean {
+/** The dictionary in front of a stream's keyword: from its `obj`, at most 4 KB back. */
+function streamDict(buffer: Buffer, at: number): string {
   const window = buffer.subarray(Math.max(0, at - DICT_WINDOW_BYTES), at);
-  const dict = window.toString("latin1", Math.max(0, window.lastIndexOf("obj")));
-  return IMAGE_DICT.test(dict);
+  return window.toString("latin1", Math.max(0, window.lastIndexOf("obj")));
+}
+
+/** Refuses a chain of filters, or a filter given by reference (which can hide a chain). */
+function assertSingleFilter(dict: string): void {
+  if (FILTER_REFERENCE.test(dict)) throw hiddenLayers();
+  const names = FILTER_ARRAY.exec(dict)?.[1]?.match(FILTER_NAME) ?? [];
+  if (names.length > 1) throw hiddenLayers();
 }
 
 const isOutputCap = (error: unknown): boolean =>
   error instanceof RangeError && (error as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE";
 
 /**
- * The bytes a FlateDecode stream inflates to, as pdf.js inflates it (zlib header skipped, checksum
- * ignored, a missing end tolerated); more than `remaining` stops early. Data zlib rejects counts 0.
+ * A FlateDecode stream inflated as pdf.js inflates it (zlib header skipped, checksum ignored, a
+ * missing end tolerated), or null past `remaining` bytes. Data zlib rejects is `corrupt_file`: what
+ * the guard cannot measure, it cannot vouch for.
  */
-function inflatedSize(data: Uint8Array, remaining: number): number {
+function inflate(data: Uint8Array, remaining: number): Buffer | null {
   try {
     const options = {
       maxOutputLength: Math.max(remaining, 1),
       finishFlush: constants.Z_SYNC_FLUSH,
     };
-    return inflateRawSync(data.subarray(2), options).length;
+    return inflateRawSync(data.subarray(2), options);
   } catch (error) {
-    return isOutputCap(error) ? remaining + 1 : 0;
+    if (isOutputCap(error)) return null;
+    throw unreadable(error);
   }
 }
 
@@ -121,46 +143,64 @@ function findStreams(buffer: Buffer): { readonly at: number; readonly start: num
 /**
  * The decoded-stream budget (ARCHITECTURE.md section 10.3). pdf.js decodes a content stream whole and
  * synchronously, so a few KB of FlateDecode can expand to gigabytes before any text appears. Before
- * pdf.js sees the file, the streams are counted (at most 4,000), then every FlateDecode stream text
- * extraction may decode (images never are) is inflated natively against one shared budget.
+ * pdf.js sees the file: at most 4,000 streams; no filter chain and no filter by reference; every
+ * FlateDecode stream inflated natively against one shared budget, 64 MB for content, fonts and the
+ * like and 128 MB for streams declared as images (a declaration exempts nothing); and a stream that
+ * is not an image may not inflate to more zlib data.
  */
 function assertStreamsWithinBudget(bytes: Uint8Array): void {
   const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const budget = INGEST_LIMITS.maxPdfInflatedBytes;
-  let used = 0;
+  const used = { content: 0, image: 0 };
   for (const { at, start } of findStreams(buffer)) {
-    if (!isZlibHeader(buffer[start], buffer[start + 1]) || isImage(buffer, at)) continue;
-    used += inflatedSize(buffer.subarray(start), budget - used);
-    if (used > budget) throw expandsTooFar();
+    const dict = streamDict(buffer, at);
+    assertSingleFilter(dict);
+    if (!isZlibHeader(buffer[start], buffer[start + 1])) continue;
+    const kind = IMAGE_DICT.test(dict) ? "image" : "content";
+    const budget =
+      kind === "image" ? INGEST_LIMITS.maxPdfImageInflatedBytes : INGEST_LIMITS.maxPdfInflatedBytes;
+    const output = inflate(buffer.subarray(start), budget - used[kind]);
+    if (output === null || used[kind] + output.length > budget) throw expandsTooFar(budget);
+    // Raw pixel data may begin with any two bytes; any other stream inflating to zlib is a hidden layer.
+    if (kind === "content" && isZlibHeader(output[0], output[1])) throw hiddenLayers();
+    used[kind] += output.length;
   }
 }
 
 /** Characters other than white space: normalisation can only shrink the rest of the text. */
 const visibleLength = (text: string): number => text.replace(/\s+/g, "").length;
 
-/** One page's text as unpdf joins it (`hasEOL` ends a line); stops once `remaining` is passed. */
+/** What a page may still add: visible characters, raw characters (and items), and the cap shown. */
+interface TextRoom {
+  readonly visible: number;
+  readonly raw: number;
+  readonly max: number;
+}
+
+/** One page's text as unpdf joins it (`hasEOL` ends a line); stops once its room is used up. */
 async function pageText(
   pdf: PdfDocument,
   pageNumber: number,
-  limit: { readonly remaining: number; readonly max: number },
-): Promise<{ readonly text: string; readonly visible: number }> {
+  room: TextRoom,
+): Promise<{ readonly text: string; readonly visible: number; readonly raw: number }> {
   const page = await pdf.getPage(pageNumber);
   const reader = (page.streamTextContent() as ReadableStream<TextChunk>).getReader();
   const parts: string[] = [];
   let visible = 0;
+  let raw = 0;
   for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
     for (const item of chunk.value.items) {
       if (item.str === undefined) continue;
       parts.push(item.hasEOL ? `${item.str}\n` : item.str);
       visible += visibleLength(item.str);
+      raw += item.str.length + 1;
     }
-    if (visible > limit.remaining) {
-      const refusal = tooMuchText(limit.max);
+    if (visible > room.visible || raw > room.raw) {
+      const refusal = tooMuchText(room.max);
       await stopExtraction(reader, refusal);
       throw refusal;
     }
   }
-  return { text: parts.join(""), visible };
+  return { text: parts.join(""), visible, raw };
 }
 
 /**
@@ -191,10 +231,17 @@ async function extractText(pdf: PdfDocument, maxChars: number): Promise<string> 
   if (pdf.numPages > INGEST_LIMITS.maxPdfPages) throw tooManyPages(pdf.numPages);
   const pages: string[] = [];
   let visible = 0;
+  let raw = 0;
   for (let n = 1; n <= pdf.numPages; n += 1) {
-    const page = await pageText(pdf, n, { remaining: maxChars - visible, max: maxChars });
+    const room = {
+      visible: maxChars - visible,
+      raw: maxChars * RAW_TEXT_FACTOR - raw,
+      max: maxChars,
+    };
+    const page = await pageText(pdf, n, room);
     pages.push(page.text);
     visible += page.visible;
+    raw += page.raw;
   }
   return mergePages(pages);
 }
@@ -207,14 +254,14 @@ export async function parsePdf(bytes: Uint8Array, maxChars: number): Promise<Par
   assertStreamsWithinBudget(bytes);
   const pdf = await getDocumentProxy(new Uint8Array(bytes), {
     verbosity: PDFJS_ERRORS_ONLY,
-  }).catch(() => {
-    throw unreadable();
+  }).catch((error: unknown) => {
+    throw unreadable(error);
   });
   let text: string;
   try {
     text = normalizeSeedText(await extractText(pdf, maxChars));
   } catch (error) {
-    throw isAppError(error) ? error : unreadable();
+    throw isAppError(error) ? error : unreadable(error);
   } finally {
     await pdf.loadingTask.destroy();
   }

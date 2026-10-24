@@ -1,14 +1,16 @@
 // lib/db/repositories/run-data.ts — a run's reactions, exposures and ledger rows; ledger sums; the round reset of plan decision D11
-import { and, asc, between, count, eq, like, sql } from "drizzle-orm";
+import { and, asc, between, count, eq, sql } from "drizzle-orm";
 
 import { WorldVarsSchema, type WorldVars } from "@/lib/engine/schemas/common";
 import type { JobRefType } from "@/lib/engine/schemas/enums";
 import { RunConfigSchema, type RunConfig } from "@/lib/engine/schemas/run";
+import { NotFoundError, ValidationError } from "@/lib/utils/errors";
 
 import type { Database } from "../client";
 import {
   agentFollows,
   agentStates,
+  agents,
   exposures,
   llmCalls,
   narratives,
@@ -23,34 +25,42 @@ import type { ExposureRecord, ReactionRecord } from "./posts";
 
 export type RoundWindow = { readonly fromRound: number; readonly toRound: number };
 
-/** Round, post, agent order (engagement counts as of a round, D10; the canonical export). */
+/**
+ * Total order (round, post seq, agent index), never id order (DATA_MODEL.md section 9 rule 4): engagement
+ * counts as of a round (D10) and the canonical export. There is one reaction kind, so the order is total.
+ */
 export async function listRunReactions(
   db: Database,
   runId: string,
   range: RoundWindow,
 ): Promise<ReactionRecord[]> {
-  return db
-    .select()
+  const rows = await db
+    .select({ reaction: reactions })
     .from(reactions)
+    .innerJoin(posts, eq(posts.id, reactions.postId))
+    .innerJoin(agents, eq(agents.id, reactions.agentId))
     .where(
       and(eq(reactions.runId, runId), between(reactions.round, range.fromRound, range.toRound)),
     )
-    .orderBy(asc(reactions.round), asc(reactions.postId), asc(reactions.agentId));
+    .orderBy(asc(reactions.round), asc(posts.seq), asc(agents.index));
+  return rows.map((row) => row.reaction);
 }
 
-/** Round, agent order (settle, metrics, the canonical export). */
+/** Total order (round, agent index), never id order (settle, metrics, the canonical export). */
 export async function listRunExposures(
   db: Database,
   runId: string,
   range: RoundWindow,
 ): Promise<ExposureRecord[]> {
-  return db
-    .select()
+  const rows = await db
+    .select({ exposure: exposures })
     .from(exposures)
+    .innerJoin(agents, eq(agents.id, exposures.agentId))
     .where(
       and(eq(exposures.runId, runId), between(exposures.round, range.fromRound, range.toRound)),
     )
-    .orderBy(asc(exposures.round), asc(exposures.agentId));
+    .orderBy(asc(exposures.round), asc(agents.index));
+  return rows.map((row) => row.exposure);
 }
 
 /** The cost gate's running means (ENGINE §16.4): purpose and cost of each of the run's ledger rows, nothing else. */
@@ -74,13 +84,18 @@ export async function listRunLlmCalls(db: Database, runId: string): Promise<LlmC
     .orderBy(asc(llmCalls.createdAt), asc(llmCalls.id));
 }
 
-/** D49: an owner's spend is read back from the ledger (every attempt, failed ones included), optionally for one step-name prefix. */
+/**
+ * D49: an owner's spend is read back from the ledger (every attempt, failed ones included), optionally for
+ * one step-name prefix, matched literally with starts_with (LIKE reads `_` and `%` as wildcards).
+ */
 export async function sumLedger(
   db: Database,
   filter: { readonly refType: JobRefType; readonly refId: string; readonly stepPrefix?: string },
 ): Promise<{ costUsd: number; calls: number }> {
   const step =
-    filter.stepPrefix === undefined ? undefined : like(llmCalls.stepId, `${filter.stepPrefix}%`);
+    filter.stepPrefix === undefined
+      ? undefined
+      : sql`starts_with(${llmCalls.stepId}, ${filter.stepPrefix})`;
   const [row] = await db
     .select({ costUsd: sql<number>`coalesce(sum(${llmCalls.costUsd}), 0)::float8`, calls: count() })
     .from(llmCalls)
@@ -88,16 +103,20 @@ export async function sumLedger(
   return { costUsd: row?.costUsd ?? 0, calls: row?.calls ?? 0 };
 }
 
-/** D49: a run's spend also counts on its group (run_groups.cost_usd = Σ runs.cost_usd, DATA_MODEL §4.10); one statement. */
+/**
+ * D49: a run's spend also counts on its group (run_groups.cost_usd = Σ runs.cost_usd, DATA_MODEL §4.10).
+ * One statement, also for a zero amount, so a missing run is refused (NOT_FOUND) whatever the amount.
+ */
 export async function addGroupCostOfRun(db: Database, runId: string, usd: number): Promise<void> {
   assertSpend(usd, "run group cost");
-  if (usd === 0) return;
-  await db
+  const updated = await db
     .update(runGroups)
     .set({ costUsd: sql`${runGroups.costUsd} + ${usd}` })
     .where(
       eq(runGroups.id, sql`(select ${runs.runGroupId} from ${runs} where ${runs.id} = ${runId})`),
-    );
+    )
+    .returning({ id: runGroups.id });
+  if (updated.length === 0) throw new NotFoundError("Run");
 }
 
 /** Run columns RunPatch cannot write: the current world variables, config.promptVersions, and clearing completed_at on resume. */
@@ -115,11 +134,25 @@ export async function updateRunState(
     ...(patch.config ? { config: parseForWrite(RunConfigSchema, patch.config) } : {}),
     ...(patch.completedAt === null ? { completedAt: null } : {}),
   };
-  if (Object.keys(checked).length > 0) await db.update(runs).set(checked).where(eq(runs.id, runId));
+  const found =
+    Object.keys(checked).length > 0
+      ? await db.update(runs).set(checked).where(eq(runs.id, runId)).returning({ id: runs.id })
+      : await db.select({ id: runs.id }).from(runs).where(eq(runs.id, runId));
+  if (found.length === 0) throw new NotFoundError("Run");
 }
 
-/** D11: a resumed or retried round starts from nothing; rounds before it are never touched. Call inside a transaction. */
+/**
+ * D11: a resumed or retried round starts from nothing; rounds before it are never touched. Round 0 holds
+ * the run's seed-post copies (materialised once by init), so only rounds 1 and later can be reset. The
+ * run_rounds row is kept: round-RR-events rewrites its status and counters. Call inside a transaction.
+ */
 export async function resetRunRound(db: Database, runId: string, round: number): Promise<void> {
+  if (!Number.isInteger(round) || round < 1) {
+    throw new ValidationError("Only a simulated round (1 or later) can be reset.", {
+      reason: "invalid_round",
+      round,
+    });
+  }
   await db.delete(reactions).where(and(eq(reactions.runId, runId), eq(reactions.round, round)));
   await db.delete(exposures).where(and(eq(exposures.runId, runId), eq(exposures.round, round)));
   await db.delete(narratives).where(and(eq(narratives.runId, runId), eq(narratives.round, round)));

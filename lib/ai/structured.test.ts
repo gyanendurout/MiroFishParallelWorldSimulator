@@ -232,6 +232,24 @@ describe("structuredCall", () => {
     expect(h.warnings).toEqual(["llm.schema_repair", "llm.fallback"]);
   });
 
+  it("records both attempts as failed and rethrows when the fallback itself throws", async () => {
+    const h = harness([() => reply("nope")]);
+    const broken = new Error("fallback failed");
+    const fallback = (): Wire => {
+      throw broken;
+    };
+
+    const error: unknown = await structuredCall(args({ fallback }), h.deps).catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBe(broken);
+    expect(h.records.map((r) => [r.attempt, r.status])).toEqual([
+      [1, "failed"],
+      [2, "failed"],
+    ]);
+  });
+
   it("keeps the reply's text out of the schema-repair and fallback warnings", async () => {
     // Arrange: broken JSON, then JSON of the wrong types; both quote a marker the model wrote.
     const marker = "LEAK-7731";

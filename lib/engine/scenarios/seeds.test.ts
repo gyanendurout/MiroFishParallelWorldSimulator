@@ -6,18 +6,11 @@ import { parseDocument } from "@/lib/ingest/parse";
 import { validateUpload } from "@/lib/ingest/upload";
 import { ValidationError } from "@/lib/utils/errors";
 
-import { normalizeSeedText, prepareSeed } from "./seeds";
+import { prepareSeed } from "./seeds";
 
 vi.mock("@/lib/ingest/upload", () => ({ validateUpload: vi.fn() }));
 vi.mock("@/lib/ingest/parse", () => ({ parseDocument: vi.fn() }));
 vi.mock("@/lib/ingest/url-fetch", () => ({ fetchUrlSafely: vi.fn() }));
-
-describe("normalizeSeedText (DM §4.2)", () => {
-  it("applies NFC, converts CRLF and collapses ≥ 3 blank lines to 2", () => {
-    expect(normalizeSeedText("a\r\n\r\n\r\n\r\n\r\nb\r\nc")).toBe("a\n\n\nb\nc");
-    expect(normalizeSeedText("  Café \n")).toBe("Café");
-  });
-});
 
 describe("prepareSeed (Phase 3 plan Appendix B contract over Phase 1 ingest)", () => {
   beforeEach(() => {

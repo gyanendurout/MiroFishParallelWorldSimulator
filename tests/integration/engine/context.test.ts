@@ -2,6 +2,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { mockSeedKey, type MemorySummaryMock } from "@/lib/ai/mock";
+import type { AiClient } from "@/lib/ai/types";
+import { buildEngineContext } from "@/lib/engine/context";
 import {
   MemorySummaryLLMSchema,
   MemorySummarySchema,
@@ -77,5 +79,35 @@ describe("buildEngineContext", () => {
     });
     expect((await priced.ctx.repos.runGroups.findById(group.id))?.costUsd).toBe(0.25);
     await priced.close();
+  });
+
+  it("passes the context's step signal to every ctx.ai call that omits one (G1 review)", async () => {
+    const step = new AbortController();
+    const seen: (AbortSignal | undefined)[] = [];
+    const recording: AiClient = {
+      provider: "mock",
+      structured: (args) => {
+        seen.push(args.signal);
+        return t.ctx.ai.structured(args);
+      },
+    };
+    const ctx = buildEngineContext({ db: t.db, ai: recording, signal: step.signal });
+    const { scenario, runs } = await makeRunFixture(t.db);
+    const runId = runs[0]?.id ?? "";
+    await ctx.ai.structured({
+      purpose: "memory_summary",
+      llmSchema: MemorySummaryLLMSchema,
+      schema: MemorySummarySchema,
+      normalize: normalizeMemorySummary,
+      instructions: [],
+      prompt: "hi",
+      maxOutputTokens: 300,
+      temperature: 0.3,
+      promptVersion: "test@1",
+      mockContext: { notes: ["x"] } satisfies MemorySummaryMock,
+      mockSeedKey: mockSeedKey(1, "memory_summary", 0, 2),
+      ref: { scenarioId: scenario.id, refType: "run", refId: runId, runId },
+    });
+    expect(seen).toEqual([step.signal]);
   });
 });

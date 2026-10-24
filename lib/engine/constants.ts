@@ -91,7 +91,7 @@ export const FEED = {
   weights: { recency: 0.35, engagement: 0.25, affinity: 0.25, relevance: 0.15 },
   affinity: { follows: 0.5, segment: 0.2, community: 0.2, interacted: 0.1 },
   relevance: { subject: 0.6, topics: 0.4 },
-  halfLifeHours: 12,
+  // The recency half-life is FEED_HALF_LIFE_HOURS (env, read as ctx.limits.feedHalfLifeHours).
   maxAgeHours: 48,
   threadMaxAgeHours: 72,
   threadReplyWindowHours: 48,

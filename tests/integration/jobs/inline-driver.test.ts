@@ -315,28 +315,60 @@ describe("InlineDriver (API.md section 6.5)", () => {
     expect(JSON.stringify(line)).not.toMatch(/secret price|expected number/);
   });
 
-  it("keeps the queue going when the scheduler throws instead of leaving it stuck (M3)", async () => {
+  const notEnqueued = {
+    code: "INTERNAL",
+    status: 503,
+    retryable: true,
+    details: { reason: "job_enqueue_failed" },
+  };
+
+  it("rejects an enqueue the scheduler refuses with 503, running nothing for it (M3, T1.9)", async () => {
     const calls: string[] = [];
     const scenario = await ingestingScenario();
-    const stderr = captureStderr();
+    const refusal = new Error("after() was called outside a request scope");
     let scheduled = 0;
     const outsideRequest: Scheduler = (task) => {
       scheduled += 1;
-      if (scheduled === 1) throw new Error("after() was called outside a request scope");
+      if (scheduled === 1) throw refusal;
       void task();
     };
     const driver = new InlineDriver(dbRuntime(t.db, [threeStepJob(calls)]), outsideRequest);
 
+    const error = await driver.enqueue(extractRequested(scenario.id)).catch((e: unknown) => e);
+    await driver.drain();
+
+    expect(error).toMatchObject(notEnqueued);
+    expect((error as Error).cause).toBe(refusal);
+    expect(calls).toEqual([]);
+
+    // The refused event was taken back, so the same id is accepted (not deduplicated) on retry.
     await driver.enqueue(extractRequested(scenario.id));
     await driver.drain();
 
     expect(calls).toEqual(["chunk", "extract-batch-01", "finalize"]);
-    expect(stderr()).toContainEqual(
-      expect.objectContaining({
-        level: "error",
-        msg: "inline driver: could not schedule the queue",
-      }),
-    );
+  });
+
+  it("fails each refused enqueue once and never spins when the scheduler always throws (T1.9)", async () => {
+    const calls: string[] = [];
+    const scenario = await ingestingScenario();
+    const stderr = captureStderr();
+    let attempts = 0;
+    const refusing: Scheduler = () => {
+      attempts += 1;
+      throw new Error("after() was called outside a request scope");
+    };
+    const driver = new InlineDriver(dbRuntime(t.db, [threeStepJob(calls)]), refusing);
+
+    for (const attempt of [1, 2, 3]) {
+      await expect(driver.enqueue(extractRequested(scenario.id, attempt))).rejects.toMatchObject(
+        notEnqueued,
+      );
+      await driver.drain();
+    }
+
+    expect(attempts).toBe(3);
+    expect(calls).toEqual([]);
+    expect(stderr().filter((line) => line.level === "error").length).toBeLessThanOrEqual(attempts);
   });
 
   it("sends an engine factory failure to onFailure and leaves no unhandled rejection", async () => {

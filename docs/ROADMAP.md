@@ -49,6 +49,7 @@ Every MVP number is grade E4 (synthetic only) and synthetic-only verdicts stop a
 | 9 | Duplicate scenario | Faster what-ifs on a new question | S | Seed copy | FR-SCN-09 |
 | 10 | Monthly spend view | Budget tracking by scenario and model role | S | Call records (MVP) | FR-COST-09 |
 | 11 | Bulk run export | Offline analysis and archiving | S | Cursor-based export endpoints | FR-EXP-05 |
+| 12 | Worker-thread isolation for seed parsers | A hostile upload or page can no longer stall or exhaust the request's function: pdf.js, JSZip/mammoth and linkedom/Readability run in a `node:worker_threads` Worker with a heap cap (`resourceLimits`) and a wall-clock kill, so the paths the in-thread guards do not measure (PDF filters other than FlateDecode, encrypted streams) are bounded as well | M | Worker threads inside Vercel functions; byte buffers transferred, not copied; the in-thread guards of ARCHITECTURE §10.3 stay as the cheap first line | FR-SEED-01, FR-SEED-02, FR-SEED-04 |
 
 ## 4. v1.2 — raise the evidence grade, add people
 | # | Item | Value | Effort | Dependencies | Refs |
