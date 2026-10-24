@@ -65,6 +65,7 @@ export function useWizardFlow(input: FlowInput) {
   const { state, dispatch, headingRef, initialStep, seedCount, saveNow, startExtraction } = input;
   const router = useRouter();
   const [pending, setPending] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   const [requestId] = useState(() => crypto.randomUUID());
   useStepFocus(state.step, headingRef);
   // A completed step's Stepper link changes ?step= on the server render; follow it.
@@ -95,9 +96,11 @@ export function useWizardFlow(input: FlowInput) {
       await create();
     });
   const create = async () => {
-    if (!state.scenarioId || !(await saveNow())) return;
+    setCreateError(null);
+    if (!state.scenarioId) return;
+    if (!(await saveNow())) return setCreateError("The population settings didn’t save.");
     const started = await startExtraction(state.scenarioId);
-    if (!started.ok) return notify.error(started.error.message);
+    if (!started.ok) return setCreateError(started.error.message);
     const reading = seedCount === 1 ? "Reading 1 seed…" : `Reading ${seedCount} seeds…`;
     notify.success(seedCount ? `Scenario created. ${reading}` : "Scenario created.");
     router.push(`/scenarios/${state.scenarioId}`);
@@ -107,5 +110,5 @@ export function useWizardFlow(input: FlowInput) {
     run(async () => {
       if (await saveNow()) notify.success("Draft saved.");
     });
-  return { pending, next: () => void next(), back, saveDraft: () => void saveDraft() };
+  return { pending, createError, next: () => void next(), back, saveDraft: () => void saveDraft() };
 }

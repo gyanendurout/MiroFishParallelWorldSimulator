@@ -2,6 +2,7 @@
 
 import { useReducer, useRef, useState, type Dispatch, type ReactNode, type RefObject } from "react";
 
+import { ErrorState } from "@/components/shared/error-state";
 import type { PresetFacts } from "@/components/shared/preset-facts";
 import { Stepper } from "@/components/shared/stepper";
 import { formatClockTime } from "@/lib/utils/format";
@@ -130,6 +131,15 @@ export function ScenarioWizard(props: ScenarioWizardProps) {
           seeds={props.seedSummary}
         />
       </div>
+      {flow.createError ? (
+        <ErrorState
+          title="Couldn’t create the scenario."
+          body={`${flow.createError} Your answers are kept; try again.`}
+          onRetry={flow.next}
+          retryLabel="Try again"
+          className="max-w-[40rem]"
+        />
+      ) : null}
       <WizardFooter
         step={state.step}
         blocker={nextBlocker(state)}

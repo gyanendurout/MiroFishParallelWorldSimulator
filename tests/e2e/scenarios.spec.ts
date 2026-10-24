@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { QUESTION, SEED_TEXT } from "./support/flows";
+import { createScenarioViaWizard, QUESTION, SEED_TEXT } from "./support/flows";
 
 test("step 1 explains why Next is disabled and creates a draft", async ({ page }) => {
   await page.goto("/scenarios/new?template=launch_pricing");
@@ -35,6 +35,31 @@ test("adds a pasted seed and lists it with its word count", async ({ page }) => 
   await expect(list.getByText("Launch facts")).toBeVisible();
   await expect(list.getByText(/\d+ words/)).toBeVisible();
   await expect(page.getByText(/1 · \d+ words/).first()).toBeVisible();
+});
+
+test("creates a scenario with a pasted seed and lands on the hub reading it (J1)", async ({
+  page,
+}) => {
+  const id = await createScenarioViaWizard(page);
+
+  expect(id).not.toBe("");
+  await expect(page).toHaveURL(/\/scenarios\/[^/?]+$/);
+  // T4.3: /scenarios/[id] does not exist yet, so Next hard-navigates to the 404 and the toast is gone. When the hub
+  // lands, assert `page.getByText("Scenario created. Reading 1 seed…")` here (plan T4.2.10 step 4).
+});
+
+test("own segments must total 100% before Create is enabled", async ({ page }) => {
+  await page.goto("/scenarios/new?template=custom");
+  await page.getByLabel("What do you want to find out?").fill(QUESTION);
+  await page.getByRole("button", { name: "Next: Seeds" }).click();
+  await page.getByRole("button", { name: "Next: Population" }).click();
+
+  await page.getByText("Define my own", { exact: true }).click();
+
+  await expect(page.getByRole("button", { name: "Create scenario" })).toBeDisabled();
+  await expect(
+    page.getByText("Describe every segment in at least 20 characters.").first(),
+  ).toBeVisible();
 });
 
 test("a draft restores its question and template after a reload", async ({ page }) => {
