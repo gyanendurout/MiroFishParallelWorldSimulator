@@ -24,14 +24,21 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
-import type { ApiErr } from "../contract-stub";
-// USE_FIXTURES / contract stub: switch to "../actions" when Lane B T3.2 lands (T4.7.5 at the latest).
-import { deleteScenarioAction, updateScenarioAction } from "../stub-actions";
+import type { ApiErr } from "@/lib/utils/api";
+import { deleteScenarioAction, updateScenarioAction } from "../actions";
 
 const TITLE_MAX = 120;
 const DESCRIPTION_MAX = 2000;
 
-type MenuProps = Readonly<{ id: string; title: string; question: string }>;
+type MenuProps = Readonly<{
+  id: string;
+  title: string;
+  question: string;
+  /** Hub: where to go once the scenario is gone. */
+  afterDelete?: () => void;
+  /** Hub: counts of what goes with it ("3 seeds, 2 worlds…"). */
+  deleteConsequence?: string;
+}>;
 type Open = "none" | "rename" | "delete";
 
 function deleteMessage(error: ApiErr["error"]): string {
@@ -134,7 +141,13 @@ function RenameDialog({ id, title, onClose }: RenameProps) {
 }
 
 /** UI §5.2 card menu: Rename (dialog) and Delete (ConfirmDialog naming everything that goes with it). */
-export function ScenarioCardMenu({ id, title, question }: MenuProps) {
+export function ScenarioCardMenu({
+  id,
+  title,
+  question,
+  afterDelete,
+  deleteConsequence,
+}: MenuProps) {
   const [open, setOpen] = useState<Open>("none");
   const close = () => setOpen("none");
   const remove = async () => {
@@ -142,6 +155,7 @@ export function ScenarioCardMenu({ id, title, question }: MenuProps) {
     if (!result.ok) return notify.error(deleteMessage(result.error));
     close();
     notify.success("Scenario deleted.");
+    afterDelete?.();
   };
   return (
     <>
@@ -168,7 +182,10 @@ export function ScenarioCardMenu({ id, title, question }: MenuProps) {
         open={open === "delete"}
         onOpenChange={(next) => (next ? null : close())}
         title="Delete this scenario?"
-        consequence="Deletes the scenario with its seeds, worlds, runs, reports and interviews. This can’t be undone."
+        consequence={
+          deleteConsequence ??
+          "Deletes the scenario with its seeds, worlds, runs, reports and interviews. This can’t be undone."
+        }
         keepLabel="Keep scenario"
         confirmLabel="Delete scenario"
         onConfirm={remove}

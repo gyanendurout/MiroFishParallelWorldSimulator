@@ -4,9 +4,8 @@ import { useCallback, useEffect, useRef, useState, type Dispatch } from "react";
 
 import { notify } from "@/components/shared/notify";
 
-import type { ApiErr } from "../contract-stub";
-// Contract stub: switch to "../actions" when Lane B T3.2 lands (T4.7.5 at the latest).
-import { updateScenarioAction } from "../stub-actions";
+import type { ApiErr } from "@/lib/utils/api";
+import { updateScenarioAction } from "../actions";
 import { autosavePatch, type WizardAction, type WizardState } from "../wizard-model";
 
 const DEBOUNCE_MS = 800;

@@ -2,7 +2,7 @@
  * TEMPORARY fixtures (USE_FIXTURES=1; removed in T4.7.5). Ids start with `fx-` (PD-16) so Lane B's actions reject
  * them once they exist. Times are fixed so screenshots are stable relative to the fixture clock below.
  */
-import type { ScenarioSummaryDto } from "./contract-stub";
+import type { ScenarioSummaryDto } from "@/lib/engine/schemas/dto";
 
 /** The clock pages use in fixture mode, so relative times ("12 min ago") never drift between screenshots. */
 export const FIXTURE_NOW = Date.parse("2026-10-18T14:32:00Z");
@@ -15,6 +15,10 @@ export const dashboardFixture: readonly ScenarioSummaryDto[] = [
     template: "launch_pricing",
     status: "ready",
     costUsd: 1.96,
+    totalCostUsd: 1.96,
+    runGroupCount: 1,
+    lastRunAt: null,
+    worldStatus: "ready",
     updatedAt: "2026-10-18T14:30:00Z",
     lastRunGroup: { id: "fx-grp-219", label: "$219", status: "running", completedAt: null },
     exampleKey: null,
@@ -27,6 +31,10 @@ export const dashboardFixture: readonly ScenarioSummaryDto[] = [
     template: "message_test",
     status: "ready",
     costUsd: 4.1,
+    totalCostUsd: 4.1,
+    runGroupCount: 1,
+    lastRunAt: null,
+    worldStatus: "ready",
     updatedAt: "2026-10-17T16:05:00Z",
     lastRunGroup: {
       id: "fx-grp-tag",
@@ -44,6 +52,10 @@ export const dashboardFixture: readonly ScenarioSummaryDto[] = [
     template: "pr_crisis",
     status: "draft",
     costUsd: 0,
+    totalCostUsd: 0,
+    runGroupCount: 0,
+    lastRunAt: null,
+    worldStatus: null,
     updatedAt: "2026-10-12T09:40:00Z",
     lastRunGroup: null,
     exampleKey: null,
@@ -56,6 +68,10 @@ export const dashboardFixture: readonly ScenarioSummaryDto[] = [
     template: "competitor_move",
     status: "ready",
     costUsd: 0.62,
+    totalCostUsd: 0.62,
+    runGroupCount: 1,
+    lastRunAt: null,
+    worldStatus: "ready",
     updatedAt: "2026-10-15T11:20:00Z",
     lastRunGroup: { id: "fx-grp-rival", label: "$149 cut", status: "failed", completedAt: null },
     exampleKey: null,

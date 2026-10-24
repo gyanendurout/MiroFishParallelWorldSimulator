@@ -6,10 +6,9 @@ import { useId, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-import type { SeedDto } from "../contract-stub";
+import type { SeedDto } from "@/lib/engine/schemas/dto";
 import { urlErrorMessage } from "../seed-model";
-// Contract stub: switch to "../actions" when Lane B T3.2 lands (T4.7.5 at the latest).
-import { addUrlSeedAction } from "../stub-actions";
+import { addUrlSeedAction } from "../actions";
 
 type SeedUrlFormProps = Readonly<{
   scenarioId: string;

@@ -1,7 +1,7 @@
 import { pillForRunStatus, type PillStatus } from "@/components/shared/status-pill";
 import { formatRelativeTime, formatUsd } from "@/lib/utils/format";
 
-import type { ScenarioSummaryDto } from "./contract-stub";
+import type { ScenarioSummaryDto } from "@/lib/engine/schemas/dto";
 
 export type ScenarioCardModel = Readonly<{
   id: string;

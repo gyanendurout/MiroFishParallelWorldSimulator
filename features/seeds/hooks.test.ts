@@ -30,11 +30,4 @@ describe("uploadSeedFiles (R6 multipart)", () => {
     expect(await uploadSeedFiles("s1", [file], offline)).toMatchObject({ ok: false });
   });
 
-  it("says uploads are not available while the R6 route is missing (contract stub)", async () => {
-    const missing = vi.fn().mockResolvedValue(new Response("<html>", { status: 404 }));
-
-    expect(await uploadSeedFiles("s1", [file], missing)).toMatchObject({
-      error: { message: "Uploading files isn’t available yet. Paste the text instead." },
-    });
-  });
 });

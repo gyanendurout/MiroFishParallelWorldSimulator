@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ScenarioSummaryDto } from "./contract-stub";
+import type { ScenarioSummaryDto } from "@/lib/engine/schemas/dto";
 import { dashboardFixture } from "./fixtures";
 import { dashboardStats, orderDashboard, scenarioPill, toScenarioCardModel } from "./view-models";
 
@@ -12,6 +12,10 @@ const summary = (overrides: Partial<ScenarioSummaryDto>): ScenarioSummaryDto => 
   template: "launch_pricing",
   status: "ready",
   costUsd: 1.96,
+  totalCostUsd: 1.96,
+  runGroupCount: 0,
+  lastRunAt: null,
+  worldStatus: null,
   updatedAt: "2026-10-18T14:20:00Z",
   lastRunGroup: null,
   exampleKey: null,

@@ -48,6 +48,7 @@ function RestoredNote({ at }: { readonly at: string }) {
     <p className="readout text-xs text-muted-foreground" suppressHydrationWarning>
       Restored your draft from {formatClockTime(at)} ·{" "}
       {/* A full load, so the wizard starts from a fresh state instead of keeping this draft's. */}
+      {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- the full load is the point */}
       <a href="/scenarios/new" className="text-signal-ink underline underline-offset-3">
         Start over
       </a>

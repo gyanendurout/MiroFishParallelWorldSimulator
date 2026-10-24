@@ -2,7 +2,7 @@
 
 import { SeedDropzone } from "@/features/seeds/components/seed-dropzone";
 import { SeedList } from "@/features/seeds/components/seed-list";
-import type { SeedDto } from "@/features/seeds/contract-stub";
+import type { SeedDto } from "@/features/seeds/seed-model";
 
 import { Specimen } from "./specimen";
 

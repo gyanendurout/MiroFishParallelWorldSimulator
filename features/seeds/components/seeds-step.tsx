@@ -4,10 +4,9 @@ import { useState, type RefObject } from "react";
 
 import { notify } from "@/components/shared/notify";
 
-import type { SeedDto } from "../contract-stub";
+import type { SeedDto } from "@/lib/engine/schemas/dto";
 import type { RejectedFile } from "../seed-model";
-// Contract stub: switch to "../actions" when Lane B T3.2 lands (T4.7.5 at the latest).
-import { deleteSeedAction } from "../stub-actions";
+import { deleteSeedAction } from "../actions";
 import { SeedDropzone } from "./seed-dropzone";
 import { SeedList, type SeedFailure } from "./seed-list";
 

@@ -41,6 +41,7 @@
     "@electric-sql/pglite": "^0.5.10",
     "@mozilla/readability": "^0.6.0",
     "@openrouter/ai-sdk-provider": "^3.1.0",
+    "@tanstack/react-virtual": "3.14.21",
     "ai": "^7.0.143",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

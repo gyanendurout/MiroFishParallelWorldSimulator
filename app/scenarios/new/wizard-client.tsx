@@ -2,14 +2,13 @@
 
 import { useState } from "react";
 
-// Contract stub: switch to "@/features/knowledge/actions" when Lane B T3.2 lands (T4.7.5 at the latest).
-import { startExtractionAction } from "@/features/knowledge/stub-actions";
+import { startExtractionAction } from "@/features/knowledge/actions";
 import {
   ScenarioWizard,
   type ScenarioWizardProps,
 } from "@/features/scenarios/components/scenario-wizard";
 import { SeedsStep } from "@/features/seeds/components/seeds-step";
-import type { SeedDto } from "@/features/seeds/contract-stub";
+import type { SeedDto } from "@/features/seeds/seed-model";
 import { seedSummary } from "@/features/seeds/seed-model";
 
 type WizardClientProps = Omit<

@@ -3,8 +3,7 @@ import { notFound } from "next/navigation";
 
 import { AppShell } from "@/components/layout/app-shell";
 import { presetFacts } from "@/components/shared/preset-facts";
-// Contract stub (plan §0.3): switch to "@/features/scenarios/queries" when Lane B T3.2 lands (T4.7.5 at the latest).
-import { getScenarioHub, type ScenarioHubStub } from "@/features/scenarios/stub-queries";
+import { getScenarioHub, type ScenarioHubDto } from "@/features/scenarios/queries";
 import { toTemplateCardModels } from "@/features/scenarios/template-model";
 import {
   initialWizardState,
@@ -29,7 +28,7 @@ type Params = Readonly<{ template?: string; draft?: string; step?: string }>;
 const one = (value: string | string[] | undefined): string | undefined =>
   Array.isArray(value) ? value[0] : value;
 
-async function loadDraft(id: string): Promise<ScenarioHubStub> {
+async function loadDraft(id: string): Promise<ScenarioHubDto> {
   try {
     return await getScenarioHub(id);
   } catch (error) {
