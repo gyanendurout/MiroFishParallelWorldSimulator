@@ -31,7 +31,7 @@ function NumberField({ label, value, onChange }: FieldProps) {
   return (
     <div className="flex flex-col gap-1">
       <label htmlFor={id} className="text-sm font-medium">{label}</label>
-      <Input id={id} type="number" inputMode="decimal" min={1} step="any" value={value} onChange={(event) => onChange(event.target.value)} />
+      <Input id={id} type="number" inputMode="decimal" min={0.01} step="any" value={value} onChange={(event) => onChange(event.target.value)} />
     </div>
   );
 }

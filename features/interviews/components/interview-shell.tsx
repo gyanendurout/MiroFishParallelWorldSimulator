@@ -30,8 +30,10 @@ const dotFor = (workspace: InterviewWorkspace) => (index: number): ReplicaDot =>
 export function InterviewShell({ workspace, params, interview }: InterviewShellProps) {
   const router = useRouter();
   const [restarts, setRestarts] = useState(0);
+  // After a limit restart the interview named in the URL is the old one until the new id arrives: ignore it.
+  const [ignoredId, setIgnoredId] = useState<string | null>(null);
   const go = (next: InterviewParams) => router.replace(interviewHref(workspace.groupId, next), { scroll: false });
-  const chatInterview = interview?.kind === "chat" ? interview : null;
+  const chatInterview = interview?.kind === "chat" && interview.id !== ignoredId ? interview : null;
   const agentId = params.agent ?? chatInterview?.agentId ?? null;
   const agent = workspace.agents.find((candidate) => candidate.id === agentId);
   const started = (workspace.replicas.find((replica) => replica.index === params.replica)?.currentRound ?? 0) > 0;
@@ -82,6 +84,7 @@ export function InterviewShell({ workspace, params, interview }: InterviewShellP
               onInterview={(id) => go({ ...params, agent: agent.id, interview: id })}
               onRestart={() => {
                 setRestarts((count) => count + 1);
+                setIgnoredId(params.interview);
                 go({ ...params, interview: null });
               }}
             />

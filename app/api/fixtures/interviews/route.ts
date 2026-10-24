@@ -19,7 +19,7 @@ const REPLY =
   "Honestly? I would want to hit it first. A demo day, or a friend who owns one, would settle it for me faster than any spec sheet.";
 
 const Body = z.object({
-  interviewId: z.string().optional(),
+  interviewId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
   runGroupId: z.string().min(1),
   replicaIndex: z.int().min(0).max(6).default(0),
   agentId: z.string().min(1),

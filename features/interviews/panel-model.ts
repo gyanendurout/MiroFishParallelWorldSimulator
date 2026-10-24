@@ -36,13 +36,12 @@ export function priceLadder(floor: number, ceiling: number, step: number): Ladde
   const count = Math.floor((ceiling - floor) / step + STEP_EPSILON) + 1;
   if (count < MIN_PRICES) return { ok: false, error: "Use at least 3 prices (lower the step)." };
   if (count > MAX_PRICES) return { ok: false, error: "Use at most 8 prices (raise the step)." };
-  return {
-    ok: true,
-    prices: Array.from(
-      { length: count },
-      (_, index) => Math.round((floor + index * step) * CENTS) / CENTS,
-    ),
-  };
+  const prices = Array.from(
+    { length: count },
+    (_, index) => Math.round((floor + index * step) * CENTS) / CENTS,
+  );
+  if (!isLadder(prices)) return { ok: false, error: "Use a step of at least $0.01." };
+  return { ok: true, prices };
 }
 
 export const isLadder = (prices: readonly number[] | undefined): boolean =>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Callout } from "@/components/shared/callout";
 import { notify } from "@/components/shared/notify";
@@ -49,6 +49,8 @@ export function PanelBuilder({ runGroupId, replicaIndex, started, segments, init
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const [serverIssues, setServerIssues] = useState<ReadonlyMap<number, readonly string[]>>(new Map());
   const [submitting, setSubmitting] = useState(false);
+  // One requestId per distinct form, so a retry or double click is idempotent (R27) while an edited form is a new request.
+  const attempt = useRef<{ key: string; requestId: string } | null>(null);
   const agents = panelAgents(selection, segments);
   const problem = started ? formProblem(questions, agents) : `Replica ${replicaIndex + 1} has not started yet.`;
   const form = { title, selection, questions };
@@ -60,7 +62,9 @@ export function PanelBuilder({ runGroupId, replicaIndex, started, segments, init
   };
   const run = async () => {
     setSubmitting(true);
-    const result = await createPanelAction(toCreatePanelBody(form, { runGroupId, replicaIndex, requestId: crypto.randomUUID() }));
+    const key = JSON.stringify(form);
+    if (attempt.current?.key !== key) attempt.current = { key, requestId: crypto.randomUUID() };
+    const result = await createPanelAction(toCreatePanelBody(form, { runGroupId, replicaIndex, requestId: attempt.current.requestId }));
     setSubmitting(false);
     if (result.ok) {
       notify.success(`Panel started · ≈ ${formatUsd(result.data.estimate.usd)}`);

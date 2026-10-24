@@ -48,6 +48,7 @@ function ScaleResult({ question, results, scope, segments, source, number }: Que
   const result = results.questions[question.id];
   const scale = question.scale;
   if (!result || !scale) return <NoAnswers number={number} question={question} />;
+  // Only the 5-point diverging chart can show one row per segment; the other charts always read All agents.
   const rows = scaleRows(result, scale, segments, scope);
   const points = scale.max - scale.min + 1;
   const base = summaryLine(result.overall);
@@ -64,15 +65,15 @@ function ScaleResult({ question, results, scope, segments, source, number }: Que
       />
     );
   }
-  const first = rows[0];
-  const bars: RankedBar[] = (first?.hist ?? []).map((value, index) => ({ id: String(scale.min + index), label: String(scale.min + index), value, tone: "single" }));
+  const overall = scaleRows(result, scale, segments, "all")[0];
+  const bars: RankedBar[] = (overall?.hist ?? []).map((value, index) => ({ id: String(scale.min + index), label: String(scale.min + index), value, tone: "single" }));
   const nps = scale.min === 0 && scale.max === NPS_MAX ? ` · NPS ${npsScore(result.overall.distribution) > 0 ? "+" : ""}${npsScore(result.overall.distribution)}` : "";
   return (
     <ChartFigure
       id={`fig-q-${question.id}`}
       figureLabel={`Question ${number}`}
       title={question.text}
-      subtitle={`${base}${nps}`}
+      subtitle={`All agents · ${base}${nps}`}
       source={source}
       summary={`${question.text} ${base}${nps}.`}
       table={shareTable(question.text, bars)}
@@ -126,7 +127,7 @@ function ChoiceResult({ question, results, source, number }: QuestionResultProps
       : [];
   if (bars.length === 0) return <NoAnswers number={number} question={question} />;
   const top = bars[0];
-  const subtitle = bestWorst ? "MaxDiff score, 0–100" : result ? summaryLine(result.overall) : "";
+  const subtitle = bestWorst ? "All agents · MaxDiff score, 0–100" : result ? `All agents · ${summaryLine(result.overall)}` : "";
   const unit = bestWorst ? "score" : "share";
   return (
     <ChartFigure

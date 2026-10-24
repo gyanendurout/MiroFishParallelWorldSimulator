@@ -14,6 +14,9 @@ export function YesNoBars({ rows }: Readonly<{ rows: readonly YesNoRow[] }>) {
             <span>{row.label}</span>
             <span className="readout text-xs text-muted-foreground">n = {row.n}</span>
           </span>
+          {row.yes + row.no === 0 ? (
+            <span className="text-sm text-muted-foreground">No yes/no answers mapped.</span>
+          ) : (
           <span className="flex h-7 gap-0.5 overflow-hidden rounded-md" role="img" aria-label={`${row.label}: ${formatPercent(row.yes)} yes, ${formatPercent(row.no)} no`}>
             <span className="flex items-center bg-world px-2 text-xs font-semibold text-world-foreground" style={{ flexGrow: row.yes * PERCENT }}>
               {row.yes >= 0.12 ? `Yes ${formatPercent(row.yes)}` : null}
@@ -22,6 +25,7 @@ export function YesNoBars({ rows }: Readonly<{ rows: readonly YesNoRow[] }>) {
               {row.no >= 0.12 ? `No ${formatPercent(row.no)}` : null}
             </span>
           </span>
+          )}
         </li>
       ))}
     </ul>

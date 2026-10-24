@@ -22,6 +22,7 @@ describe("panel builder (FR-INT-03, EN §18.2)", () => {
     expect(priceLadder(149, 299, 10)).toEqual({ ok: false, error: "Use at most 8 prices (raise the step)." });
     expect(priceLadder(149, 159, 10)).toEqual({ ok: false, error: "Use at least 3 prices (lower the step)." });
     expect(priceLadder(200, 100, 10).ok).toBe(false);
+    expect(priceLadder(1, 1.004, 0.001)).toEqual({ ok: false, error: "Use a step of at least $0.01." });
   });
 
   it("validates each card inline", () => {
