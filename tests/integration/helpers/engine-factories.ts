@@ -1,5 +1,5 @@
 // tests/integration/helpers/engine-factories.ts — grows task by task; helpers mirror Phase 3's commands and the jobs' step order (Phase 1's factories.ts stays for repository tests)
-import type { GroupEventInput, RunGroupRecord, RunRecord, ScenarioRecord, SeedRecord, WorldRecord } from "@/lib/db/repositories";
+import type { GroupEventInput, InterviewRecord, RunGroupRecord, RunRecord, ScenarioRecord, SeedRecord, WorldRecord } from "@/lib/db/repositories";
 import { agentsBatchStep } from "@/lib/engine/agents/build";
 import type { EngineContext } from "@/lib/engine/context";
 import {
@@ -9,12 +9,13 @@ import {
   knowledgeMergeStep,
   type MergeSummary,
 } from "@/lib/engine/knowledge/extract";
+import { resolvePanelAgents } from "@/lib/engine/interview/panel-steps";
 import { populationSpecStep } from "@/lib/engine/population/spec";
 import { finalizeWorldStep } from "@/lib/engine/population/world";
 import { eventMinute, roundForMinute, roundWindows } from "@/lib/engine/rounds/schedule";
 import { prepareSeed } from "@/lib/engine/scenarios/seeds";
 import { seedPostsStep, socialGraphStep } from "@/lib/engine/social-graph/steps";
-import type { ActorRole, EventAuthorKind, Platform, RunConfig, ScenarioSettings, ScenarioTemplate, WorldVars } from "@/lib/engine/schemas";
+import type { ActorRole, EventAuthorKind, PanelQuestion, PanelSelection, Platform, RunConfig, ScenarioSettings, ScenarioTemplate, WorldVars } from "@/lib/engine/schemas";
 import { scenarioTemplateDefaults } from "@/lib/templates";
 
 import { ESTIMATE, RUN_CONFIG } from "./factories";
@@ -149,5 +150,19 @@ export async function createRunGroup(ctx: EngineContext, input: { world: WorldRe
       baseSeed: input.baseSeed ?? scenario?.seed ?? 1000, replicas: config.replicas, autoReport: input.autoReport ?? false, estimate: ESTIMATE,
     },
     events: await eventRows(ctx, input.world, config, input.events ?? []), totalRounds: roundWindows(config.schedule).length, now: ctx.clock.now(),
+  });
+}
+
+/** Mirrors Phase 3's createPanel: resolve the agents, insert the queued panel interview and its status event. */
+export async function createPanel(ctx: EngineContext, input: { runId: string; runGroupId: string; selection: PanelSelection; questions: PanelQuestion[]; title?: string }): Promise<InterviewRecord> {
+  const run = await ctx.repos.runs.findById(input.runId);
+  const agentIds = await resolvePanelAgents(ctx, { runId: input.runId, selection: input.selection });
+  return ctx.repos.transaction(async (tx) => {
+    const row = await tx.interviews.insert({
+      scenarioId: run?.scenarioId ?? "", runGroupId: input.runGroupId, runId: input.runId, kind: "panel", status: "queued", agentId: null, title: input.title ?? "Price panel",
+      panel: { selection: input.selection, questions: input.questions, runId: input.runId, replicaIndex: run?.replicaIndex ?? 0 }, agentIds, promptVersion: "panel-answer@1", seed: run?.seed ?? 0,
+    });
+    await tx.jobEvents.appendStatus({ scenarioId: row.scenarioId, refType: "interview", refId: row.id, from: null, to: "queued" });
+    return row;
   });
 }
