@@ -43,9 +43,55 @@ function deleteMessage(error: ApiErr["error"]): string {
 
 type RenameProps = Readonly<{ id: string; title: string; onClose: () => void }>;
 
-function RenameDialog({ id, title, onClose }: RenameProps) {
+type RenameFieldsProps = Readonly<{
+  draft: string;
+  onDraft: (value: string) => void;
+  description: string;
+  onDescription: (value: string) => void;
+}>;
+
+/**
+ * Title and an optional new description. The summary DTO carries no description to prefill (R2), so the field
+ * says it replaces the current one; left empty, the stored description is kept.
+ */
+function RenameFields({ draft, onDraft, description, onDescription }: RenameFieldsProps) {
   const titleId = useId();
   const descriptionId = useId();
+  return (
+    <>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor={titleId} className="text-sm font-medium">
+          Title
+        </label>
+        <Input
+          id={titleId}
+          value={draft}
+          maxLength={TITLE_MAX}
+          required
+          aria-invalid={draft.trim().length === 0 || undefined}
+          onChange={(event) => onDraft(event.target.value)}
+        />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor={descriptionId} className="text-sm font-medium">
+          New description{" "}
+          <span className="font-normal text-muted-foreground">
+            (optional; replaces the current one, empty keeps it)
+          </span>
+        </label>
+        <Textarea
+          id={descriptionId}
+          value={description}
+          maxLength={DESCRIPTION_MAX}
+          rows={3}
+          onChange={(event) => onDescription(event.target.value)}
+        />
+      </div>
+    </>
+  );
+}
+
+function RenameDialog({ id, title, onClose }: RenameProps) {
   const [draft, setDraft] = useState(title);
   const [description, setDescription] = useState("");
   const [pending, setPending] = useState(false);
@@ -69,31 +115,12 @@ function RenameDialog({ id, title, onClose }: RenameProps) {
           The title shows on cards and in the trail; the question stays as it is.
         </DialogDescription>
       </DialogHeader>
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor={titleId} className="text-sm font-medium">
-          Title
-        </label>
-        <Input
-          id={titleId}
-          value={draft}
-          maxLength={TITLE_MAX}
-          required
-          aria-invalid={blank || undefined}
-          onChange={(event) => setDraft(event.target.value)}
-        />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor={descriptionId} className="text-sm font-medium">
-          Description <span className="font-normal text-muted-foreground">(optional)</span>
-        </label>
-        <Textarea
-          id={descriptionId}
-          value={description}
-          maxLength={DESCRIPTION_MAX}
-          rows={3}
-          onChange={(event) => setDescription(event.target.value)}
-        />
-      </div>
+      <RenameFields
+        draft={draft}
+        onDraft={setDraft}
+        description={description}
+        onDescription={setDescription}
+      />
       <DialogFooter>
         <Button type="button" variant="secondary" onClick={onClose} disabled={pending}>
           Keep current title

@@ -93,6 +93,21 @@ function StepBody({ props, state, dispatch, headingRef, questionLocked }: StepBo
   );
 }
 
+type HeaderProps = Readonly<{ step: number; scenarioId: string | null; restoredAt: string | null }>;
+
+/** Stepper (completed steps link back once the draft exists, PD-24) and the draft-restore line. */
+function WizardHeader({ step, scenarioId, restoredAt }: HeaderProps) {
+  const hrefFor = scenarioId
+    ? (index: number) => `/scenarios/new?draft=${scenarioId}&step=${index + 1}`
+    : undefined;
+  return (
+    <div className="flex flex-col gap-3">
+      <Stepper steps={WIZARD_STEPS} current={step} hrefFor={hrefFor} />
+      {restoredAt ? <RestoredNote at={restoredAt} /> : null}
+    </div>
+  );
+}
+
 /** UI §6.2: three steps; the draft exists after step 1 (FR-SCN-03); Back/Next keep input; autosave every 800 ms. */
 export function ScenarioWizard(props: ScenarioWizardProps) {
   const [state, dispatch] = useReducer(wizardReducer, props.initial);
@@ -104,7 +119,6 @@ export function ScenarioWizard(props: ScenarioWizardProps) {
     state,
     dispatch,
     headingRef,
-    initialStep: props.initial.step,
     seedCount: props.seedSummary.count,
     saveNow,
     startExtraction: props.startExtraction,
@@ -112,14 +126,7 @@ export function ScenarioWizard(props: ScenarioWizardProps) {
   const id = state.scenarioId;
   return (
     <div className="flex flex-col gap-8 pb-36 md:pb-28">
-      <div className="flex flex-col gap-3">
-        <Stepper
-          steps={WIZARD_STEPS}
-          current={state.step}
-          hrefFor={id ? (index) => `/scenarios/new?draft=${id}&step=${index + 1}` : undefined}
-        />
-        {restoredAt ? <RestoredNote at={restoredAt} /> : null}
-      </div>
+      <WizardHeader step={state.step} scenarioId={id} restoredAt={restoredAt} />
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-12">
         <div className="flex max-w-[40rem] min-w-0 flex-col gap-8">
           <StepBody {...{ props, state, dispatch, headingRef, questionLocked }} />

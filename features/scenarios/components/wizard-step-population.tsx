@@ -44,6 +44,7 @@ function WorldSize({ state, dispatch }: Pick<PopulationStepProps, "state" | "dis
         max={POPULATION.max}
         step={POPULATION.step}
         value={state.populationSize}
+        aria-valuetext={`${state.populationSize} agents`}
         onChange={(event) =>
           dispatch({ type: "populationSize", value: Number(event.target.value) })
         }

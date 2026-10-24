@@ -184,6 +184,35 @@ export function autosavePatch(
   };
 }
 
+/** The editable bar's floor (components/charts/segment-shares MIN_SHARE); a new row starts there. */
+const NEW_SEGMENT_SHARE = 3;
+
+/** Adds an empty row whose share comes out of the largest segment, so the total stays where it was. */
+export function withNewSegment(segments: readonly UserSegment[], key: string): UserSegment[] {
+  const largest = segments.reduce<UserSegment | null>(
+    (best, segment) => (best === null || segment.share > best.share ? segment : best),
+    null,
+  );
+  const shrunk = segments.map((segment) =>
+    segment === largest ? { ...segment, share: segment.share - NEW_SEGMENT_SHARE } : segment,
+  );
+  const share = largest ? NEW_SEGMENT_SHARE : PERCENT;
+  return [...shrunk, { key, name: "", share, description: "" }];
+}
+
+/** Inline errors for one own-segment row; a description is judged only once something was typed. */
+export function userSegmentFieldErrors(
+  segment: UserSegment,
+): Readonly<{ name?: string; description?: string }> {
+  const description = segment.description.trim();
+  return {
+    ...(segment.name.trim() ? {} : { name: "Name this segment." }),
+    ...(description.length > 0 && description.length < SEGMENT_DESCRIPTION_MIN
+      ? { description: "At least 20 characters." }
+      : {}),
+  };
+}
+
 const LAST_STEP: WizardStep = 2;
 
 /** `?step=` is 1-based in the URL (PD-24); anything else starts at the first step. */

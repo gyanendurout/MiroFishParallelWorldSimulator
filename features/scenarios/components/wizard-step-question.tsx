@@ -4,7 +4,6 @@ import { CircleAlertIcon } from "lucide-react";
 import { useId, useState, type Dispatch, type Ref } from "react";
 
 import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
 
 import type { TemplateCardModel } from "../template-model";
 import { QUESTION_MAX, questionError, type WizardAction, type WizardState } from "../wizard-model";
@@ -58,22 +57,34 @@ function QuestionField({ state, dispatch, examples, locked }: QuestionFieldProps
         </p>
       ) : null}
       {examples.length && !locked ? (
-        <ul aria-label="Example questions" className="flex flex-wrap gap-2 pt-1">
-          {examples.map((example) => (
-            <li key={example}>
-              <button
-                type="button"
-                onClick={() => dispatch({ type: "question", value: example })}
-                className="min-h-8 rounded-full border border-border bg-card px-3 py-1 text-left text-sm text-ink-2 transition-colors duration-(--dur-2) hover:border-border-strong hover:text-foreground pointer-coarse:min-h-11"
-              >
-                <span className="text-muted-foreground">Try: </span>
-                <span className="font-serif italic">“{example}”</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <ExampleChips
+          examples={examples}
+          onPick={(value) => dispatch({ type: "question", value })}
+        />
       ) : null}
     </div>
+  );
+}
+
+type ChipsProps = Readonly<{ examples: readonly string[]; onPick: (example: string) => void }>;
+
+/** "Try: …" chips that fill the question with one of the worked examples. */
+function ExampleChips({ examples, onPick }: ChipsProps) {
+  return (
+    <ul aria-label="Example questions" className="flex flex-wrap gap-2 pt-1">
+      {examples.map((example) => (
+        <li key={example}>
+          <button
+            type="button"
+            onClick={() => onPick(example)}
+            className="min-h-8 rounded-full border border-border bg-card px-3 py-1 text-left text-sm text-ink-2 transition-colors duration-(--dur-2) hover:border-border-strong hover:text-foreground pointer-coarse:min-h-11"
+          >
+            <span className="text-muted-foreground">Try: </span>
+            <span className="font-serif italic">“{example}”</span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -100,7 +111,7 @@ export function WizardStepQuestion(props: QuestionStepProps) {
           role="radiogroup"
           aria-labelledby={templateLabelId}
           aria-disabled={locked || undefined}
-          className={cn("grid gap-4 md:grid-cols-2", locked && "pointer-events-none opacity-60")}
+          className="grid gap-4 md:grid-cols-2"
         >
           {templates.map((template) => (
             <TemplateCard
@@ -109,6 +120,7 @@ export function WizardStepQuestion(props: QuestionStepProps) {
               mode="radio"
               checked={state.template === template.id}
               onSelect={(id) => dispatch({ type: "template", value: id })}
+              disabled={locked}
             />
           ))}
         </div>

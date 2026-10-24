@@ -111,28 +111,38 @@ export function SegmentBarEditor({ segments, onChange, label }: EditorProps) {
           />
         ))}
       </div>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <ul className="flex flex-wrap gap-x-4 gap-y-1">
-          {segments.map((segment) => (
-            <li key={segment.key}>
-              <SegmentChip
-                name={segment.name}
-                slot={segment.slot}
-                share={segment.share / PERCENT}
-                shape="rect"
-              />
-            </li>
-          ))}
-        </ul>
-        <p
-          className={cn(
-            "readout text-sm",
-            total === PERCENT ? "text-muted-foreground" : "text-warning-ink",
-          )}
-        >
-          Total {total}%
-        </p>
-      </div>
+      <Legend segments={segments} total={total} />
+    </div>
+  );
+}
+
+/** PD-25: names and shares under the bar, never inside slices; the total turns warning-ink off 100%. */
+function Legend({
+  segments,
+  total,
+}: Readonly<{ segments: readonly EditableSegment[]; total: number }>) {
+  return (
+    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+      <ul className="flex flex-wrap gap-x-4 gap-y-1">
+        {segments.map((segment) => (
+          <li key={segment.key}>
+            <SegmentChip
+              name={segment.name}
+              slot={segment.slot}
+              share={segment.share / PERCENT}
+              shape="rect"
+            />
+          </li>
+        ))}
+      </ul>
+      <p
+        className={cn(
+          "readout text-sm",
+          total === PERCENT ? "text-muted-foreground" : "text-warning-ink",
+        )}
+      >
+        Total {total}%
+      </p>
     </div>
   );
 }

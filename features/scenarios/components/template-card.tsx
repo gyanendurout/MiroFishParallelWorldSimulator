@@ -30,7 +30,14 @@ const CARD =
 
 type TemplateCardProps = Readonly<
   | { model: TemplateCardModel; mode: "link" }
-  | { model: TemplateCardModel; mode: "radio"; checked: boolean; onSelect: (id: string) => void }
+  | {
+      model: TemplateCardModel;
+      mode: "radio";
+      checked: boolean;
+      onSelect: (id: string) => void;
+      /** Locked after a world exists (R4 locked_after_world): not selectable by pointer or keyboard. */
+      disabled?: boolean;
+    }
 >;
 
 /** UI §5.2: on `/` a link to the wizard; in the wizard a radio card (2 px signal border + wash + check when selected). */
@@ -45,12 +52,12 @@ export function TemplateCard(props: TemplateCardProps) {
       </Link>
     );
   }
-  const { model, checked, onSelect } = props;
+  const { model, checked, onSelect, disabled = false } = props;
   return (
     <label
       className={cn(
         CARD,
-        "cursor-pointer has-checked:border-primary has-checked:bg-signal-wash has-checked:shadow-[inset_0_0_0_1px_var(--primary)] has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring",
+        "cursor-pointer has-checked:border-primary has-checked:bg-signal-wash has-checked:shadow-[inset_0_0_0_1px_var(--primary)] has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring has-disabled:cursor-not-allowed has-disabled:opacity-60",
       )}
     >
       <input
@@ -59,6 +66,7 @@ export function TemplateCard(props: TemplateCardProps) {
         value={model.id}
         checked={checked}
         onChange={() => onSelect(model.id)}
+        disabled={disabled}
         className="sr-only"
       />
       {checked ? (

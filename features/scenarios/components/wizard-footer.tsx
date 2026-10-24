@@ -51,7 +51,7 @@ function BackControl({
 
 /**
  * UI §5.2 / §6.2 sticky footer: Back left; the reason Next is disabled, Save draft and the step's primary right. The
- * primary is named for the next step and points at the blocker with aria-describedby while disabled.
+ * primary is named for the next step; while blocked it stays focusable (aria-disabled) and is described by the reason.
  */
 export function WizardFooter(props: WizardFooterProps) {
   const { step, blocker, savedAt, pending } = props;
@@ -61,14 +61,15 @@ export function WizardFooter(props: WizardFooterProps) {
       <div className="mx-auto flex max-w-page flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <BackControl step={step} confirmDiscard={props.confirmDiscard} onBack={props.onBack} />
         <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-3 gap-y-2">
-          {blocker ? (
-            <p
-              id={blockerId}
-              className="min-w-0 text-sm text-muted-foreground max-md:basis-full max-md:text-right"
-            >
-              {blocker}
-            </p>
-          ) : savedAt ? (
+          {/* Always rendered, so the reason is announced when it changes (role=status is polite). */}
+          <p
+            id={blockerId}
+            role="status"
+            className="min-w-0 text-sm text-muted-foreground empty:hidden max-md:basis-full max-md:text-right"
+          >
+            {blocker ?? ""}
+          </p>
+          {blocker === null && savedAt ? (
             <p
               className="readout text-xs text-muted-foreground max-md:hidden"
               suppressHydrationWarning
@@ -89,6 +90,8 @@ export function WizardFooter(props: WizardFooterProps) {
           <Button
             variant="primary"
             disabled={blocker !== null}
+            // Stays in the tab order (aria-disabled) so its aria-describedby reason can be heard.
+            focusableWhenDisabled
             loading={pending}
             aria-describedby={blocker ? blockerId : undefined}
             icon={step < LAST_STEP ? <ArrowRightIcon aria-hidden /> : undefined}

@@ -64,7 +64,11 @@ export function SeedsSection() {
           seeds={[SAMPLE, LINK]}
           reading={["press-release.docx"]}
           failures={[
-            { name: "tool.exe", reason: "Unsupported file type. Use PDF, DOCX, TXT or MD." },
+            {
+              id: "fx-fail-1",
+              name: "tool.exe",
+              reason: "Unsupported file type. Use PDF, DOCX, TXT or MD.",
+            },
           ]}
           onRemove={async () => undefined}
           onDismissFailure={noop}

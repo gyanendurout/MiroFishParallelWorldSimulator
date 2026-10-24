@@ -42,7 +42,10 @@ function UploadWell({ dragging, disabled, onBrowse, onDragState, onDrop }: WellP
       onClick={onBrowse}
       onDragOver={over}
       onDragEnter={over}
-      onDragLeave={() => onDragState(0)}
+      onDragLeave={(event) => {
+        // Moving onto the icon or text inside the well fires dragleave too; only leaving the well resets it.
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onDragState(0);
+      }}
       onDrop={(event) => {
         event.preventDefault();
         onDragState(0);
@@ -124,10 +127,10 @@ export function SeedDropzone(props: SeedDropzoneProps) {
       <TabsContent value="upload">
         <UploadPanel {...props} />
       </TabsContent>
-      <TabsContent value="link">
+      <TabsContent value="link" keepMounted>
         <SeedUrlForm scenarioId={props.scenarioId} onAdded={props.onAdded} />
       </TabsContent>
-      <TabsContent value="paste">
+      <TabsContent value="paste" keepMounted>
         <SeedTextForm scenarioId={props.scenarioId} onAdded={props.onAdded} />
       </TabsContent>
     </Tabs>

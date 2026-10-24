@@ -44,14 +44,18 @@ export function useAutosave(state: WizardState, dispatch: Dispatch<WizardAction>
     latest.current = state;
   });
 
+  const sequence = useRef(0);
   const saveNow = useCallback(async (): Promise<boolean> => {
     const current = latest.current;
     if (!current.scenarioId) return false;
     const key = saveKey(current);
+    const mine = ++sequence.current;
     const result = await updateScenarioAction(
       current.scenarioId,
       autosavePatch(current, { questionLocked }),
     );
+    // A newer save started while this one was in flight: its answer, not this one, describes the draft.
+    if (mine !== sequence.current) return result.ok;
     if (!result.ok) {
       if (isLockedConflict(result.error)) setQuestionLocked(true);
       else notify.error(`Couldn’t save the draft: ${result.error.message}`);

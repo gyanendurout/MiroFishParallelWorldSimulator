@@ -266,19 +266,25 @@ function renderAxes({ unit, values, xDomain, xTicks, fixedDomain }: AxesInput) {
 }
 
 /** Lines on simulated time: fixed x domain, a dot at every round end, median line + 10% wash band, event flags, playhead. */
-export function TrajectoryChart(props: TrajectoryChartProps) {
-  const { series, unit, formatX, height = 280, bands = "auto" } = props;
-  const animate = !usePrefersReducedMotion();
+/** Measured width → compact mode, which series keep end labels, the right margin and the thinned x ticks. */
+function useTrajectoryLayout({ series, unit, xDomain, xTicks }: TrajectoryChartProps) {
   const [sizeRef, width] = useElementWidth<HTMLDivElement>();
   const compact = width > 0 && width < COMPACT_BELOW_PX;
   const merged = mergeSeriesRows(series);
   // With no data Recharts draws no axes; two empty rows at the domain ends keep the real axes (UI §7.3 empty state).
-  const rows = merged.length > 0 ? merged : [{ x: props.xDomain[0] }, { x: props.xDomain[1] }];
+  const rows = merged.length > 0 ? merged : [{ x: xDomain[0] }, { x: xDomain[1] }];
   const labelled = labelledSeries(series);
   const hasLabels = labelled.length > 0;
   const right = hasLabels && !compact ? endLabelMargin(labelled, unit) : UNLABELLED_RIGHT_MARGIN;
   const plotWidth = Math.max(0, width - Y_AXIS_WIDTH - right);
-  const xTicks = thinTicksToFit(props.xTicks, props.xDomain, plotWidth, MIN_TICK_GAP_PX);
+  const ticks = thinTicksToFit(xTicks, xDomain, plotWidth, MIN_TICK_GAP_PX);
+  return { sizeRef, compact, rows, labelled, hasLabels, right, xTicks: ticks };
+}
+
+export function TrajectoryChart(props: TrajectoryChartProps) {
+  const { series, unit, formatX, height = 280, bands = "auto" } = props;
+  const animate = !usePrefersReducedMotion();
+  const { sizeRef, compact, rows, labelled, hasLabels, right, xTicks } = useTrajectoryLayout(props);
   return (
     <div ref={sizeRef} className="h-full w-full">
       <ResponsiveContainer width="100%" height={height}>

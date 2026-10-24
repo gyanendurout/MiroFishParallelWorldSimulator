@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type Dispatch, type RefObject } from "react";
 
 import { notify } from "@/components/shared/notify";
@@ -9,6 +9,7 @@ import type { ApiResult } from "../contract-stub";
 // Contract stub: switch to "../actions" when Lane B T3.2 lands (T4.7.5 at the latest).
 import { createScenarioAction, updateScenarioAction } from "../stub-actions";
 import {
+  stepFromParam,
   toSettingsPatch,
   type WizardAction,
   type WizardState,
@@ -24,7 +25,6 @@ type FlowInput = Readonly<{
   state: WizardState;
   dispatch: Dispatch<WizardAction>;
   headingRef: RefObject<HTMLHeadingElement | null>;
-  initialStep: WizardStep;
   seedCount: number;
   saveNow: () => Promise<boolean>;
   startExtraction: StartExtraction;
@@ -33,8 +33,18 @@ type FlowInput = Readonly<{
 const draftUrl = (id: string, step: WizardStep): string =>
   `/scenarios/new?draft=${id}&step=${step + 1}`;
 
-/** Focus moves to the step heading on every step change after the first render (no slide, UI §6.2). */
-function useStepFocus(step: WizardStep, headingRef: RefObject<HTMLHeadingElement | null>) {
+/**
+ * Focus moves to the step heading on every step change after the first render (no slide, UI §6.2). A completed
+ * step's Stepper link changes ?step=; it is read from the client URL, which our own replace() updates at once, so a
+ * late server render can never pull the wizard back a step.
+ */
+function useStepSync(
+  step: WizardStep,
+  headingRef: RefObject<HTMLHeadingElement | null>,
+  dispatch: Dispatch<WizardAction>,
+) {
+  const urlStep = stepFromParam(useSearchParams().get("step") ?? undefined);
+  useEffect(() => dispatch({ type: "go", step: urlStep }), [dispatch, urlStep]);
   // Compare with the last step rather than a "mounted" flag: Strict Mode runs effects twice on mount.
   const shown = useRef(step);
   useEffect(() => {
@@ -62,14 +72,12 @@ async function saveQuestion(state: WizardState, requestId: string) {
 
 /** Wizard navigation: Back/Next keep input, the URL carries `?draft&step` (PD-24), Create starts reading seeds. */
 export function useWizardFlow(input: FlowInput) {
-  const { state, dispatch, headingRef, initialStep, seedCount, saveNow, startExtraction } = input;
+  const { state, dispatch, headingRef, seedCount, saveNow, startExtraction } = input;
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [requestId] = useState(() => crypto.randomUUID());
-  useStepFocus(state.step, headingRef);
-  // A completed step's Stepper link changes ?step= on the server render; follow it.
-  useEffect(() => dispatch({ type: "go", step: initialStep }), [dispatch, initialStep]);
+  useStepSync(state.step, headingRef, dispatch);
 
   const go = (step: WizardStep, id = state.scenarioId) => {
     dispatch({ type: "go", step });

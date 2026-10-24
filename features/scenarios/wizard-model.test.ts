@@ -8,6 +8,8 @@ import {
   stateFromScenario,
   stepFromParam,
   toSettingsPatch,
+  userSegmentFieldErrors,
+  withNewSegment,
   wizardReducer,
   type UserSegment,
   type WizardState,
@@ -248,5 +250,29 @@ describe("restoring a draft (PD-24)", () => {
 
     expect(state.preset).toBe("custom");
     expect(state.userSegments.map((s) => [s.key, s.name])).toEqual([["seg-1", "Club"]]);
+  });
+});
+
+describe("withNewSegment", () => {
+  it("takes the new row's 3% from the largest segment, so the total stays 100", () => {
+    const next = withNewSegment(
+      [segment("A", 40), segment("B", 30), segment("C", 20), segment("D", 10)],
+      "k",
+    );
+
+    expect(next.map((s) => s.share)).toEqual([37, 30, 20, 10, 3]);
+    expect(next.at(-1)).toMatchObject({ key: "k", name: "", description: "" });
+  });
+});
+
+describe("userSegmentFieldErrors (inline, per field)", () => {
+  it("flags a blank name and a short description that has been typed", () => {
+    expect(userSegmentFieldErrors({ ...segment("A", 25), name: " " })).toEqual({
+      name: "Name this segment.",
+    });
+    expect(userSegmentFieldErrors({ ...segment("A", 25), description: "too short" })).toEqual({
+      description: "At least 20 characters.",
+    });
+    expect(userSegmentFieldErrors({ ...segment("A", 25), description: "" })).toEqual({});
   });
 });

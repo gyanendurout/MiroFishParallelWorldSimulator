@@ -20,13 +20,21 @@ describe("uploadSeedFiles (R6 multipart)", () => {
   });
 
   it("turns a non-envelope answer or a network failure into a safe error", async () => {
-    const html = vi.fn().mockResolvedValue(new Response("<html>", { status: 404 }));
+    const html = vi.fn().mockResolvedValue(new Response("<html>", { status: 502 }));
     const offline = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
 
     expect(await uploadSeedFiles("s1", [file], html)).toMatchObject({
       ok: false,
-      error: { code: "INTERNAL" },
+      error: { code: "INTERNAL", message: expect.stringContaining("Couldn’t upload") },
     });
     expect(await uploadSeedFiles("s1", [file], offline)).toMatchObject({ ok: false });
+  });
+
+  it("says uploads are not available while the R6 route is missing (contract stub)", async () => {
+    const missing = vi.fn().mockResolvedValue(new Response("<html>", { status: 404 }));
+
+    expect(await uploadSeedFiles("s1", [file], missing)).toMatchObject({
+      error: { message: "Uploading files isn’t available yet. Paste the text instead." },
+    });
   });
 });

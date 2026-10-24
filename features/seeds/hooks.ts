@@ -5,6 +5,10 @@ import { useState } from "react";
 import type { AddSeedsResult, ApiResult } from "./contract-stub";
 
 const UPLOAD_FAILED = "Couldn’t upload the files. Try again, or paste the text instead.";
+// Contract stub (T4.7.5): R6 is Lane B T3.2 and not on main yet, so its route answers a plain 404. Drop this branch
+// with the other stubs once the route exists; a real 404 then carries the JSON envelope (NOT_FOUND).
+const UPLOAD_UNAVAILABLE = "Uploading files isn’t available yet. Paste the text instead.";
+const HTTP_NOT_FOUND = 404;
 
 function isEnvelope(body: unknown): body is ApiResult<AddSeedsResult> {
   return typeof body === "object" && body !== null && "ok" in body;
@@ -25,7 +29,8 @@ export async function uploadSeedFiles(
     });
     const body: unknown = await response.json().catch(() => null);
     if (isEnvelope(body)) return body;
-    return { ok: false, error: { code: "INTERNAL", message: UPLOAD_FAILED } };
+    const message = response.status === HTTP_NOT_FOUND ? UPLOAD_UNAVAILABLE : UPLOAD_FAILED;
+    return { ok: false, error: { code: "INTERNAL", message } };
   } catch {
     // Network failure: the request never reached the server, so there is nothing more to report.
     return { ok: false, error: { code: "INTERNAL", message: UPLOAD_FAILED } };

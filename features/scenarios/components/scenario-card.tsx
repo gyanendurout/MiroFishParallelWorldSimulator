@@ -17,6 +17,28 @@ type ScenarioCardProps = Readonly<{
 
 const INDEX_DIGITS = 2;
 
+/** Kicker (index + template) on the left; status pill and menu above the stretched link on the right. */
+function CardTop({ model, index, menu }: Omit<ScenarioCardProps, "featured">) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="flex min-w-0 items-baseline gap-2 kicker">
+        {index ? (
+          <span className="shrink-0 readout text-muted-foreground tabular-nums">
+            {String(index).padStart(INDEX_DIGITS, "0")}
+          </span>
+        ) : null}
+        <span className="truncate">
+          {model.isExample ? `Example · ${model.templateLabel}` : model.templateLabel}
+        </span>
+      </span>
+      <span className="relative z-10 flex shrink-0 items-center gap-1">
+        <StatusPill status={model.pill} label={model.pillLabel} />
+        {menu}
+      </span>
+    </div>
+  );
+}
+
 /**
  * UI §5.2: stretched-link card (one <a>), question in serif (clamped, full text in title), menu as a sibling button.
  * The link's own outline is suppressed because the whole card shows the ring via has-[a:focus-visible].
@@ -29,22 +51,7 @@ export function ScenarioCard({ model, index, featured = false, menu }: ScenarioC
         featured && "md:col-span-2 md:px-8 md:pt-6 md:pb-7",
       )}
     >
-      <div className="flex items-center justify-between gap-3">
-        <span className="flex min-w-0 items-baseline gap-2 kicker">
-          {index ? (
-            <span className="shrink-0 readout text-muted-foreground tabular-nums">
-              {String(index).padStart(INDEX_DIGITS, "0")}
-            </span>
-          ) : null}
-          <span className="truncate">
-            {model.isExample ? `Example · ${model.templateLabel}` : model.templateLabel}
-          </span>
-        </span>
-        <span className="relative z-10 flex shrink-0 items-center gap-1">
-          <StatusPill status={model.pill} label={model.pillLabel} />
-          {menu}
-        </span>
-      </div>
+      <CardTop model={model} index={index} menu={menu} />
       <h2
         title={model.question}
         className={cn(

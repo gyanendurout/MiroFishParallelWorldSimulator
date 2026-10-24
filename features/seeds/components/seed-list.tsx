@@ -32,12 +32,15 @@ const KIND_ICONS: Readonly<Record<SeedDto["kind"], LucideIcon>> = {
   text: StickyNoteIcon,
 };
 
+/** A rejected file with its own id, so the same name failing twice gives two rows and Dismiss removes one. */
+export type SeedFailure = RejectedFile & Readonly<{ id: string }>;
+
 export type SeedListProps = Readonly<{
   seeds: readonly SeedDto[];
   reading: readonly string[];
-  failures: readonly RejectedFile[];
+  failures: readonly SeedFailure[];
   onRemove: (seedId: string) => Promise<void>;
-  onDismissFailure: (name: string) => void;
+  onDismissFailure: (id: string) => void;
 }>;
 
 function Row({
@@ -117,59 +120,75 @@ function ReadyRow({
   );
 }
 
-/** UI §5.3 SeedList: Reading (spinner) · Ready (check + words) · Failed (x + reason); a polite live region. */
-export function SeedList({ seeds, reading, failures, onRemove, onDismissFailure }: SeedListProps) {
-  if (seeds.length + reading.length + failures.length === 0) {
-    return (
-      <p className="rounded-lg border border-border bg-card px-5 py-4 text-sm text-muted-foreground">
-        No seeds yet. Seeds are the facts your world starts from: product sheets, press releases,
-        community threads.
-      </p>
-    );
-  }
+function ReadingRow({ name }: { readonly name: string }) {
   return (
-    <ul
-      aria-label="Seeds"
-      aria-live="polite"
-      className="rounded-lg border border-border bg-card px-5 shadow-sheet"
-    >
-      {seeds.map((seed) => (
-        <ReadyRow key={seed.id} seed={seed} onRemove={onRemove} />
-      ))}
-      {reading.map((name) => (
-        <Row
-          key={`reading-${name}`}
-          icon={<FileTextIcon aria-hidden className="size-5" />}
-          title={name}
-          meta="Uploading"
-          status={
-            <span className="inline-flex items-center gap-1 text-world-ink">
-              <LoaderCircleIcon aria-hidden className="size-4 motion-safe:animate-spin" />
-              Reading
-            </span>
-          }
-          actions={null}
-        />
-      ))}
-      {failures.map((failure) => (
-        <Row
-          key={`failed-${failure.name}`}
-          icon={<FileTextIcon aria-hidden className="size-5" />}
-          title={failure.name}
-          meta={<span className="text-destructive">{failure.reason}</span>}
-          status={
-            <span className="inline-flex items-center gap-1 text-destructive">
-              <XIcon aria-hidden className="size-4" />
-              Failed
-            </span>
-          }
-          actions={
-            <Button variant="ghost" size="sm" onClick={() => onDismissFailure(failure.name)}>
-              Dismiss
-            </Button>
-          }
-        />
-      ))}
-    </ul>
+    <Row
+      icon={<FileTextIcon aria-hidden className="size-5" />}
+      title={name}
+      meta="Uploading"
+      status={
+        <span className="inline-flex items-center gap-1 text-world-ink">
+          <LoaderCircleIcon aria-hidden className="size-4 motion-safe:animate-spin" />
+          Reading
+        </span>
+      }
+      actions={null}
+    />
+  );
+}
+
+type FailedRowProps = Readonly<{ failure: SeedFailure; onDismiss: (id: string) => void }>;
+
+function FailedRow({ failure, onDismiss }: FailedRowProps) {
+  return (
+    <Row
+      icon={<FileTextIcon aria-hidden className="size-5" />}
+      title={failure.name}
+      meta={<span className="text-destructive">{failure.reason}</span>}
+      status={
+        <span className="inline-flex items-center gap-1 text-destructive">
+          <XIcon aria-hidden className="size-4" />
+          Failed
+        </span>
+      }
+      actions={
+        <Button variant="ghost" size="sm" onClick={() => onDismiss(failure.id)}>
+          Dismiss
+        </Button>
+      }
+    />
+  );
+}
+
+/**
+ * UI §5.3 SeedList: Reading (spinner) · Ready (check + words) · Failed (x + reason). The polite live region wraps
+ * the empty line and the list alike, so it exists before the first seed arrives and that seed is announced.
+ */
+export function SeedList({ seeds, reading, failures, onRemove, onDismissFailure }: SeedListProps) {
+  const isEmpty = seeds.length + reading.length + failures.length === 0;
+  return (
+    <div aria-live="polite">
+      {isEmpty ? (
+        <p className="rounded-lg border border-border bg-card px-5 py-4 text-sm text-muted-foreground">
+          No seeds yet. Seeds are the facts your world starts from: product sheets, press releases,
+          community threads.
+        </p>
+      ) : (
+        <ul
+          aria-label="Seeds"
+          className="rounded-lg border border-border bg-card px-5 shadow-sheet"
+        >
+          {seeds.map((seed) => (
+            <ReadyRow key={seed.id} seed={seed} onRemove={onRemove} />
+          ))}
+          {reading.map((name, index) => (
+            <ReadingRow key={`reading-${index}-${name}`} name={name} />
+          ))}
+          {failures.map((failure) => (
+            <FailedRow key={failure.id} failure={failure} onDismiss={onDismissFailure} />
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

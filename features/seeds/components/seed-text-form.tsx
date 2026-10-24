@@ -20,11 +20,8 @@ type SeedTextFormProps = Readonly<{
   onAdded: (seeds: readonly SeedDto[]) => void;
 }>;
 
-/** Paste tab: title + text with a live word count; under 50 characters the reason shows instead of a request. */
-export function SeedTextForm({ scenarioId, onAdded }: SeedTextFormProps) {
-  const titleId = useId();
-  const textId = useId();
-  const errorId = useId();
+/** Form state and submit: validate locally, then add through the action; the form clears on success. */
+function useTextSeedForm({ scenarioId, onAdded }: SeedTextFormProps) {
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -45,6 +42,15 @@ export function SeedTextForm({ scenarioId, onAdded }: SeedTextFormProps) {
     setText("");
     onAdded(result.data.seeds);
   };
+  return { title, setTitle, text, setText, error, pending, submit };
+}
+
+/** Paste tab: title + text with a live word count; under 50 characters the reason shows instead of a request. */
+export function SeedTextForm(props: SeedTextFormProps) {
+  const titleId = useId();
+  const textId = useId();
+  const errorId = useId();
+  const { title, setTitle, text, setText, error, pending, submit } = useTextSeedForm(props);
   return (
     <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-4" noValidate>
       <div className="flex flex-col gap-1.5">
