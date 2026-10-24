@@ -10,7 +10,7 @@ import {
 } from "@/lib/db/repositories";
 import { prepareSeed, type PreparedSeed, type SeedSource } from "@/lib/engine";
 import { toSeedDto, type SeedDto } from "@/lib/engine/schemas/dto";
-import { AppError, InvalidStateError } from "@/lib/utils/errors";
+import { AppError, InvalidStateError, LimitExceededError } from "@/lib/utils/errors";
 
 export type SeedRejection = {
   readonly filename: string;
@@ -81,13 +81,27 @@ const rejection = (outcome: {
   error: { code: outcome.error.code, message: outcome.error.message },
 });
 
+/** R6 pre-check, run before the route reads the body: the scenario exists and is not extracting. */
+export async function assertCanAddSeeds(scenarioId: string): Promise<void> {
+  const repos = await getRepositories();
+  assertNotIngesting(await requireRow(repos.scenarios.findById(scenarioId), "Scenario"));
+}
+
 /** R6 — sequential so caps stay exact; when every source is rejected the request fails with the first error. */
 export async function addSeeds(
   scenarioId: string,
   sources: readonly SeedSource[],
 ): Promise<AddSeedsResult> {
   const repos = await getRepositories();
-  assertNotIngesting(await requireRow(repos.scenarios.findById(scenarioId), "Scenario"));
+  await assertCanAddSeeds(scenarioId);
+  const maxSeeds = getEnv().MAX_SEEDS;
+  if (sources.length > maxSeeds) {
+    throw new LimitExceededError(`A scenario can have at most ${maxSeeds} seeds.`, {
+      limit: "MAX_SEEDS",
+      max: maxSeeds,
+      actual: sources.length,
+    });
+  }
   const outcomes: Outcome[] = [];
   for (const source of sources) outcomes.push(await addOne(repos, scenarioId, source));
   const failures = outcomes.flatMap((outcome) => ("error" in outcome ? [outcome] : []));

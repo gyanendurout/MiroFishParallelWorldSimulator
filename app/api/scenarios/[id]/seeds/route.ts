@@ -1,4 +1,4 @@
-import { addSeeds } from "@/features/seeds/commands";
+import { addSeeds, assertCanAddSeeds } from "@/features/seeds/commands";
 import { SEED_TITLE_MAX, TextSeedBody, UrlSeedBody } from "@/features/seeds/schemas";
 import { API_LIMITS } from "@/lib/config/limits";
 import type { SeedSource } from "@/lib/engine";
@@ -74,11 +74,11 @@ async function readSeedSources(request: Request): Promise<readonly SeedSource[]>
   return [jsonSource(parseJsonBytes(bytes))];
 }
 
-/** R6 */
+/** R6 — 404/409 are answered before the (up to 4.4 MB) body is read. */
 export const POST = withRoute({
   params: IdParams,
-  handler: async ({ params, request }) => ({
-    status: 201,
-    data: await addSeeds(params.id, await readSeedSources(request)),
-  }),
+  handler: async ({ params, request }) => {
+    await assertCanAddSeeds(params.id);
+    return { status: 201, data: await addSeeds(params.id, await readSeedSources(request)) };
+  },
 });

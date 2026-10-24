@@ -100,8 +100,9 @@ export async function readBodyCapped(
   maxBytes: number,
   reason: BodyCapReason,
 ): Promise<Uint8Array<ArrayBuffer>> {
+  // A missing or malformed content-length is NaN/0 here; the streamed count below still caps it.
   const declared = Number(request.headers.get("content-length") ?? 0);
-  if (declared > maxBytes) throw tooLarge(maxBytes, declared, reason);
+  if (Number.isFinite(declared) && declared > maxBytes) throw tooLarge(maxBytes, declared, reason);
   if (!request.body) return new Uint8Array();
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];

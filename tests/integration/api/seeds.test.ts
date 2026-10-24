@@ -181,6 +181,32 @@ describe("POST /api/scenarios/:id/seeds (R6)", () => {
   });
 });
 
+describe("R6 checks before reading the body (review fixes)", () => {
+  it("answers 404 / 409 before any body is read", async () => {
+    const huge = { "content-type": "multipart/form-data; boundary=x", "content-length": "4400001" };
+    errorOf(
+      await call(addSeeds, "", { params: { id: UNKNOWN }, method: "POST", headers: huge }),
+      404,
+      "NOT_FOUND",
+    );
+    const id = await scenarioId();
+    await (await getRepositories()).scenarios.update(id, { status: "ingesting" });
+    const busy = await call(addSeeds, "", { params: { id }, method: "POST", headers: huge });
+    expect(errorOf(busy, 409, "CONFLICT").details).toMatchObject({ reason: "ingesting" });
+  });
+
+  it("refuses more file parts than MAX_SEEDS allows, inserting none", async () => {
+    stubEnv({ MAX_SEEDS: "2" });
+    const id = await scenarioId();
+    const files = [1, 2, 3].map(
+      (n) => new File([`${TEXT} File ${n}.`], `f${n}.txt`, { type: "text/plain" }),
+    );
+    const error = errorOf(await send(id, { form: form(...files) }), 422, "LIMIT_EXCEEDED");
+    expect(error.details).toMatchObject({ limit: "MAX_SEEDS", max: 2, actual: 3 });
+    expect(await (await getRepositories()).seeds.listByScenario(id)).toEqual([]);
+  });
+});
+
 describe("DELETE /api/seeds/:id (R7)", () => {
   it("removes a seed, reports staleness and refuses while extracting", async () => {
     const id = await scenarioId();
