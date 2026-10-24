@@ -154,3 +154,23 @@ describe("repair issue lines", () => {
     expect(repairIssuesOf(new Error("other"))).toBeNull();
   });
 });
+
+describe("repair issue cuts", () => {
+  it("never splits a surrogate pair when cutting a parse failure message", async () => {
+    const { NoObjectGeneratedError } = await import("ai");
+    const message = `${"x".repeat(ISSUE_MAX_CHARS - 1)}😀tail`;
+    const error = new NoObjectGeneratedError({
+      message: "no object",
+      cause: new Error(message),
+      text: "",
+      response: { id: "r", timestamp: new Date(0), modelId: "m" },
+      usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 } as never,
+      finishReason: "stop",
+    });
+
+    const [line] = repairIssuesOf(error) ?? [];
+
+    expect(Array.from(line ?? "")).toHaveLength(ISSUE_MAX_CHARS);
+    expect(line?.endsWith("😀")).toBe(true);
+  });
+});

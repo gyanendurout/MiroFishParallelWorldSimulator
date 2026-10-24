@@ -43,9 +43,9 @@ describe("kg-extract@1 prompt", () => {
   });
 });
 
-describe("kg-merge@1 prompt", () => {
+describe("kg-merge@2 prompt", () => {
   it("numbers the pairs of one call from 0 and matches the snapshot", async () => {
-    expect(MERGE_VERSION).toBe("kg-merge@1");
+    expect(MERGE_VERSION).toBe("kg-merge@2");
     const p = buildMergePrompt({
       pairs: [
         {

@@ -122,6 +122,16 @@ export function exactClusters(mentions: readonly EntityMention[]): Cluster[] {
     .toSorted((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
 
+/** Ordered digit runs of a normalised name: "gen 2 2025" → "2|2025". */
+const digitSignature = (normalized: string): string => (normalized.match(/\d+/g) ?? []).join("|");
+
+/** Numbered variants ("gen 2" vs "gen 3", "2025" vs "2026") are never auto-merged (ENGINE §2.3 step 3). */
+const autoMergeable = (a: Cluster, b: Cluster, similarity: number): boolean =>
+  similarity >= MERGE.autoThreshold &&
+  digitSignature(a.normalizedName) === digitSignature(b.normalizedName);
+
+const compareText = (x: string, y: string): number => (x < y ? -1 : x > y ? 1 : 0);
+
 /** ≥ 0.90 auto-merge; 0.60–0.90 or token subset → analyst, ≤ 200 pairs, highest similarity first. */
 export function planMerge(mentions: readonly EntityMention[]): MergePlan {
   const clusters = exactClusters(mentions);
@@ -133,7 +143,7 @@ export function planMerge(mentions: readonly EntityMention[]): MergePlan {
       const b = clusters[j] as Cluster;
       if (a.type !== b.type) continue;
       const similarity = jaccardSets(grams[i] as Set<string>, grams[j] as Set<string>);
-      if (similarity >= MERGE.autoThreshold) autoMerges.push([a.key, b.key]);
+      if (autoMergeable(a, b, similarity)) autoMerges.push([a.key, b.key]);
       else if (
         similarity >= MERGE.askThreshold ||
         isTokenSubset(a.normalizedName, b.normalizedName)
@@ -143,8 +153,7 @@ export function planMerge(mentions: readonly EntityMention[]): MergePlan {
   });
   const askPairs = ask
     .toSorted(
-      (x, y) =>
-        y.similarity - x.similarity || (x.a < y.a ? -1 : x.a > y.a ? 1 : 0) || (x.b < y.b ? -1 : 1),
+      (x, y) => y.similarity - x.similarity || compareText(x.a, y.a) || compareText(x.b, y.b),
     )
     .slice(0, MERGE.maxPairs)
     .map((p, pair) => ({ ...p, pair }));
@@ -172,6 +181,22 @@ export function unionFind(
 const byOrder = (a: EntityMention, b: EntityMention): number =>
   a.order[0] - b.order[0] || a.order[1] - b.order[1] || a.order[2] - b.order[2];
 
+/** Other surface forms and extracted aliases, most frequent first (ties: lexicographic), at most 12. */
+function aliasesOf(
+  forms: readonly (readonly [string, number])[],
+  mentions: readonly EntityMention[],
+  name: string,
+): string[] {
+  const counts = new Map(forms.slice(1).map(([f, n]) => [f, n] as const));
+  for (const alias of mentions.flatMap((x) => x.aliases.map(trimForm)))
+    counts.set(alias, (counts.get(alias) ?? 0) + 1);
+  return [...counts.entries()]
+    .filter(([a]) => a !== "" && a !== name)
+    .toSorted((a, b) => b[1] - a[1] || compareText(a[0], b[0]))
+    .slice(0, MERGE.maxAliases)
+    .map(([a]) => a);
+}
+
 function mergeMentions(
   id: string,
   mentions: readonly EntityMention[],
@@ -183,15 +208,7 @@ function mergeMentions(
     (a, b) => b[1] - a[1] || b[0].length - a[0].length || (a[0] < b[0] ? -1 : 1),
   );
   const name = forms[0]?.[0] ?? trimForm((mentions[0] as EntityMention).name);
-  const aliases = [
-    ...new Set([
-      ...forms.slice(1).map(([f]) => f),
-      ...mentions.flatMap((x) => x.aliases.map(trimForm)),
-    ]),
-  ]
-    .filter((a) => a !== "" && a !== name)
-    .sort()
-    .slice(0, 12);
+  const aliases = aliasesOf(forms, mentions, name);
   const ordered = mentions.toSorted(byOrder);
   const description = mentions
     .map((x) => x.description.slice(0, 300))
@@ -215,12 +232,15 @@ function nameIndex(
   clustersByEntity: ReadonlyMap<string, readonly EntityMention[]>,
 ): Map<string, string> {
   const index = new Map<string, string>();
-  for (const e of entities) {
-    const forms = [e.name, ...e.aliases, ...(clustersByEntity.get(e.id) ?? []).map((x) => x.name)];
+  const add = (id: string, forms: readonly string[]): void => {
     // A form that normalises to "" (no Latin letters or digits) must not catch every such name.
     for (const key of forms.map(normalizeName))
-      if (key !== "" && !index.has(key)) index.set(key, e.id);
-  }
+      if (key !== "" && !index.has(key)) index.set(key, id);
+  };
+  // Pass 1: names and member-mention names; pass 2: aliases, which never capture an exact name.
+  for (const e of entities)
+    add(e.id, [e.name, ...(clustersByEntity.get(e.id) ?? []).map((x) => x.name)]);
+  for (const e of entities) add(e.id, e.aliases);
   return index;
 }
 
@@ -312,12 +332,16 @@ export function buildGraph(input: {
       ...(groups.get(roots.get(c.key) ?? c.key) ?? []),
       ...c.mentions,
     ]);
-  const all = [...groups.values()].map((ms) => ({
+  const all = [...groups.entries()].map(([root, ms]) => ({
+    root,
     ms,
     entity: mergeMentions(input.newId(), ms, input.focusText),
   }));
   const ranked = all.toSorted(
-    (a, b) => b.entity.salience - a.entity.salience || (a.entity.name < b.entity.name ? -1 : 1),
+    (a, b) =>
+      b.entity.salience - a.entity.salience ||
+      compareText(a.entity.name, b.entity.name) ||
+      compareText(a.root, b.root),
   );
   const kept = ranked.slice(0, input.maxEntities);
   const index = nameIndex(
@@ -326,12 +350,15 @@ export function buildGraph(input: {
   );
   const salienceOf = new Map(kept.map((k) => [k.entity.id, k.entity.salience]));
   const mentionCount = input.plan.clusters.reduce((s, c) => s + c.mentions.length, 0);
+  const keys = input.plan.clusters.map((c) => c.key);
+  const ruleSets = new Set(unionFind(keys, input.plan.autoMerges).values()).size;
   return {
     entities: kept.map((k) => k.entity),
     relations: mergeRelations(input.relations, index),
     facts: mergeFacts(input.facts, index, salienceOf),
     truncated: ranked.length - kept.length,
-    mergedByRule: mentionCount - input.plan.clusters.length + input.plan.autoMerges.length,
-    mergedByModel: modelMerges.length,
+    // Unions, not pairs: exact merges, then rule unions, then the analyst's unions on top of them.
+    mergedByRule: mentionCount - ruleSets,
+    mergedByModel: ruleSets - groups.size,
   };
 }

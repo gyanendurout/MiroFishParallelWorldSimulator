@@ -20,6 +20,7 @@ import {
   type KgExtraction,
 } from "@/lib/engine/schemas";
 import { chunkDocuments, type TextChunk } from "@/lib/ingest/chunk";
+import { InternalError, UpstreamAiError } from "@/lib/utils/errors";
 import { newId } from "@/lib/utils/ids";
 
 import { callSettings, modelLabel, stepNames } from "../calls";
@@ -37,6 +38,8 @@ import {
 } from "./merge";
 
 const EMPTY: KgExtraction = { entities: [], relations: [], facts: [] };
+/** Staging `model` of a chunk whose call fell back to the empty extraction (DATA_MODEL §4.3a). */
+export const FALLBACK_MODEL = "fallback";
 type Located = {
   readonly doc: SeedRecord;
   readonly chunk: TextChunk;
@@ -115,35 +118,64 @@ async function extractChunk(
     mockContext: prompt.mock,
     mockSeedKey: mockSeedKey(scenario.seed, "kg_extract", 0, c.globalIndex),
   });
-  return { located: c, extraction: result.value };
+  return { located: c, extraction: result.value, fellBack: result.status === "fallback" };
+}
+
+type ChunkResult = Awaited<ReturnType<typeof extractChunk>>;
+const chunkKey = (seedDocumentId: string, chunkIndex: number): string =>
+  `${seedDocumentId}|${chunkIndex}`;
+
+/** Stages one chunk as soon as its call returns, so a retried step never pays for it again. */
+async function extractAndStage(
+  ctx: EngineContext,
+  scenario: ScenarioRecord,
+  c: Located,
+  stepId: string,
+): Promise<ChunkResult> {
+  const r = await extractChunk(ctx, scenario, c, stepId);
+  await ctx.repos.knowledge.upsertStaging([
+    {
+      scenarioId: scenario.id,
+      seedDocumentId: c.doc.id,
+      chunkIndex: c.chunk.index,
+      extraction: r.extraction,
+      model: r.fellBack ? FALLBACK_MODEL : modelLabel(ctx, "analyst"),
+      promptVersion: EXTRACT_VERSION,
+    },
+  ]);
+  return r;
+}
+
+/** Waits for every call of the batch (no write lands after the step ends), then rethrows the first failure. */
+async function settleAll<T>(tasks: readonly Promise<T>[]): Promise<T[]> {
+  const settled = await Promise.allSettled(tasks);
+  const failed = settled.find((x): x is PromiseRejectedResult => x.status === "rejected");
+  if (failed) throw failed.reason;
+  return settled.map((x) => (x as PromiseFulfilledResult<T>).value);
 }
 
 export const knowledgeExtractBatchStep: EngineStep<
   { scenarioId: string; batch: number },
-  { chunks: number; items: number }
+  { chunks: number; extracted: number; fallbacks: number; items: number }
 > = async (ctx, { scenarioId, batch }) => {
   const scenario = must(await ctx.repos.scenarios.findById(scenarioId), "Scenario");
-  const all = await loadChunks(ctx, scenarioId);
+  const [all, staged] = await Promise.all([
+    loadChunks(ctx, scenarioId),
+    ctx.repos.knowledge.listStaging(scenarioId),
+  ]);
+  const done = new Set(staged.map((r) => chunkKey(r.seedDocumentId, r.chunkIndex)));
   const slice = all.slice((batch - 1) * MERGE.chunksPerStep, batch * MERGE.chunksPerStep);
-  const results = await Promise.all(
-    slice.map((c) => extractChunk(ctx, scenario, c, stepNames.extractBatch(batch))),
-  );
-  await ctx.repos.knowledge.upsertStaging(
-    results.map((r) => ({
-      scenarioId,
-      seedDocumentId: r.located.doc.id,
-      chunkIndex: r.located.chunk.index,
-      extraction: r.extraction,
-      model: modelLabel(ctx, "analyst"),
-      promptVersion: EXTRACT_VERSION,
-    })),
+  const todo = slice.filter((c) => !done.has(chunkKey(c.doc.id, c.chunk.index)));
+  const results = await settleAll(
+    todo.map((c) => extractAndStage(ctx, scenario, c, stepNames.extractBatch(batch))),
   );
   const items = results.reduce(
     (s, r) =>
       s + r.extraction.entities.length + r.extraction.relations.length + r.extraction.facts.length,
     0,
   );
-  return stepResult({ chunks: slice.length, items }, [], {
+  const fallbacks = results.filter((r) => r.fellBack).length;
+  return stepResult({ chunks: slice.length, extracted: todo.length, fallbacks, items }, [], {
     phase: "extract",
     done: Math.min(all.length, batch * MERGE.chunksPerStep),
     total: all.length,
@@ -262,15 +294,37 @@ function graphRows(graph: GraphBuild, model: string) {
   };
 }
 
-export const knowledgeMergeStep: EngineStep<{ scenarioId: string }, MergeSummary> = async (
-  ctx,
-  { scenarioId },
-) => {
+/**
+ * Every chunk staged (else InternalError: a batch was skipped), and not all of them fallbacks: an
+ * extraction whose every call fell back fails (scenario → failed) instead of building an empty graph.
+ */
+async function assertStaged(
+  ctx: EngineContext,
+  scenarioId: string,
+  staged: readonly KgChunkExtractionRecord[],
+  expectedChunks: number,
+): Promise<void> {
+  if (staged.length !== expectedChunks)
+    throw new InternalError(`Staged ${staged.length} of ${expectedChunks} knowledge chunks.`);
+  if (staged.length === 0 || !staged.every((r) => r.model === FALLBACK_MODEL)) return;
+  const error = new UpstreamAiError("The model could not extract knowledge from any seed chunk.", {
+    provider: ctx.ai.provider,
+    reason: "output_invalid",
+  });
+  await failExtraction(ctx, { scenarioId, error: { code: error.code, message: error.message } });
+  throw error;
+}
+
+export const knowledgeMergeStep: EngineStep<
+  { scenarioId: string; expectedChunks: number },
+  MergeSummary
+> = async (ctx, { scenarioId, expectedChunks }) => {
   const scenario = must(await ctx.repos.scenarios.findById(scenarioId), "Scenario");
   const [staged, docs] = await Promise.all([
     ctx.repos.knowledge.listStaging(scenarioId),
     ctx.repos.seeds.listByScenario(scenarioId),
   ]);
+  await assertStaged(ctx, scenarioId, staged, expectedChunks);
   const mentions = toMentions(staged, new Map(docs.map((d, i) => [d.id, i])));
   const plan = planMerge(mentions.entities);
   const same = await askAnalyst(ctx, scenario, plan);

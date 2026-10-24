@@ -43,7 +43,9 @@ export function repairIssuesOf(error: unknown): string[] | null {
   if (error instanceof ZodError) return zodIssueLines(error);
   if (NoObjectGeneratedError.isInstance(error))
     return [
-      error.cause instanceof Error ? error.cause.message.slice(0, ISSUE_MAX_CHARS) : NOT_JSON_ISSUE,
+      error.cause instanceof Error
+        ? truncate(error.cause.message, ISSUE_MAX_CHARS)
+        : NOT_JSON_ISSUE,
     ];
   if (NoOutputGeneratedError.isInstance(error)) return [EMPTY_REPLY_ISSUE];
   return null;
@@ -134,19 +136,39 @@ export function eventIssuesOf(error: unknown, schemas: readonly z.ZodType[]): st
 const warningSinkFailed = (code: AiWarningCode, error: unknown): void =>
   log.error("llm.warning_sink_failed", { code, error });
 
+/** A call's isolated sink plus `flush`, which waits for every sink promise still in flight. */
+export interface IsolatedWarnings {
+  readonly sink: AiWarningSink;
+  readonly flush: () => Promise<void>;
+}
+
 /**
  * Warnings never change a call's outcome: a sink that throws, or whose promise or other thenable
  * rejects, is logged and ignored. Promise.resolve adopts a thenable (a lazy query builder runs only
- * once something subscribes), so its rejection is caught too.
+ * once something subscribes), so its rejection is caught too. Pending sink promises are tracked so
+ * the call can flush them before it returns (a ledger-failure charge must land inside the step).
  */
-export function isolatedWarnings(sink: AiWarningSink | undefined): AiWarningSink {
-  return (code, data) => {
-    try {
-      void Promise.resolve(sink?.(code, data)).catch((error: unknown) =>
-        warningSinkFailed(code, error),
-      );
-    } catch (error) {
-      warningSinkFailed(code, error);
-    }
+export function isolatedWarnings(sink: AiWarningSink | undefined): IsolatedWarnings {
+  const pending = new Set<Promise<void>>();
+  const track = (promise: Promise<void>): void => {
+    pending.add(promise);
+    void promise.then(() => pending.delete(promise));
+  };
+  return {
+    sink: (code, data) => {
+      try {
+        track(
+          Promise.resolve(sink?.(code, data)).then(
+            () => undefined,
+            (error: unknown) => warningSinkFailed(code, error),
+          ),
+        );
+      } catch (error) {
+        warningSinkFailed(code, error);
+      }
+    },
+    flush: async () => {
+      while (pending.size > 0) await Promise.all([...pending]);
+    },
   };
 }

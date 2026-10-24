@@ -11,6 +11,7 @@ import type { Env } from "@/lib/config/env";
 import { STEP_BUDGET_S } from "@/lib/config/limits";
 import { PURPOSE_SETTINGS, acceptsSampling } from "@/lib/config/models";
 import { InternalError, UpstreamAiError, type UpstreamAiReason } from "@/lib/utils/errors";
+import { truncate } from "@/lib/engine/schemas/normalize";
 import { createLogger } from "@/lib/utils/logger";
 import { createRng } from "@/lib/utils/rng";
 
@@ -79,6 +80,8 @@ interface CallContext {
   readonly now: () => number;
   readonly callBudgetMs: number;
   readonly onWarning: AiWarningSink;
+  /** Waits for warning sinks still in flight (structuredCall never returns before them). */
+  readonly flushWarnings: () => Promise<void>;
   readonly seenPrefixes: Set<string>;
   readonly unknownPrices: Set<string>;
 }
@@ -271,7 +274,7 @@ function repairMessages<W, T>(
   const base: ModelMessage[] =
     typeof args.prompt === "string" ? [{ role: "user", content: args.prompt }] : [...args.prompt];
   const echo: ModelMessage[] = previous
-    ? [{ role: "assistant", content: previous.slice(0, REPAIR_ECHO_MAX_CHARS) }]
+    ? [{ role: "assistant", content: truncate(previous, REPAIR_ECHO_MAX_CHARS) }]
     : [];
   const note = `Your previous reply did not match the required format: ${issues.slice(0, MAX_ISSUES).join("; ")}. Reply again with JSON only.`;
   return [...base, ...echo, { role: "user", content: note }];
@@ -509,6 +512,17 @@ export async function structuredCall<W, T>(
   assertCallLimits(args);
   args.signal?.throwIfAborted();
   const ctx = contextFor(deps);
+  try {
+    return await attemptCall(args, ctx);
+  } finally {
+    await ctx.flushWarnings();
+  }
+}
+
+async function attemptCall<W, T>(
+  args: StructuredCallArgs<W, T>,
+  ctx: CallContext,
+): Promise<StructuredCallResult<T>> {
   const first = await run(args, ctx, null);
   if (first.kind === "ok") return finishCall(ctx, [first], "ok", first.value);
   if (args.signal?.aborted) return abortCall(ctx, args.signal, [first]);
@@ -638,6 +652,7 @@ const callBudgetOf = (ms: number | undefined): number =>
   ms !== undefined && Number.isFinite(ms) && ms > 0 ? ms : DEFAULT_CALL_BUDGET_MS;
 
 function contextFor(deps: StructuredCallDeps): CallContext {
+  const warnings = isolatedWarnings(deps.onWarning);
   return {
     env: deps.env,
     onCall: deps.onCall,
@@ -647,7 +662,8 @@ function contextFor(deps: StructuredCallDeps): CallContext {
     random: deps.random ?? Math.random,
     now: deps.now ?? Date.now,
     callBudgetMs: callBudgetOf(deps.callBudgetMs),
-    onWarning: isolatedWarnings(deps.onWarning),
+    onWarning: warnings.sink,
+    flushWarnings: warnings.flush,
     seenPrefixes: deps.seenPrefixes ?? new Set(),
     unknownPrices: deps.unknownPrices ?? new Set(),
   };

@@ -3,7 +3,7 @@ import type { KgMergeMock } from "@/lib/ai/mock";
 
 import { block, lines, untrusted, UNTRUSTED_RULE, type BuiltPrompt } from "./shared";
 
-export const PROMPT_VERSION = "kg-merge@1";
+export const PROMPT_VERSION = "kg-merge@2";
 
 export type MergeSide = {
   readonly name: string;
@@ -20,6 +20,7 @@ export function buildMergePrompt(input: {
     "You decide whether two extracted names refer to the same real-world entity.",
     "Answer same = true only when they clearly denote the same entity; two products of one brand are different entities.",
     UNTRUSTED_RULE,
+    'Each pair is one <untrusted> block; its pair number N is in ref="pair N".',
     "Output: JSON { decisions: [{ pair, same }] } with exactly one decision per pair number.",
   );
   const side = (s: MergeSide): string =>

@@ -177,7 +177,7 @@ Keys and indexes: unique `seeds_scenario_hash_uq (scenario_id, content_hash)` (d
 | mentions | integer | | `1` | Summed over merged items |
 | salience | double precision | | | ENGINE §2.4 |
 | source_refs | jsonb | | `'[]'` | `SourceRef[]` (≤ 5 kept, highest-salience chunks first) |
-| model | text | | | Analyst model id or `mock` |
+| model | text | | | Analyst model id or `mock`; `fallback` when the chunk's call fell back to the empty extraction (ENGINE §2.2) |
 | prompt_version | text | | | e.g. `kg-extract@3` |
 
 Keys and indexes: unique `entities_scenario_type_name_uq (scenario_id, type, normalized_name)`; `entities_salience_idx (scenario_id, salience desc)`. At most `MAX_ENTITIES` (2,000) rows per scenario.
@@ -190,10 +190,10 @@ The output of one analyst call per chunk (ENGINE §2.2), written by the parallel
 | seed_document_id | uuid | | | FK → seed_documents (cascade) |
 | chunk_index | integer | | | Chunk ordinal within its seed (ENGINE §2.1) |
 | extraction | jsonb | | | `KgExtractionSchema` (§5), parsed on write and on read |
-| model | text | | | Analyst model id or `mock` |
+| model | text | | | Analyst model id or `mock`; `fallback` when the chunk's call fell back to the empty extraction (ENGINE §2.2) |
 | prompt_version | text | | | e.g. `kg-extract@1` |
 
-Keys and indexes: primary key `kg_chunk_extractions_pk (scenario_id, seed_document_id, chunk_index)`: a retried `extract-batch-NN` step upserts its own rows (extraction, model and prompt version are replaced); `kg_chunk_extractions_seed_idx (seed_document_id)` (seed cascades). `knowledge.listStaging` returns a scenario's rows by seed document id (UUID v7, creation order), then chunk index; `knowledge.clearStaging` deletes them.
+Keys and indexes: primary key `kg_chunk_extractions_pk (scenario_id, seed_document_id, chunk_index)`: each chunk's row is upserted as its call returns, and a retried `extract-batch-NN` step skips chunks already staged (an upsert of the same key replaces extraction, model and prompt version); `kg_chunk_extractions_seed_idx (seed_document_id)` (seed cascades). `knowledge.listStaging` returns a scenario's rows by seed document id (UUID v7, creation order), then chunk index; `knowledge.clearStaging` deletes them.
 
 ### 4.4 `relations` — typed edges between entities (`knowledge.ts`)
 | Column | Type | N | Default | Notes |

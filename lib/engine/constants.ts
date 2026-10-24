@@ -233,6 +233,8 @@ export const MERGE = {
   maxPairs: 200,
   pairsPerCall: 40,
   chunksPerStep: 8,
+  /** Aliases kept per merged entity, most frequent first (ENGINE §2.3 step 4). */
+  maxAliases: 12,
 } as const;
 export const SIM_CLOCK = {
   firstRoundStartMinute: FIRST_ROUND_START_MINUTE,

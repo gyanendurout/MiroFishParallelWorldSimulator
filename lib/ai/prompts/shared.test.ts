@@ -30,3 +30,11 @@ describe("untrusted delimiting (ENGINE §0.5)", () => {
     expect(Array.from(ref)).toHaveLength(REF_MAX_CHARS);
   });
 });
+
+describe("escapeUntrusted spaced lookalikes", () => {
+  it("neutralises tags with whitespace after < or around the slash", () => {
+    const out = escapeUntrusted("a < untrusted b </ untrusted c < / UNTRUSTED d <\tuntrusted");
+    expect(out).not.toMatch(/<\s*\/?\s*untrusted/i);
+    expect(out).toBe("a &lt; untrusted b &lt;/ untrusted c &lt; / untrusted d &lt;\tuntrusted");
+  });
+});

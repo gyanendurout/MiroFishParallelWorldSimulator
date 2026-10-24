@@ -677,6 +677,54 @@ describe("ledger records", () => {
     expect(lines.map((line) => line.msg)).toContain("llm.warning_sink_failed");
   });
 
+  it("awaits pending warning sinks before it returns, so a ledger-failure charge lands inside the step", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const h = harness([() => reply("nope"), () => reply(VALID)]);
+    const landed: AiWarningCode[] = [];
+    const slowSink = async (code: AiWarningCode): Promise<void> => {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      landed.push(code);
+    };
+    const onCall = async (): Promise<void> => {
+      throw new Error("database unavailable");
+    };
+
+    await structuredCall(args(), { ...h.deps, onCall, onWarning: slowSink });
+
+    expect(landed).toEqual([
+      "llm.schema_repair",
+      "llm.ledger_write_failed",
+      "llm.ledger_write_failed",
+    ]);
+  });
+
+  it("awaits pending warning sinks before it rethrows a failure", async () => {
+    const h = harness([() => reply("nope")]);
+    const landed: AiWarningCode[] = [];
+    const slowSink = async (code: AiWarningCode): Promise<void> => {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      landed.push(code);
+    };
+
+    await expect(structuredCall(args(), { ...h.deps, onWarning: slowSink })).rejects.toThrow(
+      UpstreamAiError,
+    );
+    expect(landed).toEqual(["llm.schema_repair"]);
+  });
+
+  it("echoes a long invalid reply in the repair prompt without splitting a surrogate pair", async () => {
+    const long = `${"x".repeat(3_999)}😀${"y".repeat(50)}`;
+    const h = harness([() => reply(long), () => reply(VALID)]);
+
+    await structuredCall(args(), h.deps);
+    const repair = h.prompts[1] as { prompt: { role: string; content: unknown }[] };
+    const echo = repair.prompt.find((m) => m.role === "assistant");
+    const text = JSON.stringify(echo?.content);
+
+    expect(text).toContain("x😀");
+    expect(text).not.toContain("yy");
+  });
+
   it("subscribes to a thenable warning sink and logs its rejection without changing the outcome", async () => {
     // Arrange: a lazy write (like a query builder) that runs only once subscribed, then rejects.
     const stderr = vi.spyOn(console, "error").mockImplementation(() => undefined);

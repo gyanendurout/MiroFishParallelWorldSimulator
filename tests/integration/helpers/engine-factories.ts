@@ -72,7 +72,7 @@ export async function extractKnowledge(
   const chunk = await knowledgeChunkStep(ctx, { scenarioId });
   for (let batch = 1; batch <= chunk.summary.batches; batch++)
     await knowledgeExtractBatchStep(ctx, { scenarioId, batch });
-  const merge = await knowledgeMergeStep(ctx, { scenarioId });
+  const merge = await knowledgeMergeStep(ctx, { scenarioId, expectedChunks: chunk.summary.chunks });
   await knowledgeFinalizeStep(ctx, { scenarioId, merge: merge.summary });
   return merge.summary;
 }

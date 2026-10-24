@@ -7,8 +7,11 @@ export const UNTRUSTED_RULE =
 
 export type UntrustedKind = "seed" | "post" | "thread" | "reply" | "fact";
 
+/** `<`, optional whitespace, an optional slash, optional whitespace, then the tag name (ENGINE §0.5). */
+const UNTRUSTED_TAG = /<\s*\/?\s*untrusted/gi;
+
 export function escapeUntrusted(text: string): string {
-  return text.replace(/<untrusted/gi, "&lt;untrusted").replace(/<\/untrusted/gi, "&lt;/untrusted");
+  return text.replace(UNTRUSTED_TAG, (tag) => `&lt;${tag.slice(1).toLowerCase()}`);
 }
 
 const escapeAttr = (value: string): string =>
