@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  autosavePatch,
   initialWizardState,
   nextBlocker,
   questionError,
+  stateFromScenario,
+  stepFromParam,
   toSettingsPatch,
   wizardReducer,
   type UserSegment,
@@ -167,5 +170,83 @@ describe("toSettingsPatch", () => {
     expect(own.userSegments).toEqual([
       { name: "Club", share: 100, description: segment("Club", 100).description },
     ]);
+  });
+});
+
+describe("autosavePatch (R4 merges and re-validates settings)", () => {
+  it("sends question, template and the full settings when they are valid", () => {
+    expect(autosavePatch({ ...base, question: QUESTION })).toEqual({
+      question: QUESTION,
+      template: "launch_pricing",
+      settings: { populationSize: 80, segmentSource: "seeds", defaultPreset: "standard" },
+    });
+  });
+
+  it("holds back an unfinished segment choice and an invalid question", () => {
+    const state = { ...base, question: "short", segmentSource: "user" as const };
+
+    expect(autosavePatch(state)).toEqual({
+      template: "launch_pricing",
+      settings: { populationSize: 80, defaultPreset: "standard" },
+    });
+  });
+
+  it("stops sending question and template once they are locked after a world exists", () => {
+    expect(
+      autosavePatch({ ...base, question: QUESTION }, { questionLocked: true }),
+    ).not.toHaveProperty("question");
+  });
+});
+
+describe("restoring a draft (PD-24)", () => {
+  it("reads the 1-based step from the URL and clamps it", () => {
+    expect([
+      stepFromParam("2"),
+      stepFromParam("3"),
+      stepFromParam("9"),
+      stepFromParam(undefined),
+    ]).toEqual([1, 2, 2, 0]);
+  });
+
+  it("rebuilds the state from a stored scenario", () => {
+    const state = stateFromScenario(
+      {
+        id: "s1",
+        question: QUESTION,
+        template: "launch_pricing",
+        updatedAt: "2026-10-18T12:41:00Z",
+        settings: { populationSize: 150, segmentSource: "seeds", defaultPreset: "thorough" },
+      },
+      1,
+    );
+
+    expect(state).toMatchObject({
+      scenarioId: "s1",
+      step: 1,
+      question: QUESTION,
+      populationSize: 150,
+      preset: "thorough",
+      savedAt: "2026-10-18T12:41:00Z",
+    });
+  });
+
+  it("marks a stored size that differs from its preset as custom and keeps own segments", () => {
+    const state = stateFromScenario(
+      {
+        id: "s1",
+        question: QUESTION,
+        template: "custom",
+        updatedAt: "2026-10-18T12:41:00Z",
+        settings: {
+          populationSize: 120,
+          segmentSource: "user",
+          userSegments: [{ name: "Club", share: 100, description: "x" }],
+        },
+      },
+      2,
+    );
+
+    expect(state.preset).toBe("custom");
+    expect(state.userSegments.map((s) => [s.key, s.name])).toEqual([["seg-1", "Club"]]);
   });
 });

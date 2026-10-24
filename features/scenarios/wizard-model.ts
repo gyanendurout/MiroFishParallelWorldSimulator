@@ -156,3 +156,73 @@ export function toSettingsPatch(state: WizardState): ScenarioSettingsPatch {
       : {}),
   };
 }
+
+export type AutosavePatch = Readonly<{
+  question?: string;
+  template?: string;
+  settings: ScenarioSettingsPatch;
+}>;
+
+/**
+ * What autosave may send now: R4 re-validates the merged settings, so an unfinished segment choice is held back
+ * (size and preset still save); an invalid question waits; question and template stop once they are locked.
+ */
+export function autosavePatch(
+  state: WizardState,
+  { questionLocked = false }: Readonly<{ questionLocked?: boolean }> = {},
+): AutosavePatch {
+  const full = toSettingsPatch(state);
+  const settings =
+    segmentBlocker(state) === null
+      ? full
+      : { populationSize: full.populationSize, defaultPreset: full.defaultPreset };
+  if (questionLocked) return { settings };
+  return {
+    ...(questionError(state.question) === null ? { question: state.question.trim() } : {}),
+    ...(state.template ? { template: state.template } : {}),
+    settings,
+  };
+}
+
+const LAST_STEP: WizardStep = 2;
+
+/** `?step=` is 1-based in the URL (PD-24); anything else starts at the first step. */
+export function stepFromParam(param: string | undefined): WizardStep {
+  const step = Number(param) - 1;
+  if (!Number.isInteger(step) || step < 0) return 0;
+  return Math.min(step, LAST_STEP) as WizardStep;
+}
+
+type StoredScenario = Readonly<{
+  id: string;
+  question: string;
+  template: string;
+  updatedAt: string;
+  settings: ScenarioSettingsPatch;
+}>;
+
+function presetOf(settings: ScenarioSettingsPatch): PresetId | "custom" {
+  const preset = settings.defaultPreset ?? "standard";
+  const size = settings.populationSize ?? PRESET_SIZES[preset];
+  return PRESET_SIZES[preset] === size ? preset : "custom";
+}
+
+/** Draft restore: the wizard state of a stored scenario at the given step. */
+export function stateFromScenario(scenario: StoredScenario, step: WizardStep): WizardState {
+  const { settings } = scenario;
+  return initialWizardState({
+    step,
+    scenarioId: scenario.id,
+    question: scenario.question,
+    template: scenario.template,
+    preset: presetOf(settings),
+    populationSize: settings.populationSize ?? PRESET_SIZES.standard,
+    segmentSource: settings.segmentSource ?? "seeds",
+    libraryShares: settings.libraryShares ?? {},
+    userSegments: (settings.userSegments ?? []).map((segment, index) => ({
+      key: `seg-${index + 1}`,
+      ...segment,
+    })),
+    savedAt: scenario.updatedAt,
+  });
+}
