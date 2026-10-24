@@ -61,8 +61,6 @@ export function FeedList(props: FeedListProps) {
     } else if (event.key === "Enter" || event.key === "r" || event.key === "R") {
       event.preventDefault();
       props.onOpen(id);
-    } else if (event.ctrlKey && event.key === "End") {
-      (scroller.current?.nextElementSibling as HTMLElement | null)?.focus();
     }
   };
   const showPending = () => {
@@ -92,7 +90,7 @@ export function FeedList(props: FeedListProps) {
                 ref={virtualizer.measureElement}
                 data-index={item.index}
                 aria-posinset={item.index + 1}
-                aria-setsize={entries.length}
+                aria-setsize={props.hasOlder ? -1 : entries.length}
                 tabIndex={0}
                 onKeyDown={(event) => onKeyDown(event, item.index, entry.id)}
                 className={cn("absolute inset-x-0 border-b border-border px-3 py-4 outline-offset-[-2px] md:px-4", arrived && "motion-safe:animate-arrive")}

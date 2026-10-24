@@ -1,5 +1,5 @@
 import type { TableColumn, TableRow } from "@/components/shared/table-format";
-import { toCsv } from "@/components/shared/table-format";
+import { toCsv, toMarkdownTable } from "@/components/shared/table-format";
 import { shortId } from "@/lib/utils/format";
 
 import type { ReportDto } from "./contract-stub";
@@ -96,11 +96,25 @@ export function tableToCsv(table: TableData): string {
   return toCsv(table.columns, table.rows);
 }
 
-/** The report as Markdown (EN §17.9 spirit): the mandatory label first, verdict, then every finished section. */
+const tableBlock = (title: string, table: TableData): string[] =>
+  table.rows.length === 0 ? [] : [`## ${title}`, "", toMarkdownTable(table.columns, table.rows), ""];
+
+/**
+ * The report as Markdown (EN §17.9 spirit): the mandatory label first, verdict, every finished section (a failed or
+ * unfinished one leaves a note), then the predictions, risks and recommendations tables with raw numbers. The file
+ * is text: section bodies are written by the model and are NOT sanitised for HTML rendering.
+ */
 export function reportToMarkdown(report: ReportDto): string {
   const verdict = report.verdict ? [`**Verdict: ${report.verdict.label}**`, `_${report.verdict.ceilingApplied ? "E4 ceiling applied. " : ""}Synthetic evidence only (E4)._`, ""] : [];
-  const sections = report.sections
-    .filter((section) => section.status === "ok")
-    .flatMap((section) => [`## ${section.title}`, "", printCitations(section.bodyMd, section.evidence), ""]);
-  return [`# ${report.title}`, "", `_${MANDATORY_LABEL}_`, "", ...verdict, ...sections].join("\n").trimEnd() + "\n";
+  const sections = report.sections.flatMap((section) =>
+    section.status === "ok"
+      ? [`## ${section.title}`, "", printCitations(section.bodyMd, section.evidence), ""]
+      : [`## ${section.title}`, "", `_This section is ${section.status === "failed" ? "missing: it could not be written" : "not finished yet"}._`, ""],
+  );
+  const tables = [
+    ...tableBlock("Predictions", predictionsTable(report)),
+    ...tableBlock("Risks", risksTable(report)),
+    ...tableBlock("Recommendations", recommendationsTable(report)),
+  ];
+  return [`# ${report.title}`, "", `_${MANDATORY_LABEL}_`, "", ...verdict, ...sections, ...tables].join("\n").trimEnd() + "\n";
 }

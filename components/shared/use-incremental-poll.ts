@@ -27,10 +27,14 @@ export function useIncrementalPoll(
     let state = INITIAL_POLL_STATE;
     let timer: number | undefined;
     let stopped = false;
+    let inFlight = false;
     const run = async () => {
       window.clearTimeout(timer);
-      if (document.visibilityState === "hidden") return;
-      state = advancePoll(state, await tickRef.current().catch(() => "error" as const));
+      if (document.visibilityState === "hidden" || inFlight) return;
+      inFlight = true;
+      const outcome = await tickRef.current().catch(() => "error" as const);
+      inFlight = false;
+      state = advancePoll(state, outcome);
       if (stopped) return;
       setShowError(shouldShowPollError(state));
       timer = window.setTimeout(() => void run(), nextPollDelay(state));

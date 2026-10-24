@@ -23,6 +23,8 @@ describe("report export (FR-EXP-01..03)", () => {
     expect(md).toContain(MANDATORY_LABEL);
     expect(md).toContain("Club players balk [post ab12] and  .");
     expect(md).not.toContain("secret");
+    expect(md).toContain("This section is missing: it could not be written");
+    expect(md).toContain("## Predictions");
   });
 
   it("exports raw numbers, not display text", () => {

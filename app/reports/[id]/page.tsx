@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 
 import { AppShell } from "@/components/layout/app-shell";
 // Contract stub (plan §0.3): switch to "@/features/reports/actions" when Lane B T3.3 lands (T4.7.5 at the latest).
@@ -17,11 +18,11 @@ const FIXTURE_PREFIX = "fx-";
  * main, so only `fx-` fixtures resolve (USE_FIXTURES); anything else is a 404. The real loader composes R23 (report
  * and `series`, every chart table included), the scenario hub and the run groups.
  */
-async function load(id: string): Promise<ReportPageData> {
+const load = cache(async (id: string): Promise<ReportPageData> => {
   const fixture = getEnv().USE_FIXTURES && id.startsWith(FIXTURE_PREFIX) ? reportFixture(id) : null;
   if (!fixture) notFound();
   return fixture;
-}
+});
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const data = await load((await params).id);

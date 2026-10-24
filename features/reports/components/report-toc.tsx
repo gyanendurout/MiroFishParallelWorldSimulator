@@ -11,9 +11,9 @@ import { cn } from "@/lib/utils";
 import type { OutlineEntry } from "../report-model";
 import { useScrollspy } from "./use-scrollspy";
 
-type ReportTocProps = Readonly<{ outline: readonly OutlineEntry[]; generating: boolean }>;
+type ReportTocProps = Readonly<{ outline: readonly OutlineEntry[]; generating: boolean; live?: boolean }>;
 
-function TocList({ outline, generating, onNavigate }: ReportTocProps & { readonly onNavigate?: () => void }) {
+function TocList({ outline, generating, live = false, onNavigate }: ReportTocProps & { readonly onNavigate?: () => void }) {
   const current = useScrollspy(outline.map((entry) => entry.anchor));
   const writing = outline.find((entry) => entry.status === "writing") ?? outline.find((entry) => entry.status === "pending");
   return (
@@ -48,7 +48,7 @@ function TocList({ outline, generating, onNavigate }: ReportTocProps & { readonl
           </li>
         ))}
       </ol>
-      <p aria-live="polite" className="mt-3 pl-3 text-xs text-muted-foreground">
+      <p aria-live={live ? "polite" : undefined} className="mt-3 pl-3 text-xs text-muted-foreground">
         {generating && writing ? `Writing §${writing.number} ${writing.title}…` : ""}
       </p>
     </nav>
@@ -61,7 +61,7 @@ export function ReportToc(props: ReportTocProps) {
   return (
     <>
       <div data-print="hide" className="hidden lg:block lg:sticky lg:top-20 lg:self-start print:hidden">
-        <TocList {...props} />
+        <TocList {...props} live />
       </div>
       <div data-print="hide" className="lg:hidden print:hidden">
         <div className="md:hidden">
