@@ -1,0 +1,36 @@
+import type { PanelResults } from "@/lib/engine/schemas";
+
+import type { Rng } from "../random";
+
+/** Phase 1's MaxDiffResultSchema (PanelResults.maxdiff): scores on 0–100. */
+export type MaxDiffResult = NonNullable<PanelResults["maxdiff"]>;
+export const MAXDIFF_SET_SIZE = 4;
+const MAX_ITEMS = 8;
+
+/** S = ceil(3K/4) sets of 4 from a balanced rotation of a seeded shuffle (D26 stream …:maxdiff:{agentIndex}). */
+export function maxdiffDesign(itemCount: number, rng: Pick<Rng, "shuffle">): number[][] {
+  if (itemCount < MAXDIFF_SET_SIZE || itemCount > MAX_ITEMS) throw new RangeError("MaxDiff needs 4–8 items");
+  const order = rng.shuffle(Array.from({ length: itemCount }, (_, i) => i));
+  return Array.from({ length: Math.ceil((3 * itemCount) / 4) }, (_, s) => Array.from({ length: MAXDIFF_SET_SIZE }, (_, j) => order[(s * MAXDIFF_SET_SIZE + j) % itemCount] ?? 0));
+}
+
+export type MaxDiffAnswer = { readonly segmentId: string | null; readonly sets: readonly (readonly number[])[]; readonly best: readonly (number | null)[]; readonly worst: readonly (number | null)[] };
+
+function scoreItems(items: readonly string[], answers: readonly MaxDiffAnswer[]): MaxDiffResult["items"] {
+  return items.map((label, i) => {
+    const shown = answers.flatMap((a) => a.sets.map((set, s) => ({ set, best: a.best[s], worst: a.worst[s] }))).filter((x) => x.set.includes(i));
+    const best = shown.filter((x) => x.best === i).length;
+    const worst = shown.filter((x) => x.worst === i).length;
+    const raw = shown.length === 0 ? 0 : (best - worst) / shown.length;
+    return { label, score: 50 * (raw + 1), best, worst, appearances: shown.length };
+  });
+}
+
+/** score = 50·((best − worst) / appearances + 1) ∈ [0, 100]; overall and by segment. */
+export function scoreMaxDiff(input: { readonly items: readonly string[]; readonly answers: readonly MaxDiffAnswer[] }): MaxDiffResult {
+  const segments = [...new Set(input.answers.map((a) => a.segmentId ?? "unknown"))].sort();
+  return {
+    items: scoreItems(input.items, input.answers),
+    bySegment: Object.fromEntries(segments.map((seg) => [seg, scoreItems(input.items, input.answers.filter((a) => (a.segmentId ?? "unknown") === seg)).map((s) => ({ label: s.label, score: s.score }))])),
+  };
+}
