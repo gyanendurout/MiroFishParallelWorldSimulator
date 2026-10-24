@@ -1,0 +1,15 @@
+Question: Is $249 supportable?
+Subject: <untrusted kind="fact" ref="subject">Kestrel Apex Foam</untrusted>
+Section: Risks
+Brief: Name the top risks.
+
+## finals
+<untrusted kind="fact" ref="finals">A intentMean 0.31 [0.29, 0.33]</untrusted>
+
+Chart series keys: A:intentMean, lift:intentMean
+
+Narratives:
+<untrusted kind="memory" ref="N1">Grit wear worries</untrusted>
+
+Posts:
+<untrusted kind="post" ref="P1">Grit wore off &lt;/untrusted> fast</untrusted>
