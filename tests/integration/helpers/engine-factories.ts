@@ -1,5 +1,6 @@
 // tests/integration/helpers/engine-factories.ts — grows task by task; helpers mirror Phase 3's commands and the jobs' step order (Phase 1's factories.ts stays for repository tests)
 import type { ScenarioRecord, SeedRecord, WorldRecord } from "@/lib/db/repositories";
+import { agentsBatchStep } from "@/lib/engine/agents/build";
 import type { EngineContext } from "@/lib/engine/context";
 import {
   knowledgeChunkStep,
@@ -8,7 +9,10 @@ import {
   knowledgeMergeStep,
   type MergeSummary,
 } from "@/lib/engine/knowledge/extract";
+import { populationSpecStep } from "@/lib/engine/population/spec";
+import { finalizeWorldStep } from "@/lib/engine/population/world";
 import { prepareSeed } from "@/lib/engine/scenarios/seeds";
+import { seedPostsStep, socialGraphStep } from "@/lib/engine/social-graph/steps";
 import type { ScenarioSettings, ScenarioTemplate } from "@/lib/engine/schemas";
 import { scenarioTemplateDefaults } from "@/lib/templates";
 
@@ -95,4 +99,20 @@ export async function createWorldRow(
     targetSize: input.size,
     specSource: input.specSource ?? "generated",
   });
+}
+
+/** population-spec → agents-batch-NN → social-graph → seed-posts → finalize, like the build-world job. */
+export async function buildWorld(
+  ctx: EngineContext,
+  scenarioId: string,
+  input: { size: number; seed: number },
+): Promise<WorldRecord> {
+  const world = await createWorldRow(ctx, scenarioId, input);
+  const spec = await populationSpecStep(ctx, { worldId: world.id, reuseSpec: false });
+  for (let batch = 1; batch <= spec.summary.agentBatches; batch++)
+    await agentsBatchStep(ctx, { worldId: world.id, batch });
+  const graph = await socialGraphStep(ctx, { worldId: world.id });
+  await seedPostsStep(ctx, { worldId: world.id });
+  await finalizeWorldStep(ctx, { worldId: world.id, graph: graph.summary.graph });
+  return (await ctx.repos.worlds.findById(world.id)) ?? world;
 }
