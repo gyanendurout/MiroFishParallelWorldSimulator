@@ -1,12 +1,17 @@
+import { presetFacts } from "@/components/shared/preset-facts";
 import { ScenarioCard } from "@/features/scenarios/components/scenario-card";
 import { ScenarioCardMenu } from "@/features/scenarios/components/scenario-card-menu";
 import { TemplateGallery } from "@/features/scenarios/components/template-gallery";
 import { dashboardFixture, FIXTURE_NOW } from "@/features/scenarios/fixtures";
 import { templateLabel, toTemplateCardModels } from "@/features/scenarios/template-model";
 import { orderDashboard, toScenarioCardModel } from "@/features/scenarios/view-models";
-import { SCENARIO_TEMPLATES } from "@/lib/templates";
+import { RUN_PRESETS, SCENARIO_TEMPLATES } from "@/lib/templates";
 
-import { TemplateRadioSpecimen } from "./scenarios-radio";
+import {
+  PresetCardsSpecimen,
+  SegmentEditorSpecimen,
+  TemplateRadioSpecimen,
+} from "./scenarios-radio";
 import { Specimen } from "./specimen";
 
 const RADIO_SPECIMENS = 2;
@@ -50,6 +55,20 @@ export function ScenariosSection() {
         className="block"
       >
         <TemplateRadioSpecimen templates={templates.slice(0, RADIO_SPECIMENS)} />
+      </Specimen>
+      <Specimen
+        name="Preset cards"
+        note="Shared by the wizard and the New run sheet; custom unchecks all three."
+        className="block"
+      >
+        <PresetCardsSpecimen presets={presetFacts(RUN_PRESETS)} />
+      </Specimen>
+      <Specimen
+        name="Segment bar · editable"
+        note="Boundary sliders: ←/→ ±1, Shift ±5, drag; total locked at 100%, minimum 3%."
+        className="block"
+      >
+        <SegmentEditorSpecimen />
       </Specimen>
       <Specimen
         name="Template gallery"
