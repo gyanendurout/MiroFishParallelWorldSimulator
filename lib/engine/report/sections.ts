@@ -150,7 +150,7 @@ export const sectionStep: EngineStep<{ reportId: string; sectionId: string }, { 
     return stepResult({ status: "ok", charts: out.section.charts.length, evidence: out.section.evidence.length }, events, progress);
   } catch (error) {
     if (!(error instanceof UpstreamAiError)) throw error;
-    await ctx.repos.reports.upsertSection(reportId, { ...writing, status: "failed", error: { code: error.code, message: error.message, at: ctx.clock.now().toISOString() } });
+    await ctx.repos.reports.upsertSection(reportId, { ...writing, status: "failed", error: { code: error.code, message: error.message.slice(0, 500), at: ctx.clock.now().toISOString() } });
     return stepResult({ status: "failed", charts: 0, evidence: 0 }, [domainEvent("warn", "report.section_failed", `Section ${sectionId} failed`, { sectionId, attempt: attempts, code: error.code })], progress);
   }
 };

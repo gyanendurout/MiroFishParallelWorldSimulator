@@ -442,6 +442,8 @@ export const ReportAuditSchema = z.object({
       final: VerdictValueEnum,
       ceilingApplied: z.boolean(),
       override: z.string().nullable(),
+      /** A writer move that was uncited or more than one step was refused (ENGINE section 17.5). */
+      clamped: z.boolean().default(false),
     })
     .nullable(),
   numericOnly: z.array(
