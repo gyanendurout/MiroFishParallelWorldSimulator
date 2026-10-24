@@ -6,6 +6,7 @@ import type {
   PostRecord,
   ReactionRecord,
 } from "@/lib/db/repositories";
+import type { RoundMetrics } from "@/lib/engine/schemas";
 
 const AT = new Date("2026-10-18T12:00:00.000Z");
 
@@ -156,6 +157,22 @@ export function stateRecord(
     memoryNote: null,
     memorySummary: null,
     createdAt: AT,
+    ...over,
+  };
+}
+
+
+/** A complete RoundMetrics with neutral values (overrides spread). */
+export function roundMetrics(over: Partial<RoundMetrics> & Pick<RoundMetrics, "round">): RoundMetrics {
+  const delta = { awarenessRate: 0, sentimentMean: 0, intentMean: 0 };
+  return {
+    simDay: 1, simLabel: "Day 1 · 09:00", population: 10, awarenessRate: 0.5, sentimentMean: 0, sentimentSd: 0.2, sentimentHist: [0, 0, 1, 0, 0], negShare: 0, posShare: 0,
+    intentMean: 0.3, intentSd: 0.1, intentHist: [0, 1, 0, 0, 0], intentTop2Box: 0, stanceDiversity: 0.2, deltaFromBaseline: delta,
+    counts: { posts: 0, replies: 0, reposts: 0, quotes: 0, likes: 0, follows: 0, events: 0, activeAgents: 0, exposedAgents: 0, llmCalls: 0 }, virality: 0,
+    shareOfVoice: { round: { subject: 0 }, cumulative: { subject: 0 }, mentions: { subject: 0 } }, topPosts: [],
+    cascades: { top: [], count: 0, sizeOneShare: 0, meanSize: 0, maxSize: 0 }, eiIndex: null, eiEdges: { external: 0, internal: 0 }, engagementGini: 0,
+    numericOnly: { awarenessRate: 0.5, sentimentMean: 0, intentMean: 0.3 },
+    bySegment: { A: { n: 5, awarenessRate: 0.5, sentimentMean: 0, intentMean: 0.3, negShare: 0, intentTop2Box: 0, posts: 0, deltaFromBaseline: delta } },
     ...over,
   };
 }
