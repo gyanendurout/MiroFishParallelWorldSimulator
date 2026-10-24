@@ -1,0 +1,19 @@
+import type { EngineContext } from "@/lib/engine/context";
+import { canonicalRunExport } from "@/lib/engine/runs/digest";
+
+import { buildWorld, createRunGroup, scenarioWithKnowledge, type FactoryEvent } from "./engine-factories";
+
+export const LAUNCH_EVENT: FactoryEvent = { day: 1, time: "10:00", authorKind: "brand", actorRole: "brand", platform: "feed", title: "Launch", content: "Meet {{subject}} at ${{price}}.", variables: { price: 249 } };
+
+export type ReplicaSetupOptions = { readonly replicas?: number; readonly maxCostUsd?: number; readonly size?: number; readonly maxActivePerRound?: number; readonly autoReport?: boolean };
+
+/** Scenario → world (12 agents unless `size`; seed 7) → one-replica group (uniform-12h × 3) with the launch event. */
+export async function replicaSetup(ctx: EngineContext, options: ReplicaSetupOptions = {}): Promise<{ runId: string; groupId: string; runIds: string[] }> {
+  const scenario = await scenarioWithKnowledge(ctx);
+  const world = await buildWorld(ctx, scenario.id, { size: options.size ?? 12, seed: 7 });
+  const config = { replicas: options.replicas ?? 1, ...(options.maxCostUsd ? { maxCostUsd: options.maxCostUsd } : {}), ...(options.maxActivePerRound ? { maxActivePerRound: options.maxActivePerRound } : {}) };
+  const { group, runs } = await createRunGroup(ctx, { world, config, events: [LAUNCH_EVENT], ...(options.autoReport === undefined ? {} : { autoReport: options.autoReport }) });
+  return { runId: runs[0]?.id ?? "", groupId: group.id, runIds: runs.map((r) => r.id) };
+}
+
+export const canonicalRun = canonicalRunExport;

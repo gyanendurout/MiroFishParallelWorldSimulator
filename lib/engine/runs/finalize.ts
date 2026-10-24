@@ -1,0 +1,65 @@
+import type { Repositories } from "@/lib/db/repositories";
+import type { RunStatus } from "@/lib/engine/schemas";
+import { InvalidStateError } from "@/lib/utils/errors";
+
+import { isMockMode, stepResult, type EngineContext, type EngineStep } from "../context";
+import { must } from "../guards";
+import { runDigest } from "./digest";
+import type { StopReason } from "./gates";
+import { recomputeGroupStatusTx } from "./group-status";
+
+const TERMINAL: ReadonlySet<RunStatus> = new Set(["completed", "completed_partial", "failed", "cancelled"]);
+
+/** Runs a terminal transition; if a concurrent cancel or failure already made the run terminal (the locked check refuses), that outcome stands. */
+async function guardedTransition(tx: Repositories, runId: string, write: () => Promise<void>): Promise<void> {
+  try {
+    await write();
+  } catch (err) {
+    if (!(err instanceof InvalidStateError)) throw err;
+    const current = must(await tx.runs.findById(runId), "Run");
+    if (!TERMINAL.has(current.status)) throw err;
+  }
+}
+
+/**
+ * Step finalize (ARCHITECTURE §7.4): completed or completed_partial with the digest, then the group status and its auto-report,
+ * in one transaction. Progress is merged before the terminal transition (mergeProgress is a no-op once terminal). The job's
+ * follow-up event (D55: the auto-report, then a dispatch request named after `dispatchCount`) goes out after this step.
+ */
+export const finalizeRunStep: EngineStep<{ runId: string; stop: StopReason | null }, { status: RunStatus; digest: string | null; reportId: string | null; dispatchCount: number }> = async (ctx, { runId, stop }) => {
+  const run = must(await ctx.repos.runs.findById(runId), "Run");
+  if (run.status !== "running" || stop === "cancelled") return stepResult({ status: run.status, digest: run.digest, reportId: null, dispatchCount: run.dispatchCount });
+  const now = ctx.clock.now();
+  const settled = (await ctx.repos.runRounds.listRange(runId)).filter((r) => r.status === "settled").map((r) => r.round);
+  const status: RunStatus = stop === null ? "completed" : "completed_partial";
+  const digest = await runDigest(ctx, runId);
+  const group = await ctx.repos.transaction(async (tx) => {
+    // A cancel that committed after the read above wins: the locked transition refuses completed from cancelled, and nothing is written.
+    await guardedTransition(tx, runId, async () => {
+      await tx.runs.mergeProgress(runId, { phase: "done", etaSeconds: null, message: status === "completed" ? "Completed" : `Stopped early: ${stop ?? ""}` }, now);
+      await tx.runs.transition(runId, status, { partialReason: stop, completedAt: now, digest, currentRound: Math.max(0, ...settled) });
+    });
+    return recomputeGroupStatusTx(tx, { runGroupId: run.runGroupId, now, isMock: isMockMode(ctx) });
+  });
+  const final = must(await ctx.repos.runs.findById(runId), "Run"); // the stored outcome, which a concurrent cancel may have decided
+  return stepResult({ status: final.status, digest: final.digest, reportId: group.reportId, dispatchCount: run.dispatchCount });
+};
+
+/**
+ * onFailure of run-simulation (API §6.2): failed with ErrorInfo unless already terminal, then the group status. The driver writes
+ * the `error` event (Lane B ruling); the job sends the same follow-ups as after finalize (D55).
+ */
+export async function failRun(ctx: EngineContext, input: { readonly runId: string; readonly error: { readonly code: string; readonly message: string } }): Promise<{ readonly reportId: string | null; readonly dispatchCount: number }> {
+  const run = must(await ctx.repos.runs.findById(input.runId), "Run");
+  const now = ctx.clock.now();
+  const group = await ctx.repos.transaction(async (tx) => {
+    if (!TERMINAL.has(run.status)) {
+      await guardedTransition(tx, run.id, async () => {
+        await tx.runs.mergeProgress(run.id, { phase: "failed", etaSeconds: null, message: input.error.message.slice(0, 200) }, now);
+        await tx.runs.transition(run.id, "failed", { error: { code: input.error.code, message: input.error.message, at: now.toISOString() }, completedAt: now });
+      });
+    }
+    return recomputeGroupStatusTx(tx, { runGroupId: run.runGroupId, now, isMock: isMockMode(ctx) });
+  });
+  return { reportId: group.reportId, dispatchCount: run.dispatchCount };
+}

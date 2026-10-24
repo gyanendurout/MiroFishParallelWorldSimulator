@@ -6,6 +6,7 @@ import { roundBatchStep } from "@/lib/engine/rounds/batch";
 import { roundEventsStep } from "@/lib/engine/rounds/events";
 import { roundSettleStep } from "@/lib/engine/rounds/settle";
 import type { StopReason } from "@/lib/engine/runs/gates";
+import { finalizeRunStep } from "@/lib/engine/runs/finalize";
 import { initRunStep } from "@/lib/engine/runs/init";
 
 export type ReplicaTrace = { readonly steps: readonly string[]; readonly stop: StopReason | "done" | null };
@@ -66,4 +67,12 @@ export async function runDigest(ctx: EngineContext, runId: string): Promise<unkn
     run: { status: run.status, currentRound: run.currentRound, worldVars: run.worldVars, seed: run.seed },
     events, posts, reactions, follows: follows.filter((f) => f.runId === runId), exposures, rounds, states, narratives,
   });
+}
+
+/** runReplica followed by finalize unless the replica was cancelled (the job's last step). */
+export async function completeReplica(ctx: EngineContext, runId: string, options: { readonly failBefore?: string } = {}): Promise<ReplicaTrace & { finalize: Awaited<ReturnType<typeof finalizeRunStep>>["summary"] | null }> {
+  const trace = await runReplica(ctx, runId, options);
+  if (trace.stop === "cancelled" || trace.stop === "done") return { ...trace, finalize: null };
+  if (options.failBefore === stepNames.finalize) throw new Error("injected failure before finalize");
+  return { ...trace, finalize: (await finalizeRunStep(ctx, { runId, stop: trace.stop })).summary };
 }
