@@ -52,7 +52,12 @@ Gates must be green before any commit: `pnpm lint && pnpm typecheck && pnpm test
 - Parallel implementers work in separate git worktrees; the coordinator merges branches into `main`.
 - **Commits**: stage by explicit path (never `git add -A`); conventional messages (`feat(engine): …`, `fix(api): …`, `docs: …`, `test: …`, `chore: …`); never commit `progress.md`, `task_plan.md`, `findings.md`, `graphify-out/` as part of a feature commit; no pushes from build sessions.
 - Definition of Done: spec implemented exactly (no extras), tests prove behaviour, gates green, docs updated when behaviour changed, reviewed (spec compliance, then code quality), committed.
-- Model routing for AI-assisted work: planning and architecture on the strongest model; implementation of engine/jobs/API on Opus-class; UI, tests and docs on Sonnet-class; reviews on Sonnet-class (Opus for engine core).
+- **Model routing (owner preference: always cost-sensitive — use the cheapest model that meets the quality bar):**
+  - Coordinator/orchestration, merging, dispatching, plan/status docs: Sonnet 5.5.
+  - Implementation from pre-verified plan code (UI pages, API routes, routine engine modules such as metrics math, cost estimate, examples, interview/PSM math), tests, docs, harness files, knowledge map: Sonnet 5.5.
+  - Opus 5.5 ONLY for: engine core (round engine T2.6, report engine T2.9, job definitions/facade/pipeline test T2.11), security review of ingest/API/gate, and new design decisions.
+  - Reviews (spec + quality): Sonnet 5.5. Never Haiku for reviews.
+  - Fable 5.1 only when the owner asks, or for a hard architectural decision (flag it to the owner first).
 - When blocked by a spec gap: stop, state the gap and your proposed resolution, and ask the coordinator; do not guess silently.
 
 ## Mental model of the pipeline
