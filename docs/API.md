@@ -148,7 +148,8 @@ CreateScenarioBody = z.object({
   title: z.string().trim().min(1).max(120).optional(), // default: question truncated to 80 chars
   description: z.string().max(2000).optional(),
   subjectHint: z.string().max(80).optional(),
-  settings: ScenarioSettingsPatchSchema.optional() // no defaults; { ...scenarioTemplateDefaults(template), ...settings } (EN §3.3) must pass ScenarioSettingsSchema (DM §5)
+  seed: z.int().min(0).max(2 ** 31 - 9).optional(),    // addendum G6: becomes scenarios.seed (default: crypto random below 2^31 - 8)
+  settings: ScenarioSettingsPatchSchema.strict().optional() // unknown keys 400; merged with an undefined-dropping helper; no defaults; { ...scenarioTemplateDefaults(template), ...settings } (EN §3.3) must pass ScenarioSettingsSchema (DM §5)
 })
 ```
 Response 201 `{ scenario: ScenarioDto }` (200 with `replayed: true` on a repeated `requestId`). Side effects: row in `scenarios` (`draft`), job event `scenario.created`. Errors: `VALIDATION`.
@@ -164,7 +165,7 @@ Response 201 `{ scenario: ScenarioDto }` (200 with `replayed: true` on a repeate
 ```
 
 ### R2 `GET /api/scenarios?cursor&limit&status&template`
-Response `{ items: ScenarioSummaryDto[]; nextCursor }`, ordered by `updated_at desc, id`. `ScenarioSummaryDto = { id, title, question, template, status, costUsd, updatedAt, lastRunGroup: { id, label, status, completedAt } | null, exampleKey }`.
+Response `{ items: ScenarioSummaryDto[]; nextCursor }`, ordered by `updated_at desc, id`. `ScenarioSummaryDto = { id, title, question, template, status, costUsd, totalCostUsd, runGroupCount, lastRunAt, worldStatus, updatedAt, lastRunGroup: { id, label, status, completedAt } | null, exampleKey }` (addendum G9: `totalCostUsd` = the scenario's ledger sum, same as `costUsd`; `runGroupCount` = run groups of the scenario; `lastRunAt` = latest `coalesce(completed_at, started_at, created_at)` over its run groups, null without any; `worldStatus` = status of the newest world, null before the first). Stats for a page come from one aggregate query.
 
 ### R3 `GET /api/scenarios/:id`
 Response `{ scenario: ScenarioDto; seeds: SeedDto[]; worlds: WorldSummaryDto[]; runGroups: RunGroupSummaryDto[]; reports: ReportSummaryDto[]; interviews: InterviewSummaryDto[] }`. `ScenarioDto` includes `progress` (extraction chunks done/total) and `error`. `SeedDto = { id, kind, title, filename, sourceUrl, finalUrl, fetchedAt, byteSize, charCount, wordCount, parseWarnings, extractedAt, createdAt }` (never `content_text`; a 500-char `preview` is included).
@@ -204,7 +205,7 @@ Body `{}` (optional). Guard: scenario not `ingesting` (else 202 with `alreadyRun
 ### R9 `GET /api/scenarios/:id/graph?types&minSalience&limit`
 `types` = comma list of `entity_type`; `limit` ≤ 2,000 (default 2,000). Response:
 ```ts
-{ nodes: { id; name; type; salience; mentions; aliases: string[]; description }[];
+{ nodes: { id; name; type; salience; mentions; aliases: string[]; description; isSubject: boolean }[]; // isSubject (G10): name or an alias matches the newest world spec's subject (case-insensitive); false before a world
   links: { id; source: string; target: string; type: string; weight: number }[];   // only between returned nodes
   facts: { id; statement; entityIds: string[]; quote; seedDocumentId: string | null; confidence; salience }[]; // top 100 by salience
   stats: KnowledgeStats | null; stale: boolean; truncated: boolean }

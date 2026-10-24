@@ -147,6 +147,12 @@ export async function updateScenario(
   return toScenario(firstOrThrow(rows, "Scenario"));
 }
 
+/** SELECT … FOR UPDATE inside the caller's transaction: serialises commands on one scenario. */
+export async function lockScenario(db: Database, id: string): Promise<ScenarioRecord | null> {
+  const [row] = await db.select().from(scenarios).where(eq(scenarios.id, id)).for("update");
+  return row ? toScenario(row) : null;
+}
+
 /** Locks the row, checks the state machine, writes the new status and a `scenario.status` event. */
 export async function transitionScenario(
   db: Database,

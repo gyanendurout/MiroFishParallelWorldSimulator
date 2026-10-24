@@ -1,0 +1,159 @@
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+
+import { revalidatePath } from "next/cache";
+
+import { tryExampleAction } from "@/app/actions/examples";
+import { startExtractionAction } from "@/features/knowledge/actions";
+import {
+  createScenarioAction,
+  deleteScenarioAction,
+  loadExampleAction,
+  loadExamplesAction,
+  resetExampleAction,
+  resetExamplesAction,
+  updateScenarioAction,
+} from "@/features/scenarios/actions";
+import { exampleSeed } from "@/features/scenarios/examples";
+import type { CreateScenarioBody } from "@/features/scenarios/schemas";
+import { addTextSeedAction, addUrlSeedAction, deleteSeedAction } from "@/features/seeds/actions";
+import { getRepositories } from "@/lib/db/repositories";
+import { EXAMPLES } from "@/lib/templates";
+
+import { holdJobs, setupApiDatabase, stubEnv } from "../helpers/api-db";
+import { QUESTION, SEED_TEXT } from "../helpers/fixtures";
+
+setupApiDatabase();
+const FIRST = EXAMPLES[0]?.key ?? "";
+
+async function created(): Promise<string> {
+  const result = await createScenarioAction({ question: QUESTION, template: "launch_pricing" });
+  if (!result.ok) throw new Error(result.error.message);
+  return result.data.scenario.id;
+}
+
+describe("scenario, seed and knowledge actions (API.md §7.2)", () => {
+  it("create, update and delete return the envelope and revalidate", async () => {
+    const id = await created();
+    expect(revalidatePath).toHaveBeenCalledWith("/");
+    expect(
+      await updateScenarioAction(id, { title: "Renamed", settings: { populationSize: undefined } }),
+    ).toMatchObject({
+      ok: true,
+      data: { scenario: { title: "Renamed", settings: { populationSize: 80 } } },
+    });
+    expect(revalidatePath).toHaveBeenCalledWith(`/scenarios/${id}`);
+    expect(await deleteScenarioAction(id)).toMatchObject({ ok: true, data: { deleted: { id } } });
+  });
+
+  it("validates input instead of throwing", async () => {
+    const short = await createScenarioAction({
+      question: "short",
+      template: "custom",
+    } as CreateScenarioBody);
+    expect(short).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
+    expect(await updateScenarioAction("not-a-uuid", {})).toMatchObject({
+      ok: false,
+      error: { code: "VALIDATION" },
+    });
+    expect(await deleteSeedAction("nope")).toMatchObject({
+      ok: false,
+      error: { code: "VALIDATION" },
+    });
+  });
+
+  it("adds and deletes seeds and starts extraction", async () => {
+    const id = await created();
+    const added = await addTextSeedAction(id, { text: SEED_TEXT });
+    expect(added).toMatchObject({ ok: true, data: { seeds: [{ kind: "text" }] } });
+    const blocked = await addUrlSeedAction(id, { url: "http://169.254.169.254/latest" });
+    expect(blocked).toMatchObject({ ok: false, error: { details: { reason: "blocked_address" } } });
+    const seedId = added.ok ? (added.data.seeds[0]?.id ?? "") : "";
+    expect(await deleteSeedAction(seedId)).toMatchObject({ ok: true, data: { deleted: seedId } });
+    holdJobs();
+    expect(await startExtractionAction(id)).toEqual({ ok: true, data: { alreadyRunning: false } });
+    expect(await startExtractionAction(id)).toEqual({ ok: true, data: { alreadyRunning: true } });
+  });
+});
+
+describe("example actions (addendum G13, FR-EX-01…05)", () => {
+  it("loads an example once with its settings, seeds and fixed seed", async () => {
+    const def = EXAMPLES[0];
+    if (!def) throw new Error("no examples");
+    const first = await loadExampleAction(def.key);
+    const again = await loadExampleAction(def.key);
+    if (!first.ok || !again.ok) throw new Error("load failed");
+    expect([first.data.created, again.data.created, again.data.scenarioId]).toEqual([
+      true,
+      false,
+      first.data.scenarioId,
+    ]);
+    const repos = await getRepositories();
+    expect(await repos.scenarios.findById(first.data.scenarioId)).toMatchObject({
+      title: def.title,
+      exampleKey: def.key,
+      seed: exampleSeed(def.key),
+      subjectHint: def.subject.name,
+      settings: {
+        segmentSource: "library",
+        libraryShares: def.segmentMix,
+        defaultPreset: def.preset,
+      },
+    });
+    const seeds = await repos.seeds.listByScenario(first.data.scenarioId);
+    expect(seeds.map((seed) => seed.title)).toEqual(def.seeds.map((seed) => seed.title));
+    expect(await loadExampleAction("ex9-nope")).toMatchObject({
+      ok: false,
+      error: { details: { reason: "unknown_example" } },
+    });
+  });
+
+  it("loads all examples idempotently, each with its own seed below 2^31 - 8", async () => {
+    const all = await loadExamplesAction();
+    const again = await loadExamplesAction();
+    expect(all).toMatchObject({ ok: true, data: { created: EXAMPLES.length } });
+    expect(again).toMatchObject({ ok: true, data: { created: 0 } });
+    const seeds = EXAMPLES.map((def) => exampleSeed(def.key));
+    expect(new Set(seeds).size).toBe(EXAMPLES.length);
+    expect(seeds.every((seed) => seed >= 0 && seed < 2 ** 31 - 8)).toBe(true);
+  });
+
+  it("resets an example to a fresh row, refusing while its extraction runs", async () => {
+    const loaded = await loadExampleAction(FIRST);
+    if (!loaded.ok) throw new Error("load failed");
+    const reset = await resetExampleAction(FIRST);
+    expect(reset).toMatchObject({ ok: true, data: { created: true } });
+    expect(reset.ok && reset.data.scenarioId).not.toBe(loaded.data.scenarioId);
+    const repos = await getRepositories();
+    if (!reset.ok) throw new Error("reset failed");
+    await repos.scenarios.update(reset.data.scenarioId, { status: "ingesting" });
+    expect(await resetExampleAction(FIRST)).toMatchObject({
+      ok: false,
+      error: { details: { reason: "jobs_active" } },
+    });
+    await repos.scenarios.update(reset.data.scenarioId, { status: "ready" });
+    expect(await resetExamplesAction()).toMatchObject({ ok: true });
+    expect((await repos.scenarios.findByExampleKey(FIRST))?.status).toBe("draft");
+  });
+
+  it("tries an example: loads it and starts extraction; a live provider needs confirmation", async () => {
+    const enqueue = holdJobs();
+    const tried = await tryExampleAction(FIRST);
+    expect(tried).toMatchObject({ ok: true, data: { stage: "extracting" } });
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    const id = tried.ok ? tried.data.scenarioId : "";
+    await (await getRepositories()).scenarios.update(id, { status: "ready" });
+    expect(await tryExampleAction(FIRST)).toEqual({
+      ok: true,
+      data: { scenarioId: id, stage: "ready" },
+    });
+    stubEnv({ AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: "sk-test-not-real" });
+    const unconfirmed = await tryExampleAction(FIRST);
+    expect(unconfirmed).toMatchObject({
+      ok: false,
+      error: { details: { reason: "live_cost_unconfirmed" } },
+    });
+    expect(await tryExampleAction(FIRST, { confirmLiveCost: true })).toMatchObject({ ok: true });
+  });
+});

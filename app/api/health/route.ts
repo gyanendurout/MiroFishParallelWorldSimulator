@@ -1,43 +1,18 @@
-import { connection } from "next/server";
-
-import { getEnv, type AiProvider, type DatabaseDriver, type JobDriver } from "@/lib/config/env";
-import { APP_VERSION } from "@/lib/config/version";
-import { InternalError } from "@/lib/utils/errors";
-import { createLogger } from "@/lib/utils/logger";
-
-export interface HealthData {
-  readonly db: DatabaseDriver;
-  readonly jobs: JobDriver;
-  readonly provider: AiProvider;
-  readonly version: string;
-}
-
-const NO_STORE = { "Cache-Control": "no-store" } as const;
-const CONFIG_INVALID = "Server configuration is invalid; see the server log.";
-const log = createLogger("api/health");
+import { getHealthReport, healthFailure, publicHealth } from "@/features/settings/queries";
+import { hasAccess, withRoute } from "@/lib/utils/api";
 
 /**
- * GET /api/health: which drivers this process runs with, in the API.md section 1.1 envelope:
- * `{ ok: true, data }`, or 503 `{ ok: false, error: { code: "INTERNAL", message } }` when the
- * configuration is invalid. The full report of API.md R30 replaces this in T3.1.
+ * R30 GET /api/health (API.md section 4.2): outside the access gate (proxy matcher and gate "open");
+ * 200 with the report unless a component is down, then 503 with the report in `details`. With the
+ * gate on, callers without a valid cookie see `{ status, access, time }` only (PD-10).
  */
-export async function GET(): Promise<Response> {
-  // Request-time only: report the running process's configuration, never values captured at build time.
-  await connection();
-
-  try {
-    const env = getEnv();
-    const data: HealthData = {
-      db: env.DATABASE_DRIVER,
-      jobs: env.JOB_DRIVER,
-      provider: env.AI_PROVIDER,
-      version: APP_VERSION,
-    };
-    return Response.json({ ok: true, data }, { headers: NO_STORE });
-  } catch (error) {
-    // Variable names and expected shapes go to the server log only; the response stays generic.
-    log.error("health.config_invalid", { err: error });
-    const failure = new InternalError(CONFIG_INVALID, { cause: error }, 503);
-    return Response.json(failure.toEnvelope(), { status: failure.status, headers: NO_STORE });
-  }
-}
+export const GET = withRoute({
+  gate: "open",
+  handler: async ({ request }) => {
+    const report = await getHealthReport();
+    const view = (await hasAccess(request)) ? report : publicHealth(report);
+    const failure = healthFailure(report);
+    if (!failure) return { data: view };
+    return Response.json({ ok: false, error: { ...failure, details: view } }, { status: 503 });
+  },
+});

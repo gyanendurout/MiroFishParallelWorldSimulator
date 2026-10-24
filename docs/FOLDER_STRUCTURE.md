@@ -71,7 +71,7 @@ app/
 | Route file under `app/api/` | Methods | Purpose (API.md route id) |
 |---|---|---|
 | `inngest/route.ts` [S] | GET, POST, PUT | Inngest `serve()`; `maxDuration = 300` (R31) |
-| `health/route.ts` [S] | GET | health report (R30; the scaffold returns drivers and version only) |
+| `health/route.ts` [S] | GET | health report (R30) |
 | `access/route.ts` | POST, DELETE | access-gate sign-in and sign-out (R32) |
 | `scenarios/route.ts` | GET, POST | list, create (R1, R2) |
 | `scenarios/[id]/route.ts` | GET, PATCH, DELETE | hub data and status polling, edit, delete with cascade (R3–R5) |

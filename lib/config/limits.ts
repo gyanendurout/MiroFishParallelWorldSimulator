@@ -75,6 +75,39 @@ export const DEFAULT_MODELS = {
 /** LOG_LEVEL when unset or invalid. */
 export const DEFAULT_LOG_LEVEL = "info";
 
+/**
+ * Fixed API limits (API.md section 1.6), keyed by the `details.limit` name a LIMIT_EXCEEDED error
+ * carries. Env-overridable limits (MAX_SEEDS, MAX_SEED_CHARS, MAX_QUEUED_RUNS, MAX_AGENTS, MAX_ROUNDS,
+ * MAX_REPLICAS, the cost caps) are read through `getEnv()`; the per-file upload cap is
+ * `INGEST_LIMITS.maxUploadBytes`. Values below a minimum are 400 through Zod; above a cap, 422 (PD-6).
+ */
+export const API_LIMITS = {
+  /** One seeds request (several files), under Vercel's 4.5 MB body cap and above one 4 MiB file (PD-3). */
+  MAX_UPLOAD_REQUEST_BYTES: 4_400_000,
+  /** Every JSON body except seed uploads. */
+  MAX_JSON_BODY_BYTES: 1_048_576,
+  /** Events per run group. */
+  MAX_EVENTS: 24,
+  /** A run's `maxActivePerRound`: the same ceiling as the env default. */
+  MAX_ACTIVE_PER_ROUND: ENV_TUNABLES.DEFAULT_MAX_ACTIVE_PER_ROUND.max,
+  /** Simulated hours in one round of a custom schedule. */
+  MAX_ROUND_HOURS: 48,
+  /** User turns in one interview chat. */
+  MAX_CHAT_TURNS: 40,
+  MAX_PANEL_AGENTS: 300,
+  MAX_PANEL_QUESTIONS: 20,
+  /** Run groups compared in one report (the first is the baseline). */
+  MAX_REPORT_GROUPS: 4,
+  /** Entities returned by the knowledge-graph endpoint, and facts listed with them. */
+  GRAPH_NODE_LIMIT: 2_000,
+  GRAPH_FACT_LIMIT: 100,
+  /** Job events per replica-status poll (`logLimit` default and maximum). */
+  LOG_PAGE_DEFAULT: 100,
+  LOG_PAGE_MAX: 200,
+  /** Posts returned by one incremental (`afterSeq`) feed poll. */
+  LIVE_POSTS_MAX: 100,
+} as const satisfies Readonly<Record<string, number>>;
+
 /** Job progress timing (ARCHITECTURE.md sections 9.3 and 11); fixed, not environment-tunable. */
 export const JOB_LIMITS = {
   /** Clients poll job progress at this interval while it changes (API.md section 1.4). */

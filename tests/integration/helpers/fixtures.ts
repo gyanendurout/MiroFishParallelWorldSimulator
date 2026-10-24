@@ -1,0 +1,63 @@
+// tests/integration/helpers/fixtures.ts — fixtures built through the real routes (mock provider)
+import { POST as extract } from "@/app/api/scenarios/[id]/extract/route";
+import { POST as addSeeds } from "@/app/api/scenarios/[id]/seeds/route";
+import { POST as createScenarioRoute } from "@/app/api/scenarios/route";
+import { getDb } from "@/lib/db/client";
+import { buildEngineContext } from "@/lib/engine/context";
+import {
+  knowledgeChunkStep,
+  knowledgeExtractBatchStep,
+  knowledgeFinalizeStep,
+  knowledgeMergeStep,
+} from "@/lib/engine/knowledge/extract";
+import { fixedClock } from "@/lib/utils/clock";
+
+import { holdJobs } from "./api-db";
+import { call, dataOf } from "./route";
+
+export const QUESTION =
+  "How will the pickleball community react to the Kestrel Apex foam paddle at $219?";
+export const SEED_TEXT = [
+  "Kestrel Apex is a new foam-core pickleball paddle from Kestrel Sports, priced at $219 and launching on 3 March 2026.",
+  "Kestrel Sports says the Kestrel Apex keeps its pop for 18 months. Courtside News praised its spin in an early review.",
+  "On the Gear Talk forum, value seekers say $219 is high when the Vantage Pro sells for $149.",
+  "Courtside News also reported that the Vantage Pro maker plans a price cut. USA Pickleball approved the Kestrel Apex on 1 March 2026.",
+].join(" ");
+
+export async function createScenario(json: Record<string, unknown> = {}): Promise<string> {
+  const res = await call(createScenarioRoute, "/api/scenarios", {
+    json: { question: QUESTION, template: "launch_pricing", ...json },
+  });
+  return dataOf<{ scenario: { id: string } }>(res, 201).scenario.id;
+}
+
+/**
+ * The extract-knowledge job's steps run directly on the route database: the job registry is empty
+ * until T2.11, so the inline driver has no definition to run for `scenario/extract.requested`.
+ */
+export async function runExtraction(scenarioId: string): Promise<void> {
+  const ctx = buildEngineContext({
+    db: await getDb(),
+    clock: fixedClock("2026-10-18T12:00:00.000Z"),
+  });
+  const chunk = await knowledgeChunkStep(ctx, { scenarioId });
+  for (let batch = 1; batch <= chunk.summary.batches; batch += 1) {
+    await knowledgeExtractBatchStep(ctx, { scenarioId, batch });
+  }
+  const merge = await knowledgeMergeStep(ctx, { scenarioId });
+  await knowledgeFinalizeStep(ctx, { scenarioId, merge: merge.summary });
+}
+
+/** Scenario with one text seed, extracted to `ready` (R8 through the route, then the job's steps). */
+export async function readyScenario(): Promise<string> {
+  const id = await createScenario();
+  dataOf(
+    await call(addSeeds, "", { params: { id }, json: { text: SEED_TEXT, title: "Launch facts" } }),
+    201,
+  );
+  const held = holdJobs();
+  dataOf(await call(extract, "", { params: { id }, method: "POST" }), 202);
+  held.mockRestore();
+  await runExtraction(id);
+  return id;
+}

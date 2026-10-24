@@ -1,4 +1,4 @@
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, asc, count, eq, gt, sql } from "drizzle-orm";
 
 import type { JobLevel, JobRefType } from "@/lib/engine/schemas/enums";
 import { InternalError } from "@/lib/utils/errors";
@@ -63,6 +63,25 @@ export async function appendStatusChange(db: Database, change: StatusChange): Pr
     message: `${aggregate.replace("_", " ")} ${change.from ?? "new"} -> ${change.to}`,
     data: { from: change.from, to: change.to, ...(change.reason ? { reason: change.reason } : {}) },
   });
+}
+
+/** Earlier `<aggregate>.status` transitions to `to`: the attempt part of deterministic event ids (API.md §6.1; PD-16). */
+export async function countStatusChanges(
+  db: Database,
+  filter: { readonly refType: JobRefType; readonly refId: string; readonly to: string },
+): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(jobEvents)
+    .where(
+      and(
+        eq(jobEvents.refType, filter.refType),
+        eq(jobEvents.refId, filter.refId),
+        eq(jobEvents.code, `${filter.refType}.status`),
+        sql`${jobEvents.data} ->> 'to' = ${filter.to}`,
+      ),
+    );
+  return row?.n ?? 0;
 }
 
 export async function listJobEvents(
