@@ -63,4 +63,4 @@ Gates must be green before any commit: `pnpm lint && pnpm typecheck && pnpm test
 ## Mental model of the pipeline
 scenario (question + seeds) → knowledge extraction (entities, relations, facts) → population spec (segments, named actors, communities, world brief) → agents (attributes-first sampling, LLM-written bios) + follow graph → run group (variant + replicas) → rounds (events → LLM-active agents → numeric exposure update for everyone → metrics → narratives) → report (evidence pack → sections with validated citations → verdict with evidence grade) → interviews and panels (free-text first, mapped to scales; PSM / Gabor-Granger).
 
-See `docs/HARNESS.md` (Phase 6) for the agents, skills and hooks that automate enhancements.
+Harness: `/enhance <requirement>` runs the whole loop (plan, TDD per lane, review, docs, memory). See `docs/HARNESS.md` for the `pws-*` agents, skills, hooks and restart procedure; `docs/CODEMAPS/` for where code lives; `docs/MEMORY.md` for durable notes.
