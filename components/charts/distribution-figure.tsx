@@ -19,21 +19,24 @@ type DistributionFigureProps = Readonly<{
   source: string;
   rows: readonly DistributionRow[];
   orientation?: "rows" | "columns";
+  /** Names for the five bins (default: the sentiment bins with their ranges); e.g. a survey scale's anchors. */
+  binLabels?: readonly string[];
   state?: ChartState;
 }>;
 
 /** ChartFigure + DistributionChart with the 5-swatch legend (bin ranges), table twin and summary sentence. */
 export function DistributionFigure(props: DistributionFigureProps) {
-  const { id, title, rows } = props;
-  const legend = SENTIMENT_BINS.map((label, bin) => ({
-    id: label,
-    label: `${label} (${SENTIMENT_RANGES[bin]})`,
+  const { id, title, rows, binLabels } = props;
+  const names = binLabels ?? SENTIMENT_BINS;
+  const legend = names.map((label, bin) => ({
+    id: `${label}-${bin}`,
+    label: binLabels ? label : `${label} (${SENTIMENT_RANGES[bin]})`,
     color: VIZ.sentiment[bin] ?? VIZ.other,
     mark: "rect" as const,
   }));
   const columns = [
     { key: "label", label: "Group" },
-    ...SENTIMENT_BINS.map((label, bin) => ({
+    ...names.map((label, bin) => ({
       key: `b${bin}`,
       label,
       numeric: true,
@@ -66,7 +69,7 @@ export function DistributionFigure(props: DistributionFigureProps) {
       height={distributionHeight(rows.length)}
       state={props.state}
     >
-      <DistributionChart rows={rows} orientation={props.orientation} />
+      <DistributionChart rows={rows} orientation={props.orientation} binLabels={binLabels} />
     </ChartFigure>
   );
 }
