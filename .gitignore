@@ -42,3 +42,6 @@ playwright/.cache/
 
 # agent worktrees
 .claude/worktrees/
+
+# Claude Code personal overrides
+.claude/settings.local.json
