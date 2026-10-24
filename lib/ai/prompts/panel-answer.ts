@@ -1,7 +1,7 @@
 import type { PanelAnswerMock, PanelMockQuestion } from "@/lib/ai/mock";
 import type { PanelQuestion } from "@/lib/engine/schemas";
 
-import { block, lines, type BuiltPrompt } from "./shared";
+import { block, escapeUntrusted, lines, type BuiltPrompt } from "./shared";
 
 export const PROMPT_VERSION = "panel-answer@1";
 
@@ -29,11 +29,12 @@ export function mockQuestions(questions: readonly PanelQuestion[], plan: PanelPl
 
 function questionLines(q: PanelQuestion, plan: PanelPlan): string[] {
   const product = q.productLabel ?? "it";
-  if (q.type === "price_gg") return (plan.ggOrder[q.id] ?? q.prices ?? []).map((p) => `[${q.id}@${p}] At $${p}: ${q.text.replace("$X", `$${p}`)} (${product}; answer in words: definitely not, probably not, maybe, probably, definitely)`);
-  if (isMaxDiff(q)) return (plan.maxdiffSets[q.id] ?? []).map((set, s) => `[${q.id}#${s + 1}] ${q.text} Options: ${set.map((i) => q.options?.[i] ?? "?").join(", ")}. Name the best and the worst.`);
-  if (q.type === "price_psm") return [`[${q.id}] ${q.text} Give four prices for ${product} — too cheap, a bargain, getting expensive, too expensive — with a one-line reason each.`];
+  const text = escapeUntrusted(q.text);
+  if (q.type === "price_gg") return (plan.ggOrder[q.id] ?? q.prices ?? []).map((p) => `[${q.id}@${p}] At $${p}: ${text.replace("$X", `$${p}`)} (${product}; answer in words: definitely not, probably not, maybe, probably, definitely)`);
+  if (isMaxDiff(q)) return (plan.maxdiffSets[q.id] ?? []).map((set, s) => `[${q.id}#${s + 1}] ${text} Options: ${set.map((i) => q.options?.[i] ?? "?").join(", ")}. Name the best and the worst.`);
+  if (q.type === "price_psm") return [`[${q.id}] ${text} Give four prices for ${product} — too cheap, a bargain, getting expensive, too expensive — with a one-line reason each.`];
   const extra = q.type === "scale" && q.scale ? ` (from ${q.scale.min} "${q.scale.anchors[0] ?? ""}" to ${q.scale.max} "${q.scale.anchors.at(-1) ?? ""}")` : q.type === "choice" ? ` Options: ${(q.options ?? []).join(", ")}.` : q.type === "yesno" ? " (yes or no, and why)" : "";
-  return [`[${q.id}] ${q.text}${extra}`];
+  return [`[${q.id}] ${text}${extra}`];
 }
 
 /** ENGINE §18.3 step 2: free text first (≤ 120 words each), one answer per id; the mock gets the agent's numbers and the shared value key. */

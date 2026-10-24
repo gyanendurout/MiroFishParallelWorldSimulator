@@ -15,7 +15,7 @@ import { interviewBlockC, loadInterviewSubject, type InterviewSubject } from "./
 const HISTORY_TURNS = 12;
 const MAX_USER_TURNS = 40;
 export const CHAT_STEP_ID = "route:/api/interviews";
-type ChatInput = { readonly interviewId?: string; readonly runId: string; readonly runGroupId: string; readonly agentId: string; readonly message: string };
+type ChatInput = { readonly interviewId?: string; readonly runId: string; readonly runGroupId: string; readonly agentId: string; readonly message: string; readonly signal?: AbortSignal };
 
 async function openChat(ctx: EngineContext, input: ChatInput, subject: InterviewSubject): Promise<InterviewRecord> {
   if (input.interviewId) {
@@ -40,6 +40,13 @@ async function loadSubject(ctx: EngineContext, input: ChatInput): Promise<Interv
   });
 }
 
+/** The model's history: the last turns, failed (empty) agent turns dropped, always starting with a user turn. */
+function historyOf(turns: readonly ChatTurn[]): { role: "user" | "assistant"; content: string }[] {
+  const usable = turns.filter((t) => t.role === "user" || (!t.error && t.text.length > 0)).slice(-HISTORY_TURNS - 1);
+  const first = usable.findIndex((t) => t.role === "user");
+  return usable.slice(Math.max(first, 0)).map((t) => ({ role: t.role === "user" ? "user" : "assistant", content: t.text }));
+}
+
 /**
  * Facade (API R26): creates the chat on the first message, appends the user turn and streams the agent's answer; the stream's
  * end appends the agent turn after its ledger row (D54: owned by the interview, never by the run).
@@ -55,13 +62,16 @@ export async function answerInterview(ctx: EngineContext, input: ChatInput): Pro
   const streamer = createChatStreamer({ env: ctx.env, onCall: createLlmCallRecorder(ledgerSink(ctx.repos), { logPrompts: ctx.env.LOG_PROMPTS }) });
   const response = streamer.streamChat({
     ...callSettings(ctx.env, "interview_chat"), purpose: "interview_chat", promptVersion: PROMPT_VERSION,
-    messages: [...chat.transcript, user].slice(-HISTORY_TURNS - 1).map((t) => ({ role: t.role === "user" ? ("user" as const) : ("assistant" as const), content: t.text })),
+    messages: historyOf([...chat.transcript, user]),
     instructions: buildInterviewInstructions({ blockA: subject.blocks[0], blockB: subject.blocks[1], blockC: interviewBlockC(subject) }),
     ref: { scenarioId: run.scenarioId, refType: "interview", refId: chat.id, interviewId: chat.id }, stepId: CHAT_STEP_ID,
     mockContext: { stanceText: subject.state.stanceText, sentiment: subject.state.sentiment, memorySummary: subject.summary ?? "", worldVariables: run.worldVars, question: user.text },
     mockSeedKey: streamKey(run.seed, "mock", "interview_chat", userTurns, subject.agent.index),
-    onEnd: async ({ text }) => {
-      await ctx.repos.interviews.appendTurns(chat.id, [{ id: newId(), role: "agent", text, at: ctx.clock.now().toISOString() }]);
+    signal: input.signal,
+    onEnd: async ({ text, failed }) => {
+      await ctx.repos.interviews.appendTurns(chat.id, [{ id: newId(), role: "agent", text: failed ? "" : text, at: ctx.clock.now().toISOString(), ...(failed ? { error: true } : {}) }]);
+      const cost = await ctx.repos.llmCalls.sumByRef({ refType: "interview", refId: chat.id });
+      await ctx.repos.interviews.update(chat.id, { costUsd: cost.costUsd });
     },
   });
   return { interviewId: chat.id, response };

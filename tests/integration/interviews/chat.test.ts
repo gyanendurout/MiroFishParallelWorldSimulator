@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { answerInterview } from "@/lib/engine/interview/chat";
-import { ConflictError } from "@/lib/utils/errors";
+import { ConflictError, LimitExceededError } from "@/lib/utils/errors";
 
 import { finishedGroup } from "../helpers/canonical";
 import { runDigest } from "../helpers/run-replica";
@@ -30,5 +30,9 @@ describe("answerInterview (ENGINE §18.1, API R26; invariant 10)", () => {
     expect(await t.ctx.repos.llmCalls.sumByRef({ refType: "interview", refId: first.interviewId })).toEqual({ costUsd: 0, calls: 2 });
     expect([await runDigest(t.ctx, runId), (await t.ctx.repos.runs.findById(runId))?.llmCallCount]).toEqual([before, runBefore?.llmCallCount]);
     await expect(answerInterview(t.ctx, { interviewId: first.interviewId, runId, runGroupId: group.id, agentId: "00000000-0000-7000-8000-000000000000", message: "Hi" })).rejects.toBeInstanceOf(ConflictError);
+    const turns = Array.from({ length: 40 }, (_, i) => ({ id: `u${i}`, role: "user" as const, text: "q", at: "2026-01-01T00:00:00.000Z" }));
+    await t.ctx.repos.interviews.appendTurns(first.interviewId, turns);
+    await expect(answerInterview(t.ctx, { interviewId: first.interviewId, runId, runGroupId: group.id, agentId: agent?.id ?? "", message: "One more" })).rejects.toBeInstanceOf(LimitExceededError);
+    expect((await t.ctx.repos.interviews.findById(first.interviewId))?.costUsd).toBe(0);
   });
 });

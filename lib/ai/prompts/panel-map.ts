@@ -2,7 +2,7 @@ import type { PanelMapMock } from "@/lib/ai/mock";
 import type { PanelQuestion } from "@/lib/engine/schemas";
 
 import { mockQuestions, type PanelPlan } from "./panel-answer";
-import { block, lines, untrusted, UNTRUSTED_RULE, type BuiltPrompt } from "./shared";
+import { block, escapeUntrusted, lines, untrusted, UNTRUSTED_RULE, type BuiltPrompt } from "./shared";
 
 export const PROMPT_VERSION = "panel-map@1";
 const LIKELIHOOD = ["1 I would definitely not buy it", "2 I would probably not buy it", "3 I might or might not buy it", "4 I would probably buy it", "5 I would definitely buy it"];
@@ -25,7 +25,7 @@ export function buildPanelMapPrompt(input: { readonly questions: readonly PanelQ
   const system = lines("You map free-text survey answers to the question's scale. Map the meaning, not the tone. Use null when the answer does not address the question.", "Reply with JSON { mappings: [{ agentRef, questionId, value, values, label, confidence }] } where questionId is the answer id.", UNTRUSTED_RULE);
   return {
     instructions: [block(system)],
-    prompt: lines("Questions:", ...input.questions.map((q) => `- ${q.id}: ${q.text} → ${anchors(q)}`), "", "Answers:", ...input.answers.map((a) => untrusted("reply", `${a.agentRef}/${a.answerId}`, a.text))),
+    prompt: lines("Questions:", ...input.questions.map((q) => `- ${q.id}: ${escapeUntrusted(q.text)} → ${anchors(q)}`), "", "Answers:", ...input.answers.map((a) => untrusted("reply", `${a.agentRef}/${a.answerId}`, a.text))),
     mock: { ...input.mock, questions: mockQuestions(input.questions, input.plan) },
   };
 }

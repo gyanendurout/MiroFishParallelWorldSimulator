@@ -2,6 +2,7 @@ import { createUIMessageStream, createUIMessageStreamResponse, streamText, type 
 
 import type { Env } from "@/lib/config/env";
 import { PURPOSE_SETTINGS, acceptsSampling } from "@/lib/config/models";
+import { createLogger } from "@/lib/utils/logger";
 import { createRng } from "@/lib/utils/rng";
 
 import { costOf, priceFor } from "./cost";
@@ -23,12 +24,17 @@ export interface StreamChatArgs {
   readonly ref: CallRef;
   readonly stepId?: string;
   /** Runs after the ledger row, before the stream closes (the caller stores the agent turn). */
-  readonly onEnd: (result: { readonly text: string }) => Promise<void>;
+  readonly onEnd: (result: { readonly text: string; readonly failed: boolean }) => Promise<void>;
+  /** Client disconnect / step deadline: aborts the provider call (the ledger row is still written). */
+  readonly signal?: AbortSignal;
 }
 export interface ChatStreamer {
   streamChat(args: StreamChatArgs): Response;
 }
 
+const log = createLogger("ai.stream");
+/** API R26: the generic mid-stream failure text (provider details never reach the client). */
+export const CHAT_ERROR_TEXT = "The agent could not answer. Try again.";
 const tokens = (chars: number): number => Math.ceil(chars / 4);
 const promptOf = (args: StreamChatArgs): string => `${args.instructions.map((b) => b.text).join("\n\n")}\n\n${JSON.stringify(args.messages)}`;
 
@@ -60,11 +66,11 @@ async function mockChat(args: StreamChatArgs, writer: UIMessageStreamWriter): Pr
 async function liveChat(env: Env, models: ModelResolver, args: StreamChatArgs, writer: UIMessageStreamWriter): Promise<{ text: string; record: LlmCallRecord }> {
   const modelId = models.modelId(PURPOSE_SETTINGS[args.purpose].role, args.modelId);
   const started = Date.now();
-  const messages: ModelMessage[] = [...toSystemMessages(args.instructions, models.provider), ...args.messages.map((m) => ({ role: m.role, content: m.content }))];
+  const messages: ModelMessage[] = args.messages.map((m) => ({ role: m.role, content: m.content }));
   const priced = priceFor(modelId, env.AI_MODEL_PRICES_JSON).price;
   const base = { ...header(args, models.provider, modelId), promptText: promptOf(args), latencyMs: 0 };
   try {
-    const result = streamText({ model: models.languageModel(modelId), messages, maxOutputTokens: args.maxOutputTokens, ...(acceptsSampling(modelId) ? { temperature: args.temperature } : {}), providerOptions: providerOptionsFor(models.provider, args.purpose, modelId) });
+    const result = streamText({ onError: () => undefined, model: models.languageModel(modelId), instructions: toSystemMessages(args.instructions, models.provider), messages, maxOutputTokens: args.maxOutputTokens, ...(acceptsSampling(modelId) ? { temperature: args.temperature } : {}), providerOptions: providerOptionsFor(models.provider, args.purpose, modelId), ...(args.signal ? { abortSignal: args.signal } : {}) });
     writer.merge(result.toUIMessageStream());
     const [text, usage, finishReason] = await Promise.all([result.text, result.usage, result.finishReason]);
     const counted = usageOf(usage);
@@ -80,10 +86,13 @@ export function createChatStreamer(deps: { readonly env: Env; readonly onCall: O
   return {
     streamChat: (args) => createUIMessageStreamResponse({
       stream: createUIMessageStream({
+        onError: () => CHAT_ERROR_TEXT,
         execute: async ({ writer }) => {
           const out = models.provider === "mock" ? await mockChat(args, writer) : await liveChat(deps.env, models, args, writer);
-          await deps.onCall(out.record);
-          if (out.record.status === "ok") await args.onEnd({ text: out.text });
+          const failed = out.record.status !== "ok";
+          await deps.onCall(out.record).catch((error: unknown) => log.error("chat ledger write failed", { error: error instanceof Error ? error.message : "unknown" }));
+          await args.onEnd({ text: out.text, failed });
+          if (failed) throw new Error(CHAT_ERROR_TEXT);
         },
       }),
     }),
