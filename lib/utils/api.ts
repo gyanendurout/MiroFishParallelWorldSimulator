@@ -85,7 +85,7 @@ function tooLarge(max: number, actual: number, reason: BodyCapReason): LimitExce
   return new LimitExceededError(message, { reason, limit, max, actual }, 413);
 }
 
-function joinChunks(chunks: readonly Uint8Array[], total: number): Uint8Array {
+function joinChunks(chunks: readonly Uint8Array[], total: number): Uint8Array<ArrayBuffer> {
   const joined = new Uint8Array(total);
   chunks.reduce((offset, chunk) => {
     joined.set(chunk, offset);
@@ -99,7 +99,7 @@ export async function readBodyCapped(
   request: Request,
   maxBytes: number,
   reason: BodyCapReason,
-): Promise<Uint8Array> {
+): Promise<Uint8Array<ArrayBuffer>> {
   const declared = Number(request.headers.get("content-length") ?? 0);
   if (declared > maxBytes) throw tooLarge(maxBytes, declared, reason);
   if (!request.body) return new Uint8Array();
