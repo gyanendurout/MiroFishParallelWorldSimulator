@@ -1,5 +1,5 @@
 // lib/db/repositories/run-data.ts — a run's reactions, exposures and ledger rows; ledger sums; the round reset of plan decision D11
-import { and, asc, between, count, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, between, count, eq, inArray, ne, sql } from "drizzle-orm";
 
 import { WorldVarsSchema, type WorldVars } from "@/lib/engine/schemas/common";
 import type { JobRefType } from "@/lib/engine/schemas/enums";
@@ -179,4 +179,32 @@ export async function resetRunRound(db: Database, runId: string, round: number):
       settledAt: null,
     })
     .where(and(eq(runRounds.runId, runId), eq(runRounds.round, round)));
+}
+
+/**
+ * A retried round-RR-batch-BB replaces its agents' actions: their round-r posts (never event posts), likes and
+ * follows of this replica are deleted before the batch writes again, so a retry whose replies differ adds nothing
+ * stale. Same-round posts are invisible to the round's turns, so nothing else references them. Call inside a transaction.
+ */
+export async function clearRoundTurns(
+  db: Database,
+  runId: string,
+  round: number,
+  agentIds: readonly string[],
+): Promise<void> {
+  if (agentIds.length === 0) return;
+  const ids = [...agentIds];
+  await db
+    .delete(reactions)
+    .where(and(eq(reactions.runId, runId), eq(reactions.round, round), inArray(reactions.agentId, ids)));
+  await db
+    .delete(agentFollows)
+    .where(
+      and(eq(agentFollows.runId, runId), eq(agentFollows.round, round), inArray(agentFollows.followerId, ids)),
+    );
+  await db
+    .delete(posts)
+    .where(
+      and(eq(posts.runId, runId), eq(posts.round, round), ne(posts.kind, "event"), inArray(posts.authorAgentId, ids)),
+    );
 }

@@ -15,6 +15,8 @@ import { intentSignal, isAware, updateAwareness, updateOpinion, type ExposedSign
 import { simLabel, type RoundWindow } from "./schedule";
 import { authorWeight, ZERO_COUNTS } from "./view";
 
+export type CapStop = Extract<StopReason, "cost_cap" | "group_cost_cap">;
+
 export type SettleInput = {
   readonly agent: AgentRecord; readonly state: AgentStateRecord; readonly authors: ReadonlyMap<string, AgentRecord>;
   /** Engagement as of the end of round r − 1 (ENGINE §10 order). */
@@ -96,14 +98,18 @@ function settleOutputs(scope: RunScope, d: SettleData, round: number, window: Ro
   return { ids, hot: forumHotScores({ posts: all, counts: countsNow, ids }), metrics };
 }
 
-/** ENGINE §16.5: planned steps with this run's batch counts so far and the cap estimate for the rest. */
+/** ENGINE §16.5: planned steps with this run's batch counts so far and the cap estimate for the rest (a round reset and not yet re-run counts 0 batches; harmless against the guard). */
 function plannedSteps(scope: RunScope, rounds: readonly RoundRecord[], round: number): number {
   const batches = scope.windows.map((w) => (w.round <= round ? (rounds.find((r) => r.round === w.round)?.plannedBatches ?? 0) : Math.ceil(scope.run.config.maxActivePerRound / 20)));
   return stepsPlanned({ batchesPerRound: batches, narrativeSteps: narrativeRounds(scope.run.totalRounds, scope.run.config.narrativeEvery).length });
 }
 
-/** Step round-RR-settle (ENGINE §10 → §12.3 → §13): opinions, counters, metrics; current_round when no narratives are due (D13). */
-export const roundSettleStep: EngineStep<{ runId: string; round: number }, { stop: StopReason | null; narrativesDue: boolean }> = async (ctx, { runId, round }) => {
+/**
+ * Step round-RR-settle (ENGINE §10 → §12.3 → §13): opinions, counters, metrics; current_round when no narratives are due (D13).
+ * `batchStop` is a cost-cap stop returned by this round's batch: the round still settles and completes (current_round = r),
+ * the narratives are skipped, and the stop is surfaced again so the job ends the replica `completed_partial` (ENGINE §16.4).
+ */
+export const roundSettleStep: EngineStep<{ runId: string; round: number; batchStop?: CapStop | null }, { stop: StopReason | null; narrativesDue: boolean }> = async (ctx, { runId, round, batchStop = null }) => {
   const scope = await loadRunScope(ctx, runId);
   if (isStopped(scope.run)) return stepResult({ stop: "cancelled", narrativesDue: false });
   const window = must(scope.windows[round - 1], `Round ${round}`);
@@ -111,7 +117,7 @@ export const roundSettleStep: EngineStep<{ runId: string; round: number }, { sto
   const finals = settleStates(scope, d, round);
   const out = settleOutputs(scope, d, round, window, finals);
   const planned = plannedSteps(scope, d.rounds, round);
-  const stop: StopReason | null = planned > ctx.limits.stepGuardLimit ? "step_budget" : null;
+  const stop: StopReason | null = batchStop ?? (planned > ctx.limits.stepGuardLimit ? "step_budget" : null);
   const narrativesDue = stop === null && narrativeRounds(scope.run.totalRounds, scope.run.config.narrativeEvery).includes(round);
   await ctx.repos.transaction(async (tx) => {
     await tx.agentStates.upsertMany(finals);

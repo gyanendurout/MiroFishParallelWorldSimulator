@@ -25,8 +25,9 @@ export async function runReplica(ctx: EngineContext, runId: string, options: { r
     if (events.summary.stop) return { steps, stop: events.summary.stop };
     let stop: StopReason | null = null;
     for (let b = 1; b <= events.summary.batches && stop === null; b++) stop = (await step(stepNames.roundBatch(r, b), () => roundBatchStep(ctx, { runId, round: r, batch: b }))).summary.stop;
-    if (stop === "cancelled") return { steps, stop };
-    const settle = await step(stepNames.roundSettle(r), () => roundSettleStep(ctx, { runId, round: r }));
+    if (stop === "cancelled" || stop === "step_budget") return { steps, stop };
+    const batchStop = stop;
+    const settle = await step(stepNames.roundSettle(r), () => roundSettleStep(ctx, { runId, round: r, batchStop }));
     stop = stop ?? settle.summary.stop;
     if (settle.summary.narrativesDue && stop === null) stop = (await step(stepNames.roundNarratives(r), () => roundNarrativesStep(ctx, { runId, round: r }))).summary.stop;
     if (stop !== null) return { steps, stop };
@@ -61,9 +62,8 @@ export async function runDigest(ctx: EngineContext, runId: string): Promise<unkn
       return Object.fromEntries(Object.entries(value).filter(([k]) => !VOLATILE_KEYS.has(k) && !LEDGER_KEYS.has(k)).map(([k, v]) => [k, scrub(v)]));
     return value;
   };
-  const posts0 = posts.filter((p) => p.round >= 0);
   return scrub({
     run: { status: run.status, currentRound: run.currentRound, worldVars: run.worldVars, seed: run.seed },
-    posts: posts0, reactions, follows: follows.filter((f) => f.runId === runId), exposures, rounds, states, narratives,
+    events, posts, reactions, follows: follows.filter((f) => f.runId === runId), exposures, rounds, states, narratives,
   });
 }

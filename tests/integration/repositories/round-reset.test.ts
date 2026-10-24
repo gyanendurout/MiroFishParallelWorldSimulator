@@ -190,6 +190,20 @@ describe("runRounds.reset (D11, G1 review)", () => {
     await repos.runRounds.update(first, 2, { status: "running" }); // the events step can start the round again
   });
 
+  it("clearTurns removes only the given agents' round-r posts, reactions and follows of that replica (batch retry)", async () => {
+    const f = await fixture();
+    const [first, second] = f.runs.map((r) => r.id) as [string, string];
+    const [a, b] = f.agents as [AgentRecord, AgentRecord];
+    await repos.posts.upsertMany([{ worldId: f.world.id, runId: first, round: 2, seq: 290_000, simMinute: 700, platform: "feed", kind: "event", authorAgentId: a.id, content: "Launch", sentiment: 0.5, mentionsSubject: true }]);
+    await repos.transaction((tx) => tx.runRounds.clearTurns(first, 2, [a.id, b.id]));
+    const after = await roundsOf(repos, f, first);
+    expect([after.posts, after.reactions, after.follows, after.exposures, after.states]).toEqual([[0, 1, 2], [1], [1], [1, 2], [1, 1, 2, 2]]);
+    expect((await repos.posts.listInRounds({ worldId: f.world.id, runId: first, fromRound: 2, toRound: 2 })).map((p) => p.kind)).toEqual(["event"]);
+    expect((await roundsOf(repos, f, second)).reactions).toEqual([1, 2]);
+    await repos.runRounds.clearTurns(first, 1, []); // no agents: nothing to do
+    expect((await roundsOf(repos, f, first)).reactions).toEqual([1]);
+  });
+
   it("refuses round 0 (the seed copies) and non-integer rounds", async () => {
     const f = await fixture();
     const runId = f.runs[0]?.id ?? "";

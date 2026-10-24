@@ -53,5 +53,13 @@ describe("round-RR-batch-BB (mock)", () => {
     const retried = await t.ctx.repos.agentStates.listByRound(runId, 1);
     const view = (rows: typeof states) => rows.map((s) => [s.agentId, s.active, s.activeTurns, s.lastActiveRound, s.stanceText, s.confidence, s.turnStatus, s.memorySummary]);
     expect(view(retried)).toEqual(view(states));
+
+    // a retry whose replies differ (a real model) replaces the batch's actions instead of adding to them
+    const quiet = { ...t.ctx, ai: { ...t.ctx.ai, structured: async (args: { fallback?: () => unknown }) => ({ value: args.fallback?.(), status: "fallback", calls: [] }) } } as unknown as typeof t.ctx;
+    for (let b = 1; b <= ev.summary.batches; b++) await roundBatchStep(quiet, { runId, round: 1, batch: b });
+    expect(await roundPosts()).toEqual([]);
+    expect(await t.ctx.repos.posts.listReactions(runId, { fromRound: 1, toRound: 1 })).toEqual([]);
+    expect((await t.ctx.repos.agents.listFollows(world.id, runId)).filter((f) => f.runId === runId)).toEqual([]);
+    expect((await t.ctx.repos.posts.listInRounds({ worldId: world.id, runId, fromRound: 1, toRound: 1 })).map((p) => p.kind)).toEqual(["event"]);
   });
 });

@@ -28,7 +28,7 @@ export function baselineState(runId: string, a: AgentRecord): NewAgentStateRecor
 
 async function writeBaseline(tx: Repositories, scope: RunScope, now: Date): Promise<void> {
   const [round0] = await tx.runRounds.listRange(scope.run.id, { from: 0, to: 0 });
-  if (round0?.status === "settled") return; // a retried init: the baseline is already there
+  if (round0?.status === "settled") return; // a retried init: baseline, pending rounds and base world variables were written in the same transaction
   const states = scope.agents.map((a) => baselineState(scope.run.id, a));
   const metrics = computeRoundMetrics({
     round: 0, simStartMinute: SIM_CLOCK.firstRoundStartMinute, population: populationOf(scope), states: states.map(toMetricsState),

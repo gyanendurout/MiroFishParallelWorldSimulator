@@ -85,7 +85,7 @@ const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
     "updateState",
   ],
   runEvents: ["insertMany", "listByGroup"],
-  runRounds: ["insertPending", "update", "listRange", "reset"],
+  runRounds: ["insertPending", "update", "listRange", "reset", "clearTurns"],
   agentStates: ["upsertMany", "listByRound", "historyOf"],
   narratives: ["replaceRound", "listByRun"],
   posts: [
@@ -130,7 +130,7 @@ const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
   jobEvents: ["append", "appendStatus", "countStatus", "list", "listByRun"],
   health: ["check"],
 };
-const REGISTRY_METHOD_COUNT = 119;
+const REGISTRY_METHOD_COUNT = 120;
 
 describe("repository registry (ARCHITECTURE.md section 7.3)", () => {
   let t: TestDatabase;

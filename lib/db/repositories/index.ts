@@ -117,6 +117,7 @@ const REGISTRY = {
     update: rounds.updateRound,
     listRange: rounds.listRoundRange,
     reset: runData.resetRunRound,
+    clearTurns: runData.clearRoundTurns,
   },
   agentStates: {
     upsertMany: rounds.upsertAgentStates,

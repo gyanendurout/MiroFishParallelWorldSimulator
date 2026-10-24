@@ -129,6 +129,7 @@ export const roundBatchStep: EngineStep<{ runId: string; round: number; batch: n
   const rows = turnRows(data, outcomes, summaries);
   const totals = await ctx.repos.llmCalls.sumByRef({ refType: "run", refId: runId, stepPrefix: roundStepPrefix(round) });
   await ctx.repos.transaction(async (tx) => {
+    await tx.runRounds.clearTurns(runId, round, members.map((m) => m.agent.id)); // a retry replaces, never adds
     await tx.posts.upsertMany(rows.posts);
     await tx.posts.upsertReactions(rows.reactions);
     await tx.agents.insertFollows(rows.follows);
