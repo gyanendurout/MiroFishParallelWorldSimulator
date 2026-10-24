@@ -14,8 +14,9 @@ const stateFields = (s: AgentStateRecord, agent: number) => ({
   turnStatus: s.turnStatus, innerThought: s.innerThought, memoryNote: s.memoryNote, memorySummary: s.memorySummary,
 });
 
+// counts.llmCalls is a ledger counter (a resumed round re-issues calls), so it stays out of the determinism digest.
 const metricsRefs = (m: RoundMetrics, ref: Ref) => ({
-  ...m, topPosts: m.topPosts.map((p) => ({ ...p, postId: ref(p.postId) })), cascades: { ...m.cascades, top: m.cascades.top.map((c) => ({ ...c, rootPostId: ref(c.rootPostId) })) },
+  ...m, counts: { ...m.counts, llmCalls: 0 }, topPosts: m.topPosts.map((p) => ({ ...p, postId: ref(p.postId) })), cascades: { ...m.cascades, top: m.cascades.top.map((c) => ({ ...c, rootPostId: ref(c.rootPostId) })) },
 });
 
 function postFields(p: PostRecord, ref: Ref, agentRef: (id: string | null) => number | null, eventOrdinal: (id: string | null) => number | null) {

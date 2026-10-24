@@ -1,4 +1,4 @@
-import type { Repositories } from "@/lib/db/repositories";
+import type { Repositories, RunRecord } from "@/lib/db/repositories";
 import type { RunStatus } from "@/lib/engine/schemas";
 import { InvalidStateError } from "@/lib/utils/errors";
 
@@ -21,6 +21,13 @@ async function guardedTransition(tx: Repositories, runId: string, write: () => P
   }
 }
 
+/** A retried finalize (the first result was lost after its commit) must still hand the group's queued auto-report to the job's follow-up. */
+async function pendingAutoReportId(ctx: EngineContext, run: Pick<RunRecord, "status" | "scenarioId" | "runGroupId">): Promise<string | null> {
+  if (run.status !== "completed" && run.status !== "completed_partial") return null;
+  const reports = await ctx.repos.reports.listByScenario(run.scenarioId);
+  return reports.find((r) => r.runGroupId === run.runGroupId && r.status === "queued")?.id ?? null;
+}
+
 /**
  * Step finalize (ARCHITECTURE §7.4): completed or completed_partial with the digest, then the group status and its auto-report,
  * in one transaction. Progress is merged before the terminal transition (mergeProgress is a no-op once terminal). The job's
@@ -28,7 +35,7 @@ async function guardedTransition(tx: Repositories, runId: string, write: () => P
  */
 export const finalizeRunStep: EngineStep<{ runId: string; stop: StopReason | null }, { status: RunStatus; digest: string | null; reportId: string | null; dispatchCount: number }> = async (ctx, { runId, stop }) => {
   const run = must(await ctx.repos.runs.findById(runId), "Run");
-  if (run.status !== "running" || stop === "cancelled") return stepResult({ status: run.status, digest: run.digest, reportId: null, dispatchCount: run.dispatchCount });
+  if (run.status !== "running" || stop === "cancelled") return stepResult({ status: run.status, digest: run.digest, reportId: await pendingAutoReportId(ctx, run), dispatchCount: run.dispatchCount });
   const now = ctx.clock.now();
   const settled = (await ctx.repos.runRounds.listRange(runId)).filter((r) => r.status === "settled").map((r) => r.round);
   const status: RunStatus = stop === null ? "completed" : "completed_partial";
@@ -53,8 +60,11 @@ export async function failRun(ctx: EngineContext, input: { readonly runId: strin
   const run = must(await ctx.repos.runs.findById(input.runId), "Run");
   const now = ctx.clock.now();
   const group = await ctx.repos.transaction(async (tx) => {
-    if (!TERMINAL.has(run.status)) {
+    const current = must(await tx.runs.findById(run.id), "Run"); // re-read inside the transaction
+    if (!TERMINAL.has(current.status)) {
       await guardedTransition(tx, run.id, async () => {
+        // The state machine has no queued -> failed: a run that died in init passes through running (startedAt stays unset).
+        if (current.status === "queued") await tx.runs.transition(run.id, "running", {});
         await tx.runs.mergeProgress(run.id, { phase: "failed", etaSeconds: null, message: input.error.message.slice(0, 200) }, now);
         await tx.runs.transition(run.id, "failed", { error: { code: input.error.code, message: input.error.message, at: now.toISOString() }, completedAt: now });
       });

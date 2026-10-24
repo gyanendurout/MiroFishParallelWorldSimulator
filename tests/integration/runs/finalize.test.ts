@@ -51,7 +51,7 @@ describe("finalize is idempotent and race-safe (DM §8.3)", () => {
     const done = await completeReplica(t.ctx, runId);
     const before = await t.ctx.repos.runs.findById(runId);
     const again = await finalizeRunStep(t.ctx, { runId, stop: null });
-    expect([again.summary.status, again.summary.digest, again.summary.reportId]).toEqual(["completed", before?.digest, null]);
+    expect([again.summary.status, again.summary.digest, again.summary.reportId]).toEqual(["completed", before?.digest, done.finalize?.reportId]); // the retry still hands over the queued auto-report
     await failRun(t.ctx, { runId, error: { code: "INTERNAL", message: "late" } });
     expect(await t.ctx.repos.runs.findById(runId)).toEqual(before);
     expect([done.finalize?.status, done.finalize?.reportId === null]).toEqual(["completed", false]);
@@ -77,5 +77,11 @@ describe("finalize is idempotent and race-safe (DM §8.3)", () => {
     const lagging = { ...t.ctx, repos: { ...t.ctx.repos, runs: { ...t.ctx.repos.runs, findById: async (id: string) => (reads++ === 0 && stale ? { ...stale, status: "running" as const, cancelRequested: false } : t.ctx.repos.runs.findById(id)) } } };
     const out = await finalizeRunStep(lagging, { runId, stop: null });
     expect([out.summary.status, (await t.ctx.repos.runs.findById(runId))?.status]).toEqual(["cancelled", "cancelled"]);
+  });
+
+  it("fails a replica that died before init started it (queued) instead of leaving it stuck", async () => {
+    const { runId, groupId } = await replicaSetup(t.ctx);
+    await failRun(t.ctx, { runId, error: { code: "INTERNAL", message: "init died" } });
+    expect([(await t.ctx.repos.runs.findById(runId))?.status, (await t.ctx.repos.runGroups.findById(groupId))?.status]).toEqual(["failed", "failed"]);
   });
 });

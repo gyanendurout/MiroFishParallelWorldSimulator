@@ -32,4 +32,20 @@ describe("cancel and resume of queued replicas (DM §8.3)", () => {
     await expect(cancelRunGroup(t.ctx, "00000000-0000-4000-8000-000000000000")).rejects.toBeInstanceOf(NotFoundError);
     await expect(resumeRunGroup(t.ctx, "00000000-0000-4000-8000-000000000000")).rejects.toBeInstanceOf(NotFoundError);
   });
+
+  it("skips a replica that a concurrent finalize already completed instead of aborting the cancel, and a double resume is a no-op", async () => {
+    const { groupId, runIds } = await replicaSetup(t.ctx, { replicas: 2 });
+    const [first, second] = runIds as [string, string];
+    await t.ctx.repos.runs.transition(first, "running", {});
+    const stale = await t.ctx.repos.runs.listByGroup(groupId);
+    await t.ctx.repos.runs.transition(first, "completed", { completedAt: t.ctx.clock.now(), digest: "d" });
+    let reads = 0;
+    const staleCtx = { ...t.ctx, repos: { ...t.ctx.repos, transaction: <T>(fn: (tx: typeof t.ctx.repos) => Promise<T>) => t.ctx.repos.transaction((tx) => fn({ ...tx, runs: { ...tx.runs, listByGroup: async (id: string) => (reads++ === 0 ? stale : tx.runs.listByGroup(id)) } })) } };
+    const out = await cancelRunGroup(staleCtx, groupId);
+    expect(out.cancelledRunIds).toEqual([second]);
+    expect((await t.ctx.repos.runs.findById(first))?.status).toBe("completed");
+    expect((await t.ctx.repos.runs.findById(second))?.status).toBe("cancelled");
+    expect((await resumeRunGroup(t.ctx, groupId)).resumedRunIds).toEqual([second]);
+    expect((await resumeRunGroup(t.ctx, groupId)).resumedRunIds).toEqual([]);
+  });
 });
