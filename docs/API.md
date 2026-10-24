@@ -205,7 +205,7 @@ Body `{}` (optional). Guard: scenario not `ingesting` (else 202 with `alreadyRun
 ### R9 `GET /api/scenarios/:id/graph?types&minSalience&limit`
 `types` = comma list of `entity_type`; `limit` ≤ 2,000 (default 2,000). Response:
 ```ts
-{ nodes: { id; name; type; salience; mentions; aliases: string[]; description }[];
+{ nodes: { id; name; type; salience; mentions; aliases: string[]; description; isSubject: boolean }[]; // isSubject (G10): name or an alias matches the newest world spec's subject (case-insensitive); false before a world
   links: { id; source: string; target: string; type: string; weight: number }[];   // only between returned nodes
   facts: { id; statement; entityIds: string[]; quote; seedDocumentId: string | null; confidence; salience }[]; // top 100 by salience
   stats: KnowledgeStats | null; stale: boolean; truncated: boolean }
