@@ -2,13 +2,13 @@ import { expect, test } from "@playwright/test";
 
 import { DEFAULT_APP_NAME } from "../../lib/config/app";
 
-test("home page shows the product name", async ({ page }) => {
+test("home page is the scenario dashboard under the product title", async ({ page }) => {
   // Act
   await page.goto("/");
 
   // Assert
   await expect(page).toHaveTitle(DEFAULT_APP_NAME);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(DEFAULT_APP_NAME);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ask the world a question.");
 });
 
 test("health endpoint reports the zero-setup drivers in the API envelope", async ({ request }) => {
