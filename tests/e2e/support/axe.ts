@@ -6,6 +6,9 @@ const TARGETS_PER_VIOLATION = 5;
 
 /** NFR-18: zero serious or critical axe violations. Fix violations; never exclude app markup. */
 export async function expectNoSeriousA11yViolations(page: Page): Promise<void> {
+  // Pages are dynamic (the root layout reads the CSP nonce), and Next 16 streams their metadata: <title> can land
+  // after first paint, so wait for it rather than report a document-title violation that is only a race.
+  await expect(page).toHaveTitle(/\S/);
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
   const serious = results.violations
     .filter((violation) => violation.impact === "serious" || violation.impact === "critical")
