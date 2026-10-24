@@ -189,3 +189,9 @@ Minor (do in the same task): M1 clear cached rejected `refs` in progress reporte
 - Assemble: pass `quoted.size` (from `quotedRefs`) to `topUpQuotes` and count added quotes from the block. `quoteMatches` rejects stitched fragments < 12 chars; quotes < 20 chars validate but do not count toward the ≥ 10 minimum.
 - Facade exports `buildChartTables`, `ChartTable`, `ChartTables` from `./report/charts`.
 - Deferred Minors: a fake quote in an uncited paragraph is kept (unattributed); backtick/italic/`<q>` quotes not treated as quotes.
+
+## T2.10c–e interview steps (merged 2026-10-24) — binding for T2.11 / T3.3
+- run-panel job: `panelBatches` → `panelBatchStep` per batch SEQUENTIALLY (read-modify-write on `answers`) → `panelAggregateStep`; `failPanel` is `onFailure`.
+- T2.11 also fixes (schema/repo changes, docs-first): persist a panel seed ordinal at creation instead of relying on UUID v7 order (`panelOrdinal`); `failPanel` stores cost spent so far; escape panel options and `productLabel` in prompts; make the 40-turn chat cap atomic.
+- Chat route (T3.3): set `x-pws-interview-id` from `answerInterview`'s `interviewId`; pass `request.signal` as `signal`; generic client error text `CHAT_ERROR_TEXT`. `interview_chat` goes through `createChatStreamer` (docs-keeper: ENGINE §18). Replica selection is the caller's job (default replica 0). Phase 3's `createPanel` mirrors the helper in `tests/integration/helpers/engine-factories.ts`; `resolvePanelAgents` is the facade for panel creation.
+- Test gaps to close in T2.11f: `failPanel`, panel retry skipping answered agents, mid-stream chat failure via `answerInterview`, `run_not_started`, end-to-end MaxDiff panel.
