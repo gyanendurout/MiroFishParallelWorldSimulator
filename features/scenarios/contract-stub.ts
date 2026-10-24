@@ -54,6 +54,24 @@ export type ScenarioDto = Readonly<{
   updatedAt: string;
 }>;
 
+/** API.md R3 `SeedDto` (never `content_text`; a 500-character `preview`). */
+export type SeedDto = Readonly<{
+  id: string;
+  kind: "file" | "url" | "text";
+  title: string;
+  filename: string | null;
+  sourceUrl: string | null;
+  finalUrl: string | null;
+  fetchedAt: string | null;
+  byteSize: number | null;
+  charCount: number;
+  wordCount: number;
+  parseWarnings: readonly string[];
+  extractedAt: string | null;
+  createdAt: string;
+  preview: string;
+}>;
+
 /** API.md R1 body (`settings` = ScenarioSettingsPatchSchema). */
 export type CreateScenarioBody = Readonly<{
   requestId?: string;

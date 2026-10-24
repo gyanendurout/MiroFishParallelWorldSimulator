@@ -8,41 +8,34 @@ import {
   ScenarioWizard,
   type ScenarioWizardProps,
 } from "@/features/scenarios/components/scenario-wizard";
+import { SeedsStep } from "@/features/seeds/components/seeds-step";
+import type { SeedDto } from "@/features/seeds/contract-stub";
+import { seedSummary } from "@/features/seeds/seed-model";
 
-/** The seed fields the wizard summary needs (a subset of the R3 SeedDto). */
-type WizardSeed = Readonly<{ id: string; wordCount: number }>;
 type WizardClientProps = Omit<
   ScenarioWizardProps,
   "renderSeeds" | "startExtraction" | "seedSummary"
 > &
-  Readonly<{ initialSeeds: readonly WizardSeed[] }>;
+  Readonly<{ initialSeeds: readonly SeedDto[] }>;
 
 /**
  * PD-35: the only place that sees both the scenarios and the seeds features. It owns the seed list (so it survives
- * Back/Next) and fills the wizard's seeds slot; the knowledge feature's extraction action is passed in as a prop.
+ * Back/Next), fills the wizard's seeds slot, and passes the knowledge feature's extraction action in as a prop.
  */
 export function WizardClient({ initialSeeds, ...props }: WizardClientProps) {
-  const [seeds] = useState(initialSeeds);
-  const seedSummary = {
-    count: seeds.length,
-    words: seeds.reduce((sum, seed) => sum + seed.wordCount, 0),
-  };
+  const [seeds, setSeeds] = useState(initialSeeds);
   return (
     <ScenarioWizard
       {...props}
-      seedSummary={seedSummary}
+      seedSummary={seedSummary(seeds)}
       startExtraction={startExtractionAction}
-      renderSeeds={({ headingRef }) => (
-        <section aria-labelledby="wizard-step-title" className="flex flex-col gap-6">
-          <h2
-            id="wizard-step-title"
-            ref={headingRef}
-            tabIndex={-1}
-            className="font-serif text-display-sm"
-          >
-            Seeds
-          </h2>
-        </section>
+      renderSeeds={({ headingRef, scenarioId }) => (
+        <SeedsStep
+          headingRef={headingRef}
+          scenarioId={scenarioId}
+          seeds={seeds}
+          onSeedsChange={setSeeds}
+        />
       )}
     />
   );

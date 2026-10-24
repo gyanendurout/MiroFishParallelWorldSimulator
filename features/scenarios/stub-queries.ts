@@ -6,18 +6,11 @@ import "server-only";
  */
 import { NotFoundError } from "@/lib/utils/errors";
 
-import type { ScenarioDto, ScenarioSummaryDto } from "./contract-stub";
+import type { ScenarioDto, ScenarioSummaryDto, SeedDto } from "./contract-stub";
 import { stubDb, toScenarioDto, type StubScenario } from "./stub-db";
 
-/** The R3 seed shape, read structurally from the shared store (the seeds stub writes it). */
-export type HubSeedDto = Readonly<{
-  id: string;
-  kind: "file" | "url" | "text";
-  title: string;
-  wordCount: number;
-  createdAt: string;
-}>;
-export type ScenarioHubStub = Readonly<{ scenario: ScenarioDto; seeds: readonly HubSeedDto[] }>;
+/** R3 (scenario and seeds only until T4.3; the seeds stub writes the seed rows). */
+export type ScenarioHubStub = Readonly<{ scenario: ScenarioDto; seeds: readonly SeedDto[] }>;
 
 const DEFAULT_LIMIT = 50;
 
@@ -45,6 +38,6 @@ export async function getScenarioHub(id: string): Promise<ScenarioHubStub> {
   if (!stored) throw new NotFoundError("Scenario");
   const seeds = [...db.seeds.values()]
     .filter((seed) => seed.scenarioId === id)
-    .map((seed) => seed.dto as HubSeedDto);
+    .map((seed) => seed.dto as SeedDto);
   return { scenario: toScenarioDto(stored), seeds };
 }
