@@ -74,9 +74,9 @@ Useful commands: `pnpm dev` (zero-setup), `pnpm check` (all gates), `pnpm test:e
 ## 4. Next to do (in order per lane; lanes run in parallel)
 
 ### Lane A — engine (`docs/plans/2026-10-18-phase-2-engine.md`; line ranges in the headings list)
-1. Finish G3 (T2.4c, T2.4d, T2.5a, T2.5b). T2.5b must write `baseLikeCount` on seed templates and may touch `lib/db/repositories/posts.ts` per the addendum ("T1.7 review … corrections").
+1. ~~Finish G3~~ DONE 2026-10-24 (`a03c65e`, `92dc9c8`, `3ad390a`, `fcb8678`, review fix `ecb0b17`; 1,495 tests). Deferred G3 Minors: `communities.member_count` counts actors; three functions 52–54 lines; raw Zod error on corrupt reused spec; template re-upsert like_count; community seed author fallback; missing edge tests. Helpers for later: `brandMentionsOf` in `rounds/brands.ts`, `gini` in `metrics/gini.ts`, `sampledFromRow` in `social-graph/steps.ts`; actors belong to ≤ 3 communities. Original note: T2.5b must write `baseLikeCount` on seed templates and may touch `lib/db/repositories/posts.ts` per the addendum ("T1.7 review … corrections").
 2. Review G3 (two-stage) → fix cycle.
-3. G4 = `fix(engine): G2 review follow-ups` first (addendum "G2 review (READY)"), then T2.6a–i (round schedules, activation, feed/forum ranking, opinion update, forum titles in the turn contract, action application, memory, agent-turn prompt, turn view). Reviewer: Opus.
+3. G4 RUNNING (dispatched 2026-10-24, Opus) = `fix(engine): G2 review follow-ups` first (addendum "G2 review (READY)"), then T2.6a–i (round schedules, activation, feed/forum ranking, opinion update, forum titles in the turn contract, action application, memory, agent-turn prompt, turn view). Reviewer: Opus.
 4. G5 = T2.7a–d (round metrics, bands/aggregation/lift, group status, run scope/gates/narratives).
 5. G6 = T2.6j–l (run init incl. `posts.materializeSeeds` first, round inputs/events, turn inputs/batch step, settle step, full replica in mock mode).
 6. G7 = T2.8a–c (cost estimate, digest/finalize/failure, cancel/resume/cost cap).
