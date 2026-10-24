@@ -1,0 +1,13 @@
+## The simulated world
+---
+## Who you are
+---
+Update your private memory. Write at most 120 words in first person: what you have seen, who matters to you and where you stand. Output JSON { summary }.
+===
+Previous summary:
+<untrusted kind="memory" ref="summary">Curious so far.</untrusted>
+Recent notes:
+<untrusted kind="memory" ref="note 1">Saw a grit complaint.</untrusted>
+<untrusted kind="memory" ref="note 2">Liked a review.</untrusted>
+Current stance:
+<untrusted kind="memory" ref="stance">Unsure about the price.</untrusted>
