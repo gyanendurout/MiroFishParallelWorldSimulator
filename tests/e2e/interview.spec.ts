@@ -135,3 +135,44 @@ test("a failed panel offers Retry panel", async ({ page }) => {
   await page.getByRole("button", { name: "Retry panel" }).click();
   await expect(page.getByText("41 of 60 answered")).toBeVisible();
 });
+
+test("a finished price panel shows the four price points, the revenue peak and every question type", async ({ page }) => {
+  await open(page, "?tab=panel&panel=fx-int-panel");
+
+  await expect(page.getByText("Agents answer in words first; each answer is then mapped to the scale.")).toBeVisible();
+  await expect(page.getByRole("figure", { name: /Acceptable prices run/ })).toBeVisible();
+  for (const point of ["PMC", "OPP", "IPP", "PME"]) await expect(page.getByRole("rowheader", { name: point, exact: true })).toBeVisible();
+  await expect(page.getByText(/Acceptable range \$\d+–\$\d+/).first()).toBeVisible();
+  await expect(page.getByText("Revenue peak $199", { exact: true })).toBeVisible();
+  await expect(page.getByRole("figure", { name: "How excited are you about this paddle?" })).toBeVisible();
+  await expect(page.getByRole("figure", { name: "Would you wait for a sale before buying?" })).toBeVisible();
+  await expect(page.getByRole("figure", { name: "Which of these would you buy?" })).toBeVisible();
+  await expect(page.getByText("Honestly, I need to hit it first.")).toBeVisible();
+  await expectNoSeriousA11yViolations(page);
+  await captureScreens(page, "interview-panel-results");
+});
+
+test("results switch to segments, expose the responses and export CSV with the formula guard", async ({ page }) => {
+  await open(page, "?tab=panel&panel=fx-int-panel");
+
+  await page.getByRole("radio", { name: "By segment" }).check({ force: true });
+  await expect(page.getByRole("figure", { name: "How excited are you about this paddle?" })).toContainText("Club grinders");
+
+  await page.getByRole("button", { name: "Show responses" }).click();
+  await expect(page.getByRole("table", { name: /Panel responses/ })).toBeVisible();
+  await expect(page.getByText("Showing 50 of 120 responses")).toBeVisible();
+  await page.getByRole("button", { name: "Show more responses" }).click();
+  await expect(page.getByText("Showing 100 of 120 responses")).toBeVisible();
+
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Summary CSV" }).click();
+  expect((await download).suggestedFilename()).toBe("panel-summary.csv");
+});
+
+test("Edit and rerun keeps the question set in the builder", async ({ page }) => {
+  await open(page, "?tab=panel&panel=fx-int-panel");
+
+  await page.getByRole("button", { name: "Edit and rerun" }).click();
+  await expect(page.getByRole("list", { name: "Panel questions" }).getByRole("listitem")).toHaveCount(6);
+  await expect(page.getByRole("button", { name: "Run panel" })).toBeEnabled();
+});

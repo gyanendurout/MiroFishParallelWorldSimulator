@@ -7,12 +7,14 @@
  */
 import type {
   ChatTurn,
+  GgResult,
   PanelAnswerRecord,
   PanelQuestion,
   PanelResults,
+  PsmResult,
 } from "@/lib/engine/schemas/interview";
 
-export type { ChatTurn, PanelAnswerRecord, PanelQuestion, PanelResults };
+export type { ChatTurn, GgResult, PanelAnswerRecord, PanelQuestion, PanelResults, PsmResult };
 
 export type InterviewStatus = "active" | "queued" | "running" | "completed" | "failed";
 

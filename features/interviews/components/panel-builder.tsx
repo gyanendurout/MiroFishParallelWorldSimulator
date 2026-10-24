@@ -6,7 +6,7 @@ import { Callout } from "@/components/shared/callout";
 import { notify } from "@/components/shared/notify";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { formatUsdPrecise } from "@/lib/utils/format";
+import { formatUsd } from "@/lib/utils/format";
 
 import type { SegmentInfoDto } from "../contract-stub";
 import { usePanelEstimate } from "../hooks";
@@ -63,7 +63,7 @@ export function PanelBuilder({ runGroupId, replicaIndex, started, segments, init
     const result = await createPanelAction(toCreatePanelBody(form, { runGroupId, replicaIndex, requestId: crypto.randomUUID() }));
     setSubmitting(false);
     if (result.ok) {
-      notify.success(`Panel started · ≈ ${formatUsdPrecise(result.data.estimate.usd)}`);
+      notify.success(`Panel started · ≈ ${formatUsd(result.data.estimate.usd)}`);
       onCreated(result.data.interview.id);
       return;
     }
@@ -77,7 +77,7 @@ export function PanelBuilder({ runGroupId, replicaIndex, started, segments, init
         <p className="readout text-sm font-semibold" aria-live="polite">PANEL · {sizeLine(agents, questions.length)}</p>
         <p className="readout text-sm text-muted-foreground" aria-live="polite">
           {estimate.kind === "ready"
-            ? `Estimate ≈ ${formatUsdPrecise(estimate.estimate.usd)} · ${estimate.estimate.calls} model calls`
+            ? `Estimate ≈ ${formatUsd(estimate.estimate.usd)} · ${estimate.estimate.calls} model calls`
             : estimate.kind === "loading"
               ? "Estimating cost…"
               : estimate.kind === "error"

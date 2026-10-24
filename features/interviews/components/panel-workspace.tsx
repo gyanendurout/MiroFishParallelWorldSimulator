@@ -9,6 +9,7 @@ import { usePanelStatus } from "../hooks";
 import { toDraft, type QuestionDraft } from "../panel-model";
 import { PanelBuilder } from "./panel-builder";
 import { PanelProgress } from "./panel-progress";
+import { PanelResults } from "./panel-results";
 
 type PanelWorkspaceProps = Readonly<{
   workspace: InterviewWorkspace;
@@ -22,13 +23,27 @@ type PanelWorkspaceProps = Readonly<{
 
 type OpenPanelProps = Readonly<{
   panel: Extract<InterviewDto, { kind: "panel" }>;
+  workspace: InterviewWorkspace;
   onOpen: (panelId: string | null) => void;
   onEdit: (questions: readonly QuestionDraft[]) => void;
 }>;
 
-function OpenPanel({ panel, onOpen }: OpenPanelProps) {
+function OpenPanel({ panel, workspace, onOpen, onEdit }: OpenPanelProps) {
   const { data } = usePanelStatus(panel.id, panel);
-  return <PanelProgress panel={data.interview} onRetried={onOpen} />;
+  const current = data.interview;
+  const price = workspace.variables.price;
+  if (current.status === "completed" && current.results) {
+    return (
+      <PanelResults
+        panel={current}
+        segments={workspace.segments}
+        agents={workspace.agents}
+        testedPrice={typeof price === "number" ? price : undefined}
+        onEdit={() => onEdit(toDrafts(current.panel.questions))}
+      />
+    );
+  }
+  return <PanelProgress panel={current} onRetried={onOpen} />;
 }
 
 const toDrafts = (questions: readonly PanelQuestion[]): QuestionDraft[] => questions.map(toDraft);
@@ -49,6 +64,7 @@ export function PanelWorkspace({ workspace, replicaIndex, started, interview, pa
       <OpenPanel
         key={panel.id}
         panel={panel}
+        workspace={workspace}
         onOpen={open}
         onEdit={(questions) => {
           setDraft(questions);
