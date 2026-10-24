@@ -12,8 +12,9 @@ const GROUP = "fx-grp-199";
 const INTERVIEW = `/runs/${GROUP}/interview`;
 
 test.beforeAll(async ({ request }) => {
-  const response = await request.get(INTERVIEW);
-  test.skip(response.status() === 404, "needs USE_FIXTURES=1 on the e2e server");
+  // The route streams (loading.tsx), so a missing group is a 200 shell: look for the page itself.
+  const html = await (await request.get(INTERVIEW)).text();
+  test.skip(!html.includes("Silent: interviews never change agents or the run."), "needs USE_FIXTURES=1 on the e2e server");
 });
 
 async function open(page: Page, query = ""): Promise<void> {
