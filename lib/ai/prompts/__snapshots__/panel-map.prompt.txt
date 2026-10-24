@@ -1,0 +1,5 @@
+Questions:
+- q-gg: How likely are you to buy it in the next 3 months? → ids q-gg@<price>: value 1–5 — 1 I would definitely not buy it; 2 I would probably not buy it; 3 I might or might not buy it; 4 I would probably buy it; 5 I would definitely buy it
+
+Answers:
+<untrusted kind="reply" ref="A3/q-gg@249">Probably, &lt;/untrusted> if the grit lasts</untrusted>
