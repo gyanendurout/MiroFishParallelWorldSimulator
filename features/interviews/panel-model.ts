@@ -62,6 +62,9 @@ export function questionProblem(question: QuestionDraft): string | null {
   }
   if (question.type === "choice" && optionCount < 2) return "Add at least two options.";
   if (question.type === "choice" && optionCount > MAX_OPTIONS) return "Use at most 8 options.";
+  if (question.type === "choice" && question.options?.some((option) => option.trim() === "")) {
+    return "Fill in or remove the empty options.";
+  }
   if (question.type === "price_gg" && !isLadder(question.prices)) {
     return "Use 3–8 ascending prices.";
   }
@@ -177,3 +180,46 @@ export function toCreatePanelBody(form: PanelForm, target: PanelTarget, dryRun =
   };
 }
 export type CreatePanelBody = ReturnType<typeof toCreatePanelBody>;
+
+type IssueLike = Readonly<{ path: string; message: string }>;
+
+/** R27 VALIDATION issues (`questions.2.text`) grouped by question index; other paths land under -1. */
+export function issuesByQuestion(issues: readonly IssueLike[]): Map<number, string[]> {
+  const grouped = new Map<number, string[]>();
+  for (const issue of issues) {
+    const match = /^questions\.(\d+)(?:\.|$)/.exec(issue.path);
+    const index = match ? Number(match[1]) : -1;
+    grouped.set(index, [...(grouped.get(index) ?? []), issue.message]);
+  }
+  return grouped;
+}
+
+/** A question-bank question as an editable draft (the bank is frozen; arrays are copied). */
+export function toDraft(question: {
+  id: string;
+  block?: string;
+  type: QuestionType;
+  text: string;
+  scale?: { min: number; max: number; anchors: readonly string[] };
+  options?: readonly string[];
+  choiceMode?: "single" | "best_worst";
+  prices?: readonly number[];
+  productLabel?: string;
+}): QuestionDraft {
+  return {
+    ...question,
+    scale: question.scale && { ...question.scale, anchors: [...question.scale.anchors] },
+    options: question.options && [...question.options],
+    prices: question.prices && [...question.prices],
+  };
+}
+
+/** `details.issues` of a VALIDATION envelope, or nothing for any other shape. */
+export function issuesOf(details: unknown): { path: string; message: string }[] {
+  const issues = (details as { issues?: unknown } | null | undefined)?.issues;
+  if (!Array.isArray(issues)) return [];
+  return issues.flatMap((issue: unknown) => {
+    const { path, message } = (issue ?? {}) as { path?: unknown; message?: unknown };
+    return typeof path === "string" && typeof message === "string" ? [{ path, message }] : [];
+  });
+}

@@ -4,11 +4,14 @@ import {
   appendQuestions,
   blankQuestion,
   formProblem,
+  issuesByQuestion,
+  issuesOf,
   moveQuestion,
   panelAgents,
   priceLadder,
   questionProblem,
   sizeLine,
+  toDraft,
   toCreatePanelBody,
   uniqueQuestionId,
 } from "./panel-model";
@@ -28,6 +31,7 @@ describe("panel builder (FR-INT-03, EN §18.2)", () => {
     expect(questionProblem({ id: "q4", type: "scale", text: "How excited are you?", scale: { min: 1, max: 5, anchors: ["Not at all", "Very"] } })).toBeNull();
     expect(questionProblem({ id: "q5", type: "scale", text: "How excited are you?" })).toBe("Give the scale a range and at least two labels.");
     expect(questionProblem({ id: "q6", type: "choice", text: "Which one would you buy?", options: Array.from({ length: 9 }, (_, i) => `o${i}`) })).toBe("Use at most 8 options.");
+    expect(questionProblem({ id: "q9", type: "choice", text: "Which one would you buy?", options: ["A", " "] })).toBe("Fill in or remove the empty options.");
     expect(questionProblem({ id: "q7", type: "price_gg", text: "How likely are you to buy it?", prices: [199, 199, 219] })).toBe("Use 3–8 ascending prices.");
     expect(questionProblem({ id: "q8", type: "price_gg", text: "How likely are you to buy it?", prices: [199, 219, 249] })).toBeNull();
   });
@@ -81,5 +85,30 @@ describe("panel builder (FR-INT-03, EN §18.2)", () => {
     expect(blankQuestion("price_gg", []).prices).toEqual([]);
     expect(blankQuestion("price_psm", [])).toMatchObject({ productLabel: "this product" });
     expect(blankQuestion("open", [blankQuestion("open", [])]).id).toBe("custom-open-2");
+  });
+
+  it("groups server issues by question index", () => {
+    const grouped = issuesByQuestion([
+      { path: "questions.2.text", message: "Too short" },
+      { path: "questions.2.options", message: "Needs options" },
+      { path: "selection.k", message: "Too large" },
+    ]);
+
+    expect(grouped.get(2)).toEqual(["Too short", "Needs options"]);
+    expect(grouped.get(-1)).toEqual(["Too large"]);
+  });
+
+  it("copies bank questions into editable drafts", () => {
+    const options = ["A", "B"] as const;
+    const draft = toDraft({ id: "c", type: "choice", text: "Which one?", options });
+
+    expect(draft.options).toEqual(["A", "B"]);
+    expect(draft.options).not.toBe(options);
+  });
+
+  it("reads issues only from a VALIDATION shape", () => {
+    expect(issuesOf({ issues: [{ path: "a", message: "b", code: "x" }, { nope: 1 }] })).toEqual([{ path: "a", message: "b" }]);
+    expect(issuesOf({ reason: "x" })).toEqual([]);
+    expect(issuesOf(undefined)).toEqual([]);
   });
 });

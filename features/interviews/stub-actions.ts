@@ -14,6 +14,7 @@ import { parseWith, runAction, type ApiResult } from "@/lib/utils/api";
 import { InternalError } from "@/lib/utils/errors";
 
 import type { CreatedPanel } from "./contract-stub";
+import type { CreatePanelBody as CreatePanelFormBody } from "./panel-model";
 import { FIXTURE_RUNNING_ID } from "./fixtures";
 
 const MAX_SELECTED = 300;
@@ -39,7 +40,7 @@ const CreatePanelBody = z.object({
   ]),
   questions: z.array(PanelQuestionSchema).min(1).max(20),
 });
-type CreatePanelInput = z.input<typeof CreatePanelBody>;
+type CreatePanelInput = Omit<CreatePanelFormBody, "requestId"> & Readonly<{ requestId?: string }>;
 
 function fixtureAgents(selection: z.output<typeof CreatePanelBody>["selection"]): number {
   if (selection.mode === "random") return Math.min(selection.k, FIXTURE_AGENTS);

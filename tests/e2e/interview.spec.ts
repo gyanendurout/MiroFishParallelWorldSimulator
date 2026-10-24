@@ -88,3 +88,50 @@ test("a replica that has not started cannot be interviewed", async ({ page }) =>
   await expect(page.getByText("Replica 3 has not started yet")).toBeVisible();
   await expect(page.getByRole("textbox", { name: /^Ask / })).toBeDisabled();
 });
+
+test("Price check adds the price cards, states the size and the estimate, and Run panel shows progress", async ({ page }) => {
+  await open(page, "?tab=panel");
+
+  await page.getByRole("button", { name: "Price check" }).click();
+  await expect(page.getByRole("list", { name: "Panel questions" }).getByRole("listitem")).toHaveCount(5);
+  await expect(page.getByText(/PANEL · 40 agents × 5 questions = 200 answers/)).toBeVisible();
+  await expect(page.getByText(/Estimate ≈ \$\d+\.\d+ · \d+ model calls/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Run panel" }).click();
+  await expect(page.getByText("41 of 60 answered")).toBeVisible();
+  await expect(page.getByRole("progressbar", { name: "Panel answers" })).toHaveAttribute("aria-valuenow", "41");
+  await expectNoSeriousA11yViolations(page);
+  await captureScreens(page, "interview-panel-progress");
+});
+
+test("the builder validates inline, keeps price ladders ascending and moves cards without drag", async ({ page }) => {
+  await open(page, "?tab=panel");
+
+  await expect(page.getByRole("button", { name: "Run panel" })).toBeDisabled();
+  await expect(page.getByText("Add at least one question.")).toBeVisible();
+  await page.getByLabel("Custom question type").selectOption("price_gg");
+  await page.getByRole("button", { name: "Add custom question" }).click();
+  await page.getByLabel("Floor ($)").fill("100");
+  await page.getByLabel("Ceiling ($)").fill("120");
+  await expect(page.getByText("Use at least 3 prices (lower the step).")).toBeVisible();
+  await page.getByLabel("Ceiling ($)").fill("300");
+  await page.getByLabel("Step ($)").fill("100");
+  await expect(page.getByText("$100 · $200 · $300")).toBeVisible();
+
+  await page.getByLabel("Question 1 prompt").fill("No");
+  await page.getByLabel("Question 1 prompt").blur();
+  await expect(page.getByText("Write a prompt of 5–400 characters.").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Run panel" })).toBeDisabled();
+
+  await page.getByRole("button", { name: "Price check" }).click();
+  await page.getByRole("button", { name: "Move question 2 up" }).click();
+  await expect(page.getByLabel("Question 1 prompt")).toHaveValue(/Before seeing its price/);
+});
+
+test("a failed panel offers Retry panel", async ({ page }) => {
+  await open(page, "?tab=panel&panel=fx-int-failed");
+
+  await expect(page.getByText("The panel stopped.")).toBeVisible();
+  await page.getByRole("button", { name: "Retry panel" }).click();
+  await expect(page.getByText("41 of 60 answered")).toBeVisible();
+});

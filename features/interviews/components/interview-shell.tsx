@@ -13,6 +13,7 @@ import { interviewHref, type InterviewParams } from "../url-state";
 import { AgentPicker } from "./agent-picker";
 import { InterviewChat } from "./interview-chat";
 import { InterviewTabs } from "./interview-tabs";
+import { PanelWorkspace } from "./panel-workspace";
 
 type InterviewShellProps = Readonly<{
   workspace: InterviewWorkspace;
@@ -92,7 +93,15 @@ export function InterviewShell({ workspace, params, interview }: InterviewShellP
           )}
         </div>
       ) : (
-        <p>{interview ? interview.id : "Panel"}</p>
+        <PanelWorkspace
+          key={params.replica}
+          workspace={workspace}
+          replicaIndex={params.replica}
+          started={started}
+          interview={interview}
+          panelId={params.panel}
+          onOpen={(panel) => go({ ...params, tab: "panel", panel })}
+        />
       )}
     </div>
   );
