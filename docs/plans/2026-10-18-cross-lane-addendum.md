@@ -208,3 +208,10 @@ Minor (do in the same task): M1 clear cached rejected `refs` in progress reporte
 - Report LLM calls carry `refType: "report"` and no `runId` (never charged to runs/groups). Audit inputs come from job events (`report.section_written`, `report.section_failed`, `report.summary_written`, `report.verdict_clamped`): the driver must persist step events.
 - Test helpers: `reportGroup(ctx, { replicas })` (finalized replicas) in `canonical.ts`; `tests/integration/helpers/report-job.ts`.
 - Deferred Minors: section cost `sumByRef` prefix ambiguity; every section prompt lists all chart keys; retry keeps original `startedAt`; pack size bound (~0.5 MB at max) undocumented.
+
+## UI T4.4 + T4.5 (merged 2026-10-25) — binding for T3.3
+- R23 report GET must carry every chart table in `series`, keyed by full series key, in the `ChartSources` shape of `features/reports/chart-data.ts`: series entries, `lifts`, `hist:*`, `sov:*` (+ subject), `psm:*`, `gg:*` — use the engine's `buildChartTables`; plan PD-31 is superseded. R23 also returns `citedPosts`.
+- Run/report pages build Markdown/CSV exports in the browser; R24 server export remains for API clients and must use the same formula-injection guard and raw numbers.
+- PostDto carries optional `title` (forum thread roots). Serve world segment colour slots with run group and report payloads so segment colours match across pages (else UI assigns by first appearance).
+- Export `expandSchedule` (or round windows) from `@/lib/engine` for the run page.
+- T4.7.5 removes: `features/runs/{contract-stub,fixtures,fixture-posts,stub-actions}.ts`, `features/reports/{contract-stub,fixtures,fixture-parts,stub-actions}.ts`, fixture-only loaders in `app/runs/[groupId]/load.ts` and `app/reports/[id]/page.tsx`, `USE_FIXTURES` in `playwright.config.ts` webServer env, plus the worlds/interviews/knowledge stubs listed earlier and `app/api/fixtures/interviews`.
