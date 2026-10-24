@@ -26,20 +26,23 @@ type RowProps = Readonly<{
   selected: boolean;
   onOpen: (agent: AgentSummaryDto) => void;
   onMove: (direction: 1 | -1) => void;
-  style?: React.CSSProperties;
   measureRef?: (node: HTMLTableRowElement | null) => void;
   index: number;
+  /** Roving tabindex: only the active row is a tab stop (PD-29). */
+  tabbable: boolean;
+  onActivate: (index: number) => void;
 }>;
 
 /** One agent row (40 px; 48 px on coarse pointers). Focusable: ↑/↓ move, Enter opens the persona drawer (PD-29). */
-export function AgentRow({ agent, segments, selected, onOpen, onMove, measureRef, index }: RowProps) {
+export function AgentRow({ agent, segments, selected, onOpen, onMove, measureRef, index, tabbable, onActivate }: RowProps) {
   const segment = agent.segmentId ? segments.get(agent.segmentId) : undefined;
   return (
     <tr
       ref={measureRef}
       data-index={index}
-      tabIndex={0}
-      aria-selected={selected}
+      tabIndex={tabbable ? 0 : -1}
+      aria-current={selected ? "true" : undefined}
+      onFocus={() => onActivate(index)}
       onClick={() => onOpen(agent)}
       onKeyDown={(event) => {
         if (event.key === "Enter") onOpen(agent);

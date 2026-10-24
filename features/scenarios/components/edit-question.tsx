@@ -26,6 +26,7 @@ export function EditQuestion({ scenarioId, question, locked }: EditQuestionProps
   const [draft, setDraft] = useState(question);
   const [pending, setPending] = useState(false);
   const fieldId = useId();
+  const reasonId = useId();
   const problem = questionError(draft);
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -43,7 +44,7 @@ export function EditQuestion({ scenarioId, question, locked }: EditQuestionProps
         variant="ghost"
         size="sm"
         disabled={locked}
-        title={locked ? "Fixed once a world exists." : undefined}
+        aria-describedby={locked ? `${reasonId}` : undefined}
         icon={<PencilIcon aria-hidden />}
         onClick={() => {
           setDraft(question);
@@ -52,6 +53,11 @@ export function EditQuestion({ scenarioId, question, locked }: EditQuestionProps
       >
         Edit question
       </Button>
+      {locked ? (
+        <span id={reasonId} className="sr-only">
+          The question is fixed once a world exists.
+        </span>
+      ) : null}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <form onSubmit={(event) => void save(event)} className="flex flex-col gap-4">

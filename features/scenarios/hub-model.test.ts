@@ -48,6 +48,12 @@ describe("hubPill and hubMeta", () => {
     expect(hubPill(hub).status).toBe("mapping");
   });
 
+  it("shows a failed world build as failed", () => {
+    const worlds = fixture.worlds.map((w) => ({ ...w, status: "failed" as const }));
+
+    expect(hubPill({ ...fixture, worlds }).status).toBe("failed");
+  });
+
   it("writes the readout line", () => {
     expect(hubMeta(fixture)).toEqual([
       "3 seeds",

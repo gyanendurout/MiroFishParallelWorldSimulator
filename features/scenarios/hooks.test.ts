@@ -27,6 +27,16 @@ describe("isHubSettled", () => {
 });
 
 describe("hubSignature", () => {
+  it("changes with progress so server-rendered bars move", () => {
+    const world = { ...fixture.worlds[0]!, status: "building" as const };
+    const at = (done: number) => ({
+      ...fixture,
+      worlds: [{ ...world, progress: { phase: "agents", done, total: 5, updatedAt: "2026-10-18T14:30:00Z" } }],
+    });
+
+    expect(hubSignature(at(2))).not.toBe(hubSignature(at(3)));
+  });
+
   it("changes when a status changes", () => {
     const changed = { ...fixture, scenario: { ...fixture.scenario, status: "failed" as const } };
 

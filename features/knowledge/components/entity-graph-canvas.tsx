@@ -9,6 +9,7 @@ import { usePrefersReducedMotion } from "@/components/shared/use-media-query";
 
 import {
   FAMILIES,
+  cycleNeighbor,
   labelIds,
   neighborsOf,
   nodeRadius,
@@ -102,11 +103,26 @@ export function EntityGraphCanvas(props: CanvasProps) {
     },
     [data.nodes, onSelect],
   );
+  /** N / Shift+N cycle the selected entity's visible neighbours; the ring survives the selection moving onto one. */
+  const cycleRing = useRef<{ anchor: string; ids: readonly string[] } | null>(null);
+  const cycle = (delta: 1 | -1) => {
+    if (!selectedId) return;
+    const ring = cycleRing.current;
+    const continuing = ring !== null && (ring.anchor === selectedId || ring.ids.includes(selectedId));
+    if (!continuing) {
+      const visible = new Set(data.nodes.map((n) => n.id));
+      cycleRing.current = { anchor: selectedId, ids: neighborsOf(graph.links, selectedId).filter((id) => visible.has(id)) };
+    }
+    const active = cycleRing.current;
+    if (!active) return;
+    const next = cycleNeighbor(active.ids, active.ids.includes(selectedId) ? selectedId : null, delta);
+    if (next) select(next);
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const handled = handleGraphKey(event, {
       nodes: data.nodes,
       selectedId,
-      neighbors,
+      cycle,
       select,
       openDetail: props.onOpenDetail,
       openList: props.onOpenList,

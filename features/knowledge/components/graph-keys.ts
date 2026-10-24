@@ -1,6 +1,6 @@
 import type { KeyboardEvent } from "react";
 
-import { cycleNeighbor, nearestInDirection, type Direction, type GraphNode } from "../graph-model";
+import { nearestInDirection, type Direction, type GraphNode } from "../graph-model";
 
 const ARROWS: Readonly<Record<string, Direction>> = {
   ArrowLeft: "left",
@@ -12,8 +12,9 @@ const ARROWS: Readonly<Record<string, Direction>> = {
 export type GraphKeyContext = Readonly<{
   nodes: readonly GraphNode[];
   selectedId: string | null;
-  neighbors: readonly string[];
   select: (id: string | null) => void;
+  /** N / Shift+N: step through the selected entity's visible neighbours. */
+  cycle: (delta: 1 | -1) => void;
   openDetail: () => void;
   openList: () => void;
   zoomBy: (factor: number) => void;
@@ -25,6 +26,8 @@ const ZOOM_STEP = 1.25;
 
 /** UI §9.3 keyboard map. Returns true when the key was handled (the caller then prevents the default). */
 export function handleGraphKey(event: KeyboardEvent, ctx: GraphKeyContext): boolean {
+  // Browser zoom chords (Ctrl/Cmd + plus, minus, 0) are not ours (WCAG 1.4.4).
+  if (event.ctrlKey || event.metaKey || event.altKey) return false;
   const direction = ARROWS[event.key];
   if (direction) {
     const next = ctx.selectedId ? nearestInDirection(ctx.nodes, ctx.selectedId, direction) : ctx.nodes[0]?.id;
@@ -34,7 +37,7 @@ export function handleGraphKey(event: KeyboardEvent, ctx: GraphKeyContext): bool
   switch (event.key) {
     case "n":
     case "N":
-      if (ctx.selectedId) ctx.select(cycleNeighbor(ctx.neighbors, ctx.selectedId, event.shiftKey ? -1 : 1));
+      ctx.cycle(event.shiftKey ? -1 : 1);
       return true;
     case "Enter":
       ctx.openDetail();

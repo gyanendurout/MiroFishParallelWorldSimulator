@@ -112,6 +112,41 @@ export function toCreateRunGroupBody(form: RunSetupForm) {
 }
 export type CreateRunGroupBody = ReturnType<typeof toCreateRunGroupBody>;
 
+/** Why Start run is disabled, in words; null when it can start. */
+export function startBlocker(
+  form: Pick<RunSetupForm, "label" | "events">,
+  eventProblems: readonly (string | null)[],
+  overCap: boolean,
+): string | null {
+  if (form.label.trim() === "") return "Give the run a label.";
+  if (eventProblems.some(Boolean)) return "Fix the events marked above.";
+  if (form.events.some((e) => e.title.trim() === "" || e.content.trim() === "")) {
+    return "Every event needs a title and content.";
+  }
+  return overCap ? "Over the group cost cap. Lower replicas or rounds." : null;
+}
+
+/** A variant draft (R14 body of the source group) as an editable form: label cleared, pairing kept (FR-EVT-05). */
+export function formFromDraft(draft: CreateRunGroupBody, requestId: string, fallbackSeed: number): RunSetupForm {
+  const { config } = draft;
+  return {
+    requestId,
+    worldId: draft.worldId,
+    label: "",
+    variables: draft.variant.variables,
+    preset: config.preset ?? "custom",
+    schedule: config.schedule,
+    replicas: config.replicas,
+    maxActivePerRound: config.maxActivePerRound,
+    maxCostUsd: config.maxCostUsd,
+    events: draft.events,
+    baseSeed: draft.baseSeed ?? fallbackSeed,
+    paired: draft.baseSeed !== undefined,
+    autoReport: draft.autoReport,
+    clonedFromId: draft.clonedFromId,
+  };
+}
+
 /** The hour list a schedule form stands for; preset hours come from the server-side `expandSchedule`. */
 export function hoursOf(
   schedule: ScheduleForm,

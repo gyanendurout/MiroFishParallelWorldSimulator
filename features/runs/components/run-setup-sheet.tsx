@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { NativeSelect } from "@/components/shared/native-select";
 import { notify } from "@/components/shared/notify";
@@ -10,13 +10,14 @@ import type { PresetFacts, PresetId } from "@/components/shared/preset-facts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Switch } from "@/components/ui/switch";
 import type { ApiResult } from "@/lib/utils/api";
 
 import {
   eventProblem,
+  formFromDraft,
   hoursOf,
   scheduleSummary,
+  startBlocker,
   toCreateRunGroupBody,
   type CreateRunGroupBody,
   type RunEventForm,
@@ -26,6 +27,7 @@ import {
 import { EventScheduler } from "./event-scheduler";
 import { ReplicaSlider } from "./replica-slider";
 import { ScheduleEditor } from "./schedule-editor";
+import { AdvancedSection, RunVariables } from "./run-setup-advanced";
 import { ScheduleStrip } from "./schedule-strip";
 import { useRunEstimate, type EstimateAction } from "./use-run-estimate";
 import { scheduleRows } from "../run-setup-model";
@@ -75,7 +77,7 @@ function initialForm(props: SheetProps, requestId: string): RunSetupForm {
 function useForm(props: SheetProps) {
   const [form, setForm] = useState<RunSetupForm>(() => initialForm(props, crypto.randomUUID()));
   const patch = (change: Partial<RunSetupForm>) => setForm((current) => ({ ...current, ...change }));
-  return { form, patch };
+  return { form, patch, setForm };
 }
 
 function presetNote(preset: PresetFacts | undefined, worldSize: number): string | undefined {
@@ -89,7 +91,7 @@ export function RunSetupSheet(props: SheetProps) {
   const params = useSearchParams();
   const open = params.get("new") === "1";
   const variantOf = params.get("variantOf");
-  const { form, patch } = useForm(props);
+  const { form, patch, setForm } = useForm(props);
   const [pending, setPending] = useState(false);
   const [showEditor, setShowEditor] = useState(false);
   const presetHours = useMemo(() => Object.fromEntries(props.schedules.map((s) => [s.id, s.hours])), [props.schedules]);
@@ -100,16 +102,21 @@ export function RunSetupSheet(props: SheetProps) {
   const estimate = useRunEstimate(draft, props.actions.estimate);
   const overCap = estimate.error?.code === "LIMIT_EXCEEDED";
   const eventErrors = form.events.map((event) => eventProblem(event, hours));
-  const blocked = form.label.trim() === "" || eventErrors.some(Boolean) || overCap;
+  const blockReason = startBlocker(form, eventErrors, overCap);
+  const blocked = blockReason !== null;
 
+  const draftVariant = props.actions.draftVariant;
+  const appliedFor = useRef<string | null>(null);
+  const baseSeed = props.baseSeed;
   useEffect(() => {
-    if (!open || !variantOf) return;
-    void props.actions.draftVariant(variantOf).then((result) => {
+    if (!open || !variantOf || appliedFor.current === variantOf) return;
+    appliedFor.current = variantOf;
+    void draftVariant(variantOf).then((result) => {
       if (!result.ok) return notify.error(result.error.message);
-      notify.info("Variant draft loaded.");
+      setForm(formFromDraft(result.data.draft, crypto.randomUUID(), baseSeed));
+      notify.info("Variant draft loaded. Give it a label.");
     });
-    // The draft is applied once per opened sheet.
-  }, [open, variantOf, props.actions]);
+  }, [open, variantOf, draftVariant, baseSeed, setForm]);
 
   const close = () => router.replace(`/scenarios/${props.scenarioId}?tab=runs`, { scroll: false });
   const start = async () => {
@@ -187,42 +194,19 @@ export function RunSetupSheet(props: SheetProps) {
             </p>
           ) : null}
           <EventScheduler events={form.events} hours={hours} onChange={(events) => patch({ events })} />
-          <details className="group rounded-md border border-border p-3">
-            <summary className="cursor-pointer text-sm font-medium">Advanced</summary>
-            <div className="mt-3 flex flex-col gap-3">
-              <label className="flex flex-col gap-1 text-sm font-medium">
-                Max active agents per round
-                <Input type="number" min={5} max={120} value={form.maxActivePerRound} onChange={(e) => patch({ maxActivePerRound: Number(e.target.value) })} className="w-28" />
-              </label>
-              <label className="flex flex-col gap-1 text-sm font-medium">
-                Per-replica cost cap (USD)
-                <Input type="number" min={0.1} max={2} step={0.1} value={form.maxCostUsd} onChange={(e) => patch({ maxCostUsd: Number(e.target.value) })} className="w-28" />
-              </label>
-              <label className="flex flex-col gap-1 text-sm font-medium">
-                Base seed
-                <Input type="number" min={0} value={form.baseSeed} onChange={(e) => patch({ baseSeed: Number(e.target.value) })} className="w-36" />
-                <span className="readout text-xs font-normal text-muted-foreground">
-                  Replica seeds {Array.from({ length: Math.min(3, form.replicas) }, (_, i) => form.baseSeed + i).join(" · ")}
-                  {form.replicas > 3 ? " …" : ""}
-                </span>
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <Switch checked={form.paired} onCheckedChange={(paired) => patch({ paired })} aria-label="Pair with the other runs" />
-                Pair with the other runs (same base seed), recommended
-              </label>
-              {form.paired ? null : <p className="text-sm text-warning-ink">Comparisons with other runs will be unpaired.</p>}
-              <label className="flex items-center gap-2 text-sm">
-                <Switch checked={form.autoReport} onCheckedChange={(autoReport) => patch({ autoReport })} aria-label="Write a report when the run completes" />
-                Write a report when the run completes
-              </label>
-            </div>
-          </details>
+          <RunVariables variables={form.variables} onChange={(variables) => patch({ variables })} />
+          <AdvancedSection form={form} patch={patch} />
         </div>
         <SheetFooter className="flex-row justify-end border-t border-border bg-popover">
           <Button variant="secondary" onClick={close}>
             Cancel
           </Button>
-          <Button variant="primary" loading={pending} disabled={blocked} onClick={() => void start()}>
+          {blocked ? (
+            <p id="start-hint" className="mr-auto self-center text-sm text-muted-foreground">
+              {blockReason}
+            </p>
+          ) : null}
+          <Button variant="primary" loading={pending} disabled={blocked} aria-describedby={blocked ? "start-hint" : undefined} onClick={() => void start()}>
             Start run
           </Button>
         </SheetFooter>

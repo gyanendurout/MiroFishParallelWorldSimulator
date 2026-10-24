@@ -58,6 +58,7 @@ export function AgentTable({ agents, segments, interviewGroupId }: TableProps) {
   const [influence, setInfluence] = useState<string | null>(null);
   const [sort, setSort] = useState<AgentSort | null>(null);
   const [open, setOpen] = useState<AgentSummaryDto | null>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const rows = useMemo(
@@ -166,6 +167,7 @@ export function AgentTable({ agents, segments, interviewGroupId }: TableProps) {
                   {column.key ? (
                     <button type="button" onClick={() => cycleSort(column.key!)} className="min-h-6 pointer-coarse:min-h-11">
                       {column.label}
+                      {sort && sort.key === column.key ? <span aria-hidden> {sort.direction === "ascending" ? "▲" : "▼"}</span> : null}
                     </button>
                   ) : (
                     column.label
@@ -186,6 +188,9 @@ export function AgentTable({ agents, segments, interviewGroupId }: TableProps) {
                   segments={segments}
                   selected={open?.id === agent.id}
                   index={item.index}
+                  tabbable={item.index === Math.min(activeIndex, rows.length - 1)}
+                  onActivate={setActiveIndex}
+                  measureRef={virtual ? virtualizer.measureElement : undefined}
                   onOpen={setOpen}
                   onMove={(direction) => move(item.index, direction)}
                 />

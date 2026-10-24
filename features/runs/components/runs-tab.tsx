@@ -32,7 +32,8 @@ type RunsTabProps = Readonly<{
 function durationOf(group: RunGroupRow): string {
   if (!group.startedAt) return "—";
   const end = group.completedAt ? Date.parse(group.completedAt) : null;
-  return end === null ? "running" : formatDuration((end - Date.parse(group.startedAt)) / 1000);
+  if (end !== null) return formatDuration((end - Date.parse(group.startedAt)) / 1000);
+  return group.status === "running" || group.status === "queued" ? "running" : "—";
 }
 
 /** UI §6.3 Runs: world header + New run, then one row per run group (letter, world version, status, cost, duration). */

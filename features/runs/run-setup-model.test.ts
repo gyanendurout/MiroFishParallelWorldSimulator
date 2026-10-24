@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   eventProblem,
+  formFromDraft,
   hoursOf,
   replicaNote,
   scheduleRows,
   scheduleSummary,
+  startBlocker,
   toCreateRunGroupBody,
   type RunSetupForm,
 } from "./run-setup-model";
@@ -101,6 +103,36 @@ describe("toCreateRunGroupBody", () => {
     expect(body.baseSeed).toBeUndefined();
     expect(body.config).not.toHaveProperty("preset");
     expect(body.clonedFromId).toBe("g0");
+  });
+});
+
+describe("formFromDraft (Create variant, FR-EVT-05)", () => {
+  it("round-trips a body into a form with an empty label and the pairing kept", () => {
+    const body = toCreateRunGroupBody({ ...BASE, clonedFromId: "g0" });
+    const form = formFromDraft(body, "r2", 5);
+
+    expect(form).toMatchObject({ label: "", requestId: "r2", paired: true, baseSeed: 1000, clonedFromId: "g0", preset: "standard", variables: { price: 219 } });
+  });
+
+  it("reads an unpaired draft as unpaired and falls back to the scenario seed", () => {
+    const body = toCreateRunGroupBody({ ...BASE, paired: false });
+
+    expect(formFromDraft(body, "r2", 5)).toMatchObject({ paired: false, baseSeed: 5 });
+  });
+});
+
+describe("startBlocker", () => {
+  const event = { day: 1, time: "12:00", title: "Launch", content: "Post", authorKind: "brand", platform: "feed" as const };
+
+  it("names the first thing in the way", () => {
+    expect(startBlocker({ label: " ", events: [] }, [], false)).toBe("Give the run a label.");
+    expect(startBlocker({ label: "A", events: [event] }, ["Day 12 is outside Day 1–8"], false)).toBe("Fix the events marked above.");
+    expect(startBlocker({ label: "A", events: [{ ...event, title: "" }] }, [null], false)).toBe("Every event needs a title and content.");
+    expect(startBlocker({ label: "A", events: [event] }, [null], true)).toMatch(/cost cap/);
+  });
+
+  it("is null when the run can start", () => {
+    expect(startBlocker({ label: "A", events: [event] }, [null], false)).toBeNull();
   });
 });
 

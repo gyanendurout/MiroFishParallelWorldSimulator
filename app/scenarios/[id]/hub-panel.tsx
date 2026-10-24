@@ -11,7 +11,9 @@ import { createReportAction } from "@/features/reports/stub-actions";
 import { RunsTab } from "@/features/runs/components/runs-tab";
 import { RunSetupPanel } from "./run-setup-panel";
 import { WorldPanel } from "./world-panel";
-import { loadKnowledgeState, worldVersionsOf } from "./load";
+import { loadKnowledgeState, loadWorldPage, worldVersionsOf } from "./load";
+import type { SegmentSlice } from "@/components/charts/segment-bar";
+import { assignColorSlots } from "@/features/worlds/view-models";
 import { REPORT_TEMPLATE_DEFS } from "@/lib/templates";
 import { runLetters } from "@/lib/utils/run-letters";
 import { WorldVersionMenu } from "@/features/worlds/components/world-version-menu";
@@ -21,6 +23,21 @@ type HubPanelProps = Readonly<{
   hub: ScenarioHubDto;
   worldParam: string | undefined;
 }>;
+
+/** The current world's segments for the Overview bar; none until the worlds page exists (contract stub). */
+async function overviewSegments(hub: ScenarioHubDto): Promise<SegmentSlice[]> {
+  const world = currentWorld(hub.worlds);
+  const page = world?.status === "ready" ? await loadWorldPage(world.id) : null;
+  if (!page) return [];
+  const slots = assignColorSlots(page.segments.map((s) => ({ id: s.id, share: s.share, colorSlot: s.colorSlot })));
+  return page.segments.map((s) => ({
+    id: s.id,
+    name: s.name,
+    share: s.share,
+    agents: s.sampledCount,
+    slot: slots[s.id] ?? 1,
+  }));
+}
 
 function newestCompleted(hub: ScenarioHubDto): string | null {
   return (
@@ -59,7 +76,7 @@ export async function HubPanel({ tab, hub, worldParam }: HubPanelProps) {
   const interviewGroupId = newestCompleted(hub);
   switch (tab) {
     case "overview":
-      return <OverviewTab hub={hub} />;
+      return <OverviewTab hub={hub} segments={await overviewSegments(hub)} />;
     case "knowledge": {
       const seedTitles = Object.fromEntries(hub.seeds.map((seed) => [seed.id, seed.title]));
       return (

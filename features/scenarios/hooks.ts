@@ -23,7 +23,8 @@ export function hubSignature(hub: ScenarioHubDto): string {
   return [
     hub.scenario.status,
     hub.scenario.updatedAt,
-    ...hub.worlds.map((w) => `${w.id}:${w.status}`),
+    `${hub.scenario.progress?.done ?? ""}/${hub.scenario.progress?.total ?? ""}`,
+    ...hub.worlds.map((w) => `${w.id}:${w.status}:${w.progress?.phase ?? ""}:${w.progress?.done ?? ""}`),
     ...hub.runGroups.map((g) => `${g.id}:${g.status}`),
     ...hub.reports.map((r) => `${r.id}:${r.status}`),
   ].join("|");

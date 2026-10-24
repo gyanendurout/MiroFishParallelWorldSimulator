@@ -28,14 +28,22 @@ type HubLiveProps = Readonly<{
 
 /**
  * The one polling hook of the page (PD-08): header and tab strip read live data; when the data changes, the
- * server-rendered tab content refreshes once (API §1.4).
+ * server-rendered tab content refreshes once (API §1.4). Only the head is keyed, so a refresh never remounts the tab
+ * content (open sheets, filters and selections survive).
  */
-export function HubLive(props: HubLiveProps) {
-  // A fresh server render restarts polling from its data, so an action that unsettles the page (extract, build) polls.
-  return <HubLiveInner key={hubSignature(props.hub)} {...props} />;
+export function HubLive({ hub, templateLabel, tab, children }: HubLiveProps) {
+  return (
+    <div className="flex flex-col gap-stack">
+      {/* A fresh server render restarts polling from its data, so an action that unsettles the page polls. */}
+      <HubLiveHead key={hubSignature(hub)} hub={hub} templateLabel={templateLabel} tab={tab} />
+      {children}
+    </div>
+  );
 }
 
-function HubLiveInner({ hub, templateLabel, tab, children }: HubLiveProps) {
+type HeadProps = Readonly<{ hub: ScenarioHubDto; templateLabel: string; tab: HubTab }>;
+
+function HubLiveHead({ hub, templateLabel, tab }: HeadProps) {
   const router = useRouter();
   const { data } = useScenarioHub(hub.scenario.id, hub);
   const signature = hubSignature(data);
@@ -46,7 +54,7 @@ function HubLiveInner({ hub, templateLabel, tab, children }: HubLiveProps) {
     router.refresh();
   }, [signature, router]);
   return (
-    <div className="flex flex-col gap-stack">
+    <>
       <HubHeader hub={data} templateLabel={templateLabel} handlers={HANDLERS} />
       <HubTabs
         scenarioId={data.scenario.id}
@@ -57,7 +65,6 @@ function HubLiveInner({ hub, templateLabel, tab, children }: HubLiveProps) {
           interviews: data.interviews.length,
         }}
       />
-      {children}
-    </div>
+    </>
   );
 }

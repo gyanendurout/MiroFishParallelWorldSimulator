@@ -105,6 +105,7 @@ export function hubPill(hub: ScenarioHubDto): Pill {
   if (world && (world.status === "queued" || world.status === "building")) {
     return { status: "building" };
   }
+  if (world?.status === "failed") return { status: "failed" };
   const group = hub.runGroups.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   if (group) return { status: pillForRunStatus(group.status) };
   return world ? { status: "ready" } : { status: "ready", label: "Ready" };
