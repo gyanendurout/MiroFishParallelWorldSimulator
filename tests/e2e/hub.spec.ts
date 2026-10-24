@@ -5,7 +5,13 @@ import { createScenarioWithSeed, extract } from "./support/api";
 import { QUESTION, createScenarioViaWizard } from "./support/flows";
 import { captureScreens, waitForHydration } from "./support/screens";
 
+// A dev server answers its first database call slowly (PGlite start-up); warm it so the 5 s expectations below measure the UI.
+test.beforeAll(async ({ request }) => {
+  await createScenarioWithSeed(request);
+});
+
 test("hub shows the question, keeps the tab in the URL and the pipeline in Overview", async ({ page }) => {
+  test.slow(); // the wizard journey plus a dev-mode compile of the hub
   const id = await createScenarioViaWizard(page);
 
   await expect(page).toHaveURL(new RegExp(`/scenarios/${id}$`));

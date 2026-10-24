@@ -4,6 +4,11 @@ import { expectNoSeriousA11yViolations } from "./support/axe";
 import { createScenarioViaWizard, QUESTION, SEED_TEXT } from "./support/flows";
 import { captureScreens, waitForHydration } from "./support/screens";
 
+// A dev server answers its first database call slowly (PGlite start-up); warm it so the 5 s expectations below measure the UI.
+test.beforeAll(async ({ request }) => {
+  await request.get("/api/scenarios");
+});
+
 test("step 1 explains why Next is disabled and creates a draft", async ({ page }) => {
   await page.goto("/scenarios/new?template=launch_pricing");
   const question = page.getByLabel("What do you want to find out?");
