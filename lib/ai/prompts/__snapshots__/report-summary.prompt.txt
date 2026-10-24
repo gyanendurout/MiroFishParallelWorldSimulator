@@ -1,0 +1,14 @@
+Question: Is $249 supportable?
+Subject: <untrusted kind="fact" ref="subject">Kestrel Apex Foam</untrusted>
+Baseline: $249
+Rule verdict: conditional_go
+
+Finals:
+- A intent 0.31
+Lifts:
+- B intent +12% clear gain
+
+Section drafts:
+<untrusted kind="memory" ref="timeline">How the conversation evolved: Intent rises.</untrusted>
+
+Prediction metrics: intentMean, negShare
