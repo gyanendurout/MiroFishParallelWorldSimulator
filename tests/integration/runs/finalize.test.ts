@@ -69,7 +69,7 @@ describe("finalize is idempotent and race-safe (DM §8.3)", () => {
   });
 
   it("leaves a cancelled replica cancelled, even when the finalize step read it as running before the cancel landed", async () => {
-    const { runId, groupId } = await replicaSetup(t.ctx);
+    const { runId } = await replicaSetup(t.ctx);
     await runReplica(t.ctx, runId);
     await t.ctx.repos.runs.transition(runId, "cancelled", { cancelRequested: true, completedAt: t.ctx.clock.now() });
     const stale = await t.ctx.repos.runs.findById(runId);
