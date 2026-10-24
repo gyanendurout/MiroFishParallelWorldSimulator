@@ -13,7 +13,15 @@ export default defineConfig({
   test: {
     environment: "node",
     // Unit tests are colocated (lib/**/*.test.ts); integration tests share fixtures under tests/.
-    include: ["lib/**/*.test.ts", "tests/integration/**/*.test.ts"],
+    // Component and hook tests opt into happy-dom per file with a `// @vitest-environment happy-dom`
+    // docblock, so pure tests keep the fast node environment (phase 4 plan PD-18).
+    include: [
+      "lib/**/*.test.ts",
+      "components/**/*.test.{ts,tsx}",
+      "features/**/*.test.{ts,tsx}",
+      "scripts/**/*.test.ts",
+      "tests/integration/**/*.test.ts",
+    ],
     exclude: [...configDefaults.exclude, "tests/e2e/**", ".next/**", ".data/**"],
     // Tests never inherit the developer's shell: tests/setup/env.ts blanks or pins every variable that
     // lib/config reads before each test file (a DATABASE_URL, provider key or limit cannot leak in).

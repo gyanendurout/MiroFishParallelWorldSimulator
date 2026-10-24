@@ -2,21 +2,37 @@ import { defineConfig, devices } from "@playwright/test";
 
 import { DEFAULT_APP_NAME } from "./lib/config/app";
 
-/** Port 3100 keeps e2e away from a dev server on :3000 (TESTING.md section 4.3). */
-const PORT = 3100;
-const BASE_URL = `http://localhost:${PORT}`;
+const DEFAULT_PORT = 3100;
 const isCI = Boolean(process.env.CI);
 
+/** E2E_PORT lets two checkouts run e2e side by side (default 3100, TESTING.md section 4.3). */
+function e2ePort(): number {
+  const raw = process.env.E2E_PORT?.trim();
+  if (!raw) return DEFAULT_PORT;
+  const port = Number(raw);
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+    throw new Error(`E2E_PORT must be a TCP port number, got "${raw}"`);
+  }
+  return port;
+}
+
+const PORT = e2ePort();
+const BASE_URL = `http://localhost:${PORT}`;
+
 /**
- * E2E in zero-setup mode: mock AI provider, inline jobs and a PGlite directory of its own (one process
- * per PGlite directory, so it never shares ./.data/pglite with your dev server). Locally the specs run
- * against `next dev`; in CI against `next start` on the build artefact (run `pnpm build` first).
- * Locally an already-running server on :3100 is reused as-is; the health spec fails loudly if that
- * server is not in mock/inline/pglite mode, so a real provider is never exercised by accident.
+ * E2E in zero-setup mode: mock AI provider, inline jobs and PGlite. The database defaults to memory://, a fresh
+ * one per server process, so it never shares a PGlite directory with a dev server; set PGLITE_DIR to keep one on
+ * disk. Locally the specs run against `next dev` and an already-running server on the port is reused as-is (that
+ * is how visual checks run against a fixture server); the health spec fails loudly if that server is not in
+ * mock/inline/pglite mode. In CI they run against `next start` on the build artefact (run `pnpm build` first).
+ * `outputDir` sits below test-results/ so test-results/screens/ survives Playwright's per-run clean-up
+ * (phase 4 plan PD-15).
  */
 export default defineConfig({
   testDir: "tests/e2e",
-  fullyParallel: true,
+  testMatch: "**/*.spec.ts",
+  outputDir: "test-results/artifacts",
+  fullyParallel: false,
   forbidOnly: isCI,
   retries: isCI ? 2 : 0,
   workers: isCI ? 1 : undefined,
@@ -26,10 +42,13 @@ export default defineConfig({
   use: {
     baseURL: BASE_URL,
     trace: "on-first-retry",
+    screenshot: "only-on-failure",
+    contextOptions: { reducedMotion: "reduce" },
   },
+  expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.01, animations: "disabled" } },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    command: isCI ? `pnpm exec next start -p ${PORT}` : `pnpm exec next dev -p ${PORT}`,
+    command: isCI ? `pnpm start --port ${PORT}` : `pnpm dev --port ${PORT}`,
     url: `${BASE_URL}/api/health`,
     reuseExistingServer: !isCI,
     timeout: 180_000,
@@ -37,7 +56,7 @@ export default defineConfig({
       AI_PROVIDER: "mock",
       JOB_DRIVER: "inline",
       DATABASE_DRIVER: "pglite",
-      PGLITE_DIR: "./.data/pglite-e2e",
+      PGLITE_DIR: process.env.PGLITE_DIR?.trim() || "memory://",
       // Pinned so .env.local or the shell cannot make the server and the specs disagree.
       NEXT_PUBLIC_APP_NAME: DEFAULT_APP_NAME,
     },

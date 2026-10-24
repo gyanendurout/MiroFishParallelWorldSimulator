@@ -36,3 +36,25 @@ describe("app identity", () => {
     expect(APP_NAME).toBe(DEFAULT_APP_NAME);
   });
 });
+
+describe("dev UI gallery switch (phase 4 plan PD-17)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(["development", "test"])("enables /dev/ui when NODE_ENV is %s", async (nodeEnv) => {
+    vi.stubEnv("NODE_ENV", nodeEnv);
+
+    const { IS_DEV_UI_ENABLED } = await loadAppConfig();
+
+    expect(IS_DEV_UI_ENABLED).toBe(true);
+  });
+
+  it("hides /dev/ui in production builds", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+
+    const { IS_DEV_UI_ENABLED } = await loadAppConfig();
+
+    expect(IS_DEV_UI_ENABLED).toBe(false);
+  });
+});
