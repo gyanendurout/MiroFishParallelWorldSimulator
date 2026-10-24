@@ -9,17 +9,33 @@ import { band } from "../metrics/aggregate";
 const bySeq = (a: PostRecord, b: PostRecord): number => a.round - b.round || a.seq - b.seq;
 const byEngagement = (a: PostRecord, b: PostRecord): number => b.engagement - a.engagement || a.seq - b.seq;
 
-/** ENGINE §17.1: top 6 per round, every narrative post, 10 most negative and positive with engagement ≥ 1; de-duplicated, (round, seq). */
-export function selectPackPosts(posts: readonly PostRecord[], narrativePostIds: ReadonlySet<string>): PostRecord[] {
+const interleave = <T>(a: readonly T[], b: readonly T[]): T[] => Array.from({ length: Math.max(a.length, b.length) }, (_, i) => [a[i], b[i]]).flat().filter((x): x is T => x !== undefined);
+
+/**
+ * ENGINE §17.1: top 6 per round, every narrative post, 10 most negative and positive with engagement ≥ 1; de-duplicated, (round, seq).
+ * Over `limit`, posts are kept by priority: narrative representatives, then the extremes, then each round's top posts rank by rank.
+ */
+export function selectPackPosts(posts: readonly PostRecord[], narrativePostIds: ReadonlySet<string>, limit: number = Number.POSITIVE_INFINITY): PostRecord[] {
   const rounds = [...new Set(posts.map((p) => p.round))].toSorted((a, b) => a - b);
   const engaged = posts.filter((p) => p.engagement >= 1);
-  const picked = [
-    ...rounds.flatMap((r) => posts.filter((p) => p.round === r).toSorted(byEngagement).slice(0, REPORT.topPostsPerRound)),
-    ...posts.filter((p) => narrativePostIds.has(p.id)),
-    ...engaged.toSorted((a, b) => a.sentiment - b.sentiment || a.seq - b.seq).slice(0, REPORT.extremePosts),
-    ...engaged.toSorted((a, b) => b.sentiment - a.sentiment || a.seq - b.seq).slice(0, REPORT.extremePosts),
+  const perRound = rounds.map((r) => posts.filter((p) => p.round === r).toSorted(byEngagement).slice(0, REPORT.topPostsPerRound));
+  const byRank = Array.from({ length: REPORT.topPostsPerRound }, (_, k) => perRound.flatMap((list) => list[k] ?? []));
+  const priority = [
+    ...posts.filter((p) => narrativePostIds.has(p.id)).toSorted(bySeq),
+    ...interleave(engaged.toSorted((a, b) => a.sentiment - b.sentiment || a.seq - b.seq).slice(0, REPORT.extremePosts), engaged.toSorted((a, b) => b.sentiment - a.sentiment || a.seq - b.seq).slice(0, REPORT.extremePosts)),
+    ...byRank.flat(),
   ];
-  return [...new Map(picked.map((p) => [p.id, p])).values()].toSorted(bySeq);
+  return [...new Map(priority.map((p) => [p.id, p])).values()].slice(0, Math.max(0, limit)).toSorted(bySeq);
+}
+
+/** Splits the pack's post cap fairly across groups: smaller needs are met first and their unused share goes to the others. */
+export function allocatePostQuotas(available: readonly number[], cap: number): number[] {
+  const order = available.map((n, i) => ({ n, i })).toSorted((a, b) => a.n - b.n || a.i - b.i);
+  const given = order.reduce<{ readonly byIndex: ReadonlyMap<number, number>; readonly left: number }>((acc, { n, i }, k) => {
+    const take = Math.min(n, Math.floor(acc.left / (order.length - k)));
+    return { byIndex: new Map([...acc.byIndex, [i, take]]), left: acc.left - take };
+  }, { byIndex: new Map(), left: cap });
+  return available.map((_, i) => given.byIndex.get(i) ?? 0);
 }
 
 export type ReplicaFinal = { readonly replicaIndex: number; readonly metrics: RoundMetrics };

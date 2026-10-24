@@ -458,7 +458,8 @@ DTO returned by R19 and the hub log drawers: `JobEventDto = { seq: number; at: s
 | `kg.truncated` / `spec.repaired` / `persona.attribute_mismatch` / `graph.isolates_repaired` | warn / warn / warn / info | counts and ids |
 | `narratives.ids_removed` / `report.citation_dropped` / `report.chart_dropped` | warn | `{ ids or refs }` |
 | `report.section_written` / `report.section_failed` | info / warn | `{ sectionId, attempt, ms }` / `{ sectionId, attempt, code }` (the audit reads `ms` and per-attempt chart drops from these) |
-| `report.verdict_clamped` | warn | `{ rule, requested, final }` (a writer verdict move that was uncited or more than one step; the audit records `verdict.clamped`) |
+| `report.summary_written` | info | `{ clamped, verdict }` (the latest one sets the audit's `verdict.clamped`) |
+| `report.verdict_clamped` | warn | `{ rule, requested, final }` (a writer verdict move that was uncited or more than one step) |
 | `error` | error | `{ step, attempt, message }` (message sanitised: an AppError's own message, "Invalid job input." for a schema failure, otherwise a generic message; at most 500 characters; the original error goes to the server log as `job failed`, and `step.retry`'s `error` follows the same rule) |
 
 ---

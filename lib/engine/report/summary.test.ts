@@ -39,6 +39,8 @@ describe("summary-and-predictions (ENGINE §17.2, §17.4, §17.5)", () => {
   it("reads open compliance conditions only from finished sections", () => {
     expect(hasOpenCompliance([section({ complianceConditions: [{ text: "Certification pending", open: true }] })])).toBe(true);
     expect(hasOpenCompliance([section({ complianceConditions: [{ text: "None", open: false }] }), section({ id: "timeline" })])).toBe(false);
-    expect(hasOpenCompliance([section({ status: "failed", complianceConditions: [{ text: "x", open: true }] })])).toBe(false);
+    expect(hasOpenCompliance([section({ id: "timeline", status: "failed", complianceConditions: [{ text: "x", open: true }] })])).toBe(false);
+    expect(hasOpenCompliance([section({ status: "failed" })])).toBe(true);
+    expect(hasOpenCompliance([])).toBe(false);
   });
 });

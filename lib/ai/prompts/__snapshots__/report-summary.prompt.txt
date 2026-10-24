@@ -8,6 +8,13 @@ Finals:
 Lifts:
 - B intent +12% clear gain
 
+<untrusted kind="fact" ref="verdict inputs">red segments: VALUE
+risks compliance: Approval pending (open)</untrusted>
+
+Items you may cite:
+<untrusted kind="memory" ref="N1">Grit wear worries (negative, rising)</untrusted>
+<untrusted kind="post" ref="P3">Grit gone after a week</untrusted>
+
 Section drafts:
 <untrusted kind="memory" ref="timeline">How the conversation evolved: Intent rises.</untrusted>
 

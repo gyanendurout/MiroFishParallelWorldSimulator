@@ -685,7 +685,7 @@ EvidencePack = { version: 1; hash: string;   // sha256 of the canonical pack wit
   verdictInputs: VerdictInputs | null;                                    // §17.5, launch_pricing_memo only
   stats: { posts; rounds; replicas; narratives; interviews; eligibleQuotes: number } }
 ```
-Post selection (stream `report:{letter}`), for replica 0 of each group (or the lowest usable replica): the top 6 posts per round by engagement, every narrative representative post, the 10 most negative and 10 most positive posts by sentiment among posts with engagement ≥ 1, de-duplicated, ordered by (letter, round, seq), capped at 120. Eligible quotes = selected posts with ≥ 40 characters.
+Post selection (stream `report:{letter}`), for replica 0 of each group (or the lowest usable replica): the top 6 posts per round by engagement, every narrative representative post, the 10 most negative and 10 most positive posts by sentiment among posts with engagement ≥ 1, de-duplicated, ordered by (letter, round, seq), capped at 120: the cap is split fairly across groups (smaller needs met first, the rest shared), and a group over its quota keeps, in priority order, the narrative representatives, then the extremes (negative and positive alternating), then each round's top posts rank by rank. Eligible quotes = selected posts with ≥ 40 characters.
 
 ### 17.2 Templates and sections
 Each section is one writer call (`report_section`) unless marked **D** (deterministic, rendered by code). Sections are written in parallel steps `section-{id}`; `summary-and-predictions` runs after them and writes `verdict`, `executive-summary`, the title and the prediction basis lines; `assemble` validates and orders. "Inputs" names the evidence-pack parts passed to the call.
@@ -732,7 +732,7 @@ The writer sees only the evidence-pack parts its section needs (§17.2) plus the
 `Prediction = { metric: ScalarMetricKey; label; letter; median; p10; p90; n; unit; confidence; confidenceWord; basis; evidenceGrade: "E4" }`. The writer (in `summary-and-predictions`) picks 4–8 metrics and writes each `basis` line ("80 agents × 3 replicas, Day 8; driven by IMP and COMP"); the numbers are filled from `finals` by code and cannot be altered. `confidence = clamp01(1 − (p90 − p10) / range) · sqrt(min(1, n/5))` with `range` = 1 for [0,1] metrics, 2 for sentiment and E-I, and `max(|median|, 1)` for count and unbounded metrics (`counts.posts`, `virality`); n < 2 → 0.35. Words: High ≥ 0.75 · Moderate 0.50–0.74 · Low < 0.50 (FR-RPT-06).
 
 ### 17.5 Verdict (Launch & Pricing Decision Memo only)
-Evaluated group: the baseline A, or in comparison mode the variant with the best primary-metric lift among variants not classified `clear_loss` (A when none is distinguishable). Inputs (`VerdictInputs`, medians and bands over usable replicas at the final round): `S` = sentimentMean; `Neg` = negShare; `dI` = intentMean − baseline intentMean (band); `RedSeg` = segments with share ≥ 0.10 whose final sentiment ≤ −0.25 or negShare ≥ 0.5; `GoodSeg` = segments whose intent rose ≥ 0.10; `risingNegative` = a final-window narrative with stance negative, momentum rising and share ≥ 0.20; `n` = usable replicas; `openCompliance` = an unresolved compliance condition in the risks section.
+Evaluated group: the baseline A, or in comparison mode the `clear_gain` variant with the best primary-metric lift median (ties by letter); A when no variant is a clear gain (a `no_clear_difference` variant is not distinguishable from A). Inputs (`VerdictInputs`, medians and bands over usable replicas at the final round): `S` = sentimentMean; `Neg` = negShare; `dI` = intentMean − baseline intentMean (band); `RedSeg` = segments with share ≥ 0.10 whose final sentiment ≤ −0.25 or negShare ≥ 0.5; `GoodSeg` = segments whose intent rose ≥ 0.10; `risingNegative` = a final-window narrative with stance negative, momentum rising and share ≥ 0.20; `n` = usable replicas; `openCompliance` = an unresolved compliance condition in the risks section.
 ```text
 order: no_go < limited_release < conditional_go < go
 rule:  if S ≤ −0.20 or Neg ≥ 0.40 or dI.median ≤ −0.05                                   → no_go
@@ -743,7 +743,8 @@ rule:  if S ≤ −0.20 or Neg ≥ 0.40 or dI.median ≤ −0.05                
 ceiling: go requires reports.human_evidence_attached = true (always false in the MVP; E1–E3 evidence is Later)
          and no openCompliance — otherwise go is capped to conditional_go (recorded as a downgrade)
 writer:  may move the capped verdict one step up or down, never above the ceiling, with override.reason citing ≥ 1 pack item
-         ([[P…]] or [[N…]]); an uncited move is ignored; larger moves are clamped; both are logged (audit verdict.clamped)
+         ([[P…]] or [[N…]] of a ref in the pack; unknown markers are removed from the reason, conditions and change-mind lines, and
+         evidenceRefs keep pack refs only); an uncited move is ignored; larger moves are clamped; both are logged (audit verdict.clamped)
 null:    when the S, Neg and dI medians are all null (no usable final round) the rule gives conditional_go with the condition
          "Insufficient simulated evidence — rerun with more replicas or agents" (kind product)
 ```
@@ -753,7 +754,7 @@ null:    when the S, Neg and dI medians are all null (no usable final round) the
 1. Citations are markers `[[P12]]` (posts) and `[[N3]]` (narratives); quotes are `> "text" [[P12]]` or `“text” [[P12]]`.
 2. A marker whose ref is not in the pack is removed together with its quote → dropped (`unknown_ref`).
 3. A quote must be a substring of the cited post's content after normalising both (NFKC, lowercase, whitespace collapsed, curly quotes → straight, trailing punctuation trimmed); `…` splits a quote into fragments that must each match, in order. Failing quotes are removed (the sentence or blockquote containing them) → dropped (`text_mismatch`).
-4. `evidence[]` entries are validated the same way and de-duplicated. Before validation, `assemble` prefixes the statements a section must make when the writer omitted them: `price-value` "No panel run …" when the pack has no panel (FR-RPT-14), `comparison` "Single variant …" when only A exists.
+4. `evidence[]` entries are validated the same way and de-duplicated. Risk, recommendation and compliance texts and chart titles and captions are validated the same way (a field whose text is dropped keeps its text without markers). Before validation, `assemble` prefixes the statements a section must make when the writer omitted them: `price-value` "No panel run …" when the pack has no panel (FR-RPT-14), `comparison` "Single variant …" when only A exists.
 5. If fewer than 10 validated quotes remain in the whole report while the pack has ≥ 10 eligible posts, `assemble` appends a deterministic "Voices from the simulation" block (to `narratives`, `verbatims` or `narratives-and-risks`) with the most engaged eligible posts not yet quoted, quoted verbatim (≤ 200 chars, cut at a word boundary), until the report has 10. **(spec decision)**
 6. Kept and dropped counts go to the audit; markers render as links to the post in context (`/runs/<groupId>?replica=<n>&post=<postId>`) and print as `[post 3f2a]`: the short id is the **last** 4 hex characters of the UUID, everywhere (Markdown export, API, UI), because UUID v7 ids created close together share their leading timestamp characters.
 

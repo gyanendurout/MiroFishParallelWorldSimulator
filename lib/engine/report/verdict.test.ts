@@ -58,6 +58,18 @@ describe("verdict (ENGINE §17.5)", () => {
     expect(ensureConditions("go", many, false)).toHaveLength(8);
   });
 
+  it("requires the override reason to cite a known pack item and drops unknown refs from the writer's text", () => {
+    const soft = { ...go, sentiment: b(0.05) };
+    const knownRefs = new Set(["P1", "N2"]);
+    const condition = { text: "Fix grit [[P77]] first [[P1]]", kind: "product" as const, owner: null, evidenceRefs: ["P1", "P77", "N2"] };
+    const bogus = finalizeVerdict({ inputs: soft, humanEvidenceAttached: false, knownRefs, writer: { ...writer, to: "limited_release", reason: "Value seekers turn [[P9999]]" } });
+    expect([bogus.verdict.value, bogus.verdict.override, bogus.clamped]).toEqual(["conditional_go", null, true]);
+    const real = finalizeVerdict({ inputs: soft, humanEvidenceAttached: false, knownRefs, writer: { to: "limited_release", reason: "Value seekers turn [[P9999]] [[N2]]", conditions: [condition], whatWouldChangeOurMind: ["A panel [[P5]] disagrees", "b"] } });
+    expect([real.verdict.value, real.verdict.override?.reason, real.clamped]).toEqual(["limited_release", "Value seekers turn [[N2]]", false]);
+    expect(real.verdict.conditions[0]).toEqual({ ...condition, text: "Fix grit first [[P1]]", evidenceRefs: ["P1", "N2"] });
+    expect(real.verdict.whatWouldChangeOurMind[0]).toBe("A panel disagrees");
+  });
+
   it("ignores an override whose reason cites no pack item and never lets any request exceed the ceiling", () => {
     const soft = { ...go, sentiment: b(0.05) };
     expect(finalizeVerdict({ inputs: soft, humanEvidenceAttached: false, writer: { ...writer, to: "limited_release", reason: "No citation here" } })).toMatchObject({ verdict: { value: "conditional_go", override: null }, clamped: true });

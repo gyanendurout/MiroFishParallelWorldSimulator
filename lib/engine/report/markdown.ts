@@ -7,14 +7,15 @@ import { buildChartTables, type ChartTables } from "./charts";
 import { printMarker } from "./citations";
 
 const fmt = (v: number | null | undefined): string => (v === null || v === undefined ? "n/a" : v.toFixed(2));
-/** Markdown table cells: pipes escaped, whitespace flattened. */
-const cell = (text: string): string => text.replace(/\|/g, "\\|").replace(/\s+/g, " ").trim();
+/** Markdown table cells: backslashes, pipes and `<` escaped (no raw HTML from simulated text), whitespace flattened. */
+export const mdCell = (text: string): string => text.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/</g, "&lt;").replace(/\s+/g, " ").trim();
+const cell = mdCell;
 const row = (cells: readonly string[]): string => `| ${cells.join(" | ")} |`;
-const table = (head: readonly string[], rows: readonly (readonly string[])[]): string[] => [row(head.map(cell)), `|${head.map(() => "---").join("|")}|`, ...rows.map((r) => row(r.map(cell)))];
+const plainTable = (head: readonly string[], rows: readonly (readonly string[])[]): string[] => [row(head.map(cell)), `|${head.map(() => "---").join("|")}|`, ...rows.map((r) => row(r.map(cell)))];
 const POST_MARKER = /\[\[(P\d+)\]\]/g;
 const NARRATIVE_MARKER = /\[\[(N\d+)\]\]/g;
 
-function chartMd(chart: ChartSpec, k: number, tables: ChartTables): string[] {
+function chartMd(chart: ChartSpec, k: number, tables: ChartTables, pack: EvidencePack | null): string[] {
   const series = chart.series.map((s) => ({ s, table: tables[s.key] }));
   const xs = [...new Set(series.flatMap(({ table: t }) => (t?.points ?? []).map((p) => p.x)))];
   const head = [chart.x.label, ...series.flatMap(({ s }) => [`${s.label} (median)`, ...(s.band ? [`${s.label} (10–90%)`] : [])])];
@@ -22,7 +23,7 @@ function chartMd(chart: ChartSpec, k: number, tables: ChartTables): string[] {
     const p = t?.points.find((q) => q.x === x);
     return [fmt(p?.median), ...(s.band ? [`${fmt(p?.p10)}–${fmt(p?.p90)}`] : [])];
   })]);
-  return [`**Figure ${k}. ${chart.title}**`, "", chart.caption, "", ...table(head, rows), "", `*Base: ${chart.base}*`, ""];
+  return [`**Figure ${k}. ${withPrintedMarkers(chart.title, pack)}**`, "", withPrintedMarkers(chart.caption, pack), "", ...plainTable(head, rows), "", `*Base: ${chart.base}*`, ""];
 }
 
 /** Markers print as `[post 3f2a]` (last 4 hex, ENGINE §17.6 rule 6) and `[narrative N3]`. */
@@ -34,7 +35,8 @@ export function withPrintedMarkers(body: string, pack: EvidencePack | null): str
   }).replace(NARRATIVE_MARKER, (_m: string, ref: string) => `[narrative ${ref}]`);
 }
 
-function sectionTables(s: ReportSection): string[] {
+function sectionTables(s: ReportSection, pack: EvidencePack | null): string[] {
+  const table = (head: readonly string[], rows: readonly (readonly string[])[]): string[] => plainTable(head, rows.map((r) => r.map((c) => withPrintedMarkers(c, pack))));
   const risks = s.risks && s.risks.length > 0 ? [...table(["Risk", "Variant", "Probability", "Impact", "Proximity", "Recoverability", "Leading indicator", "Mitigation"], s.risks.map((r) => [r.title, r.letter, `${r.probability} (${fmt(r.probabilityValue)})`, r.impact, r.proximity, r.recoverability, r.leadingIndicator, r.mitigation])), ""] : [];
   const recs = s.recommendations && s.recommendations.length > 0 ? [...table(["#", "Recommendation", "Expected effect", "Confidence"], s.recommendations.map((r) => [String(r.rank), r.text, r.expectedEffect, `${Math.round(100 * r.confidence)}%`])), ""] : [];
   const gates = s.complianceConditions && s.complianceConditions.length > 0 ? [...table(["Compliance condition", "Status"], s.complianceConditions.map((c) => [c.text, c.open ? "open" : "resolved"])), ""] : [];
@@ -49,7 +51,7 @@ function citedPosts(report: ReportRecord, pack: EvidencePack): string[] {
   const refs = citedRefs(report);
   const posts = pack.posts.filter((p) => refs.has(p.ref));
   if (posts.length === 0) return [];
-  return ["## Cited posts", "", ...table(["Ref", "Post id", "Handle", "Segment", "Simulated time", "Text"], posts.map((p) => [p.ref, p.postId, p.authorHandle ?? "Narrator", p.authorSegmentId ?? "actor", p.simLabel, p.content])), ""];
+  return ["## Cited posts", "", ...plainTable(["Ref", "Post id", "Handle", "Segment", "Simulated time", "Text"], posts.map((p) => [p.ref, p.postId, p.authorHandle ?? "Narrator", p.authorSegmentId ?? "actor", p.simLabel, p.content])), ""];
 }
 
 function sectionsMd(report: ReportRecord, pack: EvidencePack | null, tables: ChartTables): string[] {
@@ -57,8 +59,8 @@ function sectionsMd(report: ReportRecord, pack: EvidencePack | null, tables: Cha
   return report.sections.flatMap((s, i) => [
     `## ${i + 1}. ${s.title}`, "",
     s.status === "ok" ? withPrintedMarkers(s.bodyMd, pack) : "_This section could not be written._", "",
-    ...s.charts.flatMap((c, k) => chartMd(c, (figures[i] ?? 1) + k, tables)),
-    ...sectionTables(s),
+    ...s.charts.flatMap((c, k) => chartMd(c, (figures[i] ?? 1) + k, tables, pack)),
+    ...sectionTables(s, pack),
   ]);
 }
 

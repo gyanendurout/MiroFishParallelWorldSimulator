@@ -64,6 +64,13 @@ describe("renderReportMarkdown (ENGINE §17.9, FR-EXP-01)", () => {
     expect(renderReportMarkdown({ report: { ...report, evidencePack: null }, question: "Q" })).not.toContain("## Cited posts");
   });
 
+  it("escapes backslashes, pipes and angle brackets in table cells and prints markers inside them", () => {
+    const risky = { ...report, sections: [{ ...report.sections[1], risks: [{ ...(report.sections[1]?.risks?.[0] ?? ({} as never)), title: "a\\|b <b>", mitigation: "see [[P1]]" }] }] } as ReportRecord;
+    const out = renderReportMarkdown({ report: risky, question: "Q" });
+    expect(out).toContain("| a\\\\\\|b &lt;b> |");
+    expect(out).toContain("| see [post 0001] |");
+  });
+
   it("leaves unknown post markers as they are", () => {
     expect(withPrintedMarkers("x [[P99]] y", pack)).toBe("x [[P99]] y");
     expect(withPrintedMarkers("x [[P1]]", null)).toBe("x [[P1]]");

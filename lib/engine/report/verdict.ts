@@ -69,21 +69,41 @@ function withEvidenceCondition(inputs: VerdictInputs, conditions: readonly Verdi
 
 export type WriterVerdict = { readonly to: VerdictValue | null; readonly reason: string; readonly conditions: readonly VerdictCondition[]; readonly whatWouldChangeOurMind: readonly string[] };
 
-export function finalizeVerdict(input: { readonly inputs: VerdictInputs; readonly humanEvidenceAttached: boolean; readonly writer: WriterVerdict }): { verdict: Verdict; clamped: boolean } {
+const ANY_MARKER = /\s*\[\[([^\]\n]{0,20})\]\]/g;
+
+/** Unknown `[[…]]` markers removed from writer text (ENGINE §17.6 rule 2 for the verdict's own fields). */
+function keepKnownMarkers(text: string, known: ReadonlySet<string>): string {
+  return text.replace(ANY_MARKER, (m: string, ref: string) => (known.has(ref.trim()) ? m : "")).replace(/\s+/g, " ").trim();
+}
+
+/** With the pack's refs: only known markers count as a citation, and unknown ones leave the reason, conditions and change-mind lines. */
+function checkedWriter(writer: WriterVerdict, known: ReadonlySet<string> | undefined): WriterVerdict & { readonly cites: boolean } {
+  if (known === undefined) return { ...writer, cites: PACK_MARKER.test(writer.reason) };
+  const reason = keepKnownMarkers(writer.reason, known);
+  const conditions = writer.conditions.flatMap((c) => {
+    const text = keepKnownMarkers(c.text, known);
+    return text === "" ? [] : [{ ...c, text, evidenceRefs: c.evidenceRefs.filter((r) => known.has(r)) }];
+  });
+  const whatWouldChangeOurMind = writer.whatWouldChangeOurMind.map((t) => keepKnownMarkers(t, known)).filter((t) => t !== "");
+  return { to: writer.to, reason, conditions, whatWouldChangeOurMind, cites: PACK_MARKER.test(reason) };
+}
+
+/** `knownRefs`: the pack's post and narrative refs; an override must cite one of them (ENGINE §17.5). */
+export function finalizeVerdict(input: { readonly inputs: VerdictInputs; readonly humanEvidenceAttached: boolean; readonly writer: WriterVerdict; readonly knownRefs?: ReadonlySet<string> }): { verdict: Verdict; clamped: boolean } {
   const ruleValue = ruleVerdict(input.inputs);
   const ceiling = verdictCeiling({ humanEvidenceAttached: input.humanEvidenceAttached, openCompliance: input.inputs.openCompliance });
   const capped = rank(ruleValue) > rank(ceiling) ? ceiling : ruleValue;
-  const cites = PACK_MARKER.test(input.writer.reason);
-  const moved = applyOverride(capped, ceiling, cites ? input.writer.to : null);
-  const changeMind = [...input.writer.whatWouldChangeOurMind.map((t) => t.trim().slice(0, MAX_CHANGE_MIND_CHARS)).filter((t) => t !== ""), ...DEFAULT_CHANGE_MIND].slice(0, Math.max(2, Math.min(4, input.writer.whatWouldChangeOurMind.length)));
+  const writer = checkedWriter(input.writer, input.knownRefs);
+  const moved = applyOverride(capped, ceiling, writer.cites ? writer.to : null);
+  const changeMind = [...writer.whatWouldChangeOurMind.map((t) => t.trim().slice(0, MAX_CHANGE_MIND_CHARS)).filter((t) => t !== ""), ...DEFAULT_CHANGE_MIND].slice(0, Math.max(2, Math.min(4, writer.whatWouldChangeOurMind.length)));
   return {
     verdict: {
       value: moved.value, label: VERDICT_LABELS[moved.value], ruleValue, ceilingApplied: capped !== ruleValue,
-      override: moved.value === capped ? null : { from: capped, to: moved.value, reason: input.writer.reason.trim().slice(0, 400) },
-      evaluatedLetter: input.inputs.evaluatedLetter, evidenceGrade: "E4", conditions: ensureConditions(moved.value, withEvidenceCondition(input.inputs, input.writer.conditions), !input.humanEvidenceAttached),
+      override: moved.value === capped ? null : { from: capped, to: moved.value, reason: writer.reason.trim().slice(0, 400) },
+      evaluatedLetter: input.inputs.evaluatedLetter, evidenceGrade: "E4", conditions: ensureConditions(moved.value, withEvidenceCondition(input.inputs, writer.conditions), !input.humanEvidenceAttached),
       evidenceTable: evidenceTable(input.inputs), whatWouldChangeOurMind: changeMind,
     },
     // an uncited move is refused; it is reported as clamped so the audit logs it (ENGINE §17.5)
-    clamped: moved.clamped || (!cites && input.writer.to !== null && input.writer.to !== capped),
+    clamped: moved.clamped || (!writer.cites && writer.to !== null && writer.to !== capped),
   };
 }

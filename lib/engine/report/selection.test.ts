@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { VerdictInputsSchema } from "@/lib/engine/schemas";
 import { postRecord, roundMetrics } from "@/tests/helpers/records";
 
-import { packHash, selectPackPosts, verdictInputsFor } from "./selection";
+import { allocatePostQuotas, packHash, selectPackPosts, verdictInputsFor } from "./selection";
 
 const segment = (over: Partial<ReturnType<typeof roundMetrics>["bySegment"][string]>) => ({
   n: 4, awarenessRate: 1, sentimentMean: 0, intentMean: 0.1, negShare: 0, intentTop2Box: 0, posts: 1, deltaFromBaseline: { awarenessRate: 0, sentimentMean: 0, intentMean: 0 }, ...over,
@@ -51,5 +51,23 @@ describe("evidence-pack selection (ENGINE §17.1, §17.5)", () => {
     expect(packHash(a, ids(a))).toBe(packHash(b, ids(b)));
     expect(packHash(a, ids(a))).toMatch(/^[0-9a-f]{64}$/);
     expect(packHash({ ...a, extra: 1 }, ids(a))).not.toBe(packHash(a, ids(a)));
+  });
+});
+
+describe("evidence-pack post cap (ENGINE §17.1)", () => {
+  it("keeps narrative posts, then extremes, then each round's top posts when over the limit", () => {
+    const posts = Array.from({ length: 60 }, (_, i) => postRecord({ id: `c${i}`, seq: i, round: 1 + (i % 20), engagement: 1 + (i % 5), sentiment: i === 7 ? -1 : i === 8 ? 1 : 0 }));
+    const kept = selectPackPosts(posts, new Set(["c59", "c58"]), 5).map((p) => p.id);
+    expect(kept).toHaveLength(5);
+    expect(kept).toEqual(expect.arrayContaining(["c58", "c59", "c7", "c8"]));
+    expect(selectPackPosts(posts, new Set(), 0)).toEqual([]);
+    expect(selectPackPosts(posts, new Set(["c59"])).length).toBeGreaterThan(selectPackPosts(posts, new Set(["c59"]), 30).length);
+  });
+
+  it("splits the cap fairly: small needs first, the rest shared", () => {
+    expect(allocatePostQuotas([200, 10], 120)).toEqual([110, 10]);
+    expect(allocatePostQuotas([200, 200, 200], 120)).toEqual([40, 40, 40]);
+    expect(allocatePostQuotas([50, 30], 120)).toEqual([50, 30]);
+    expect(allocatePostQuotas([], 120)).toEqual([]);
   });
 });

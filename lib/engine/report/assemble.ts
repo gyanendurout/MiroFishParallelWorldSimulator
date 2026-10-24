@@ -9,6 +9,7 @@ import { domainEvent, stepResult, type DomainEvent, type EngineContext, type Eng
 import { must } from "../guards";
 import { quoteMatches, topUpQuotes, validateCitations, type CitablePost, type DroppedCitation } from "./citations";
 import { renderReportMarkdown } from "./markdown";
+import { checkStructuredFields } from "./structured-citations";
 import { reportProgress, writerSectionIds } from "./progress";
 import { methodologyBlock, SECTION_PROMPT_VERSION } from "./sections";
 import { renderPredictionsMd, SUMMARY_PROMPT_VERSION } from "./summary";
@@ -29,7 +30,7 @@ function deterministicSection(def: ReportSectionDef, pack: EvidencePack, report:
     "panel-sample": panel ? `Panel ${panel.ref}: n = ${panel.n}. Segments: ${pack.segments.map((s) => s.id).join(", ")}.` : "No panel was run.",
     concept: pack.groups.map((g) => `- ${g.letter} (${g.label}): ${Object.entries(g.variables).map(([k, v]) => `${k} = ${String(v)}`).join(", ") || "baseline"}`).join("\n"),
   };
-  return { id: def.id, title: def.title, status: "ok", attempts: (existing?.attempts ?? 0) + 1, bodyMd: (body[def.id] ?? "").slice(0, REPORT.maxBodyChars), charts: [], evidence: [] };
+  return { id: def.id, title: def.title, status: "ok", attempts: 1, bodyMd: (body[def.id] ?? "").slice(0, REPORT.maxBodyChars), charts: [], evidence: [] };
 }
 
 function orderedSections(report: ReportRecord, pack: EvidencePack, models: Models): ReportSection[] {
@@ -54,13 +55,14 @@ function withRequiredNotes(s: ReportSection, pack: EvidencePack): ReportSection 
 
 const citable = (pack: EvidencePack): CitablePost[] => pack.posts.map((p) => ({ ref: p.ref, postId: p.postId, content: p.content, engagement: p.engagement }));
 
-/** Rules 2–4: bodies validated, evidence[] entries re-checked against their post and de-duplicated. */
+/** Rules 2–4: bodies and short writer fields validated, evidence[] entries re-checked against their post and de-duplicated. */
 function checkSection(s: ReportSection, pack: EvidencePack): Checked {
   if (s.status !== "ok") return { section: s, kept: 0, dropped: [], quoted: [] };
   const v = validateCitations(s.bodyMd, citable(pack), pack.narratives);
+  const fields = checkStructuredFields(s, citable(pack), pack);
   const posts = new Map(pack.posts.map((p) => [p.ref, p]));
   const evidence = s.evidence.filter((e, i) => posts.get(e.ref)?.postId === e.postId && (e.quote === null || quoteMatches(e.quote, posts.get(e.ref)?.content ?? "")) && s.evidence.findIndex((x) => x.ref === e.ref && x.quote === e.quote) === i);
-  return { section: { ...s, bodyMd: v.bodyMd, evidence }, kept: v.kept, dropped: v.dropped, quoted: v.quotedRefs };
+  return { section: { ...fields.section, bodyMd: v.bodyMd, evidence }, kept: v.kept, dropped: [...v.dropped, ...fields.dropped], quoted: v.quotedRefs };
 }
 
 /** Rule 5: top up to 10 validated quotes in narratives / verbatims / narratives-and-risks (else another writer section the block fits in). */
@@ -86,12 +88,31 @@ function sectionEventFacts(events: readonly EventRow[], sections: readonly Repor
   const current = (e: EventRow): boolean => num(e.data?.attempt) === (attemptOf.get(str(e.data?.sectionId)) ?? -1);
   const drops = events.filter((e) => e.code === "report.chart_dropped" && current(e)).map((e) => ({ sectionId: str(e.data?.sectionId), chartId: str(e.data?.chartId), reason: str(e.data?.reason) }));
   const ms = new Map(events.filter((e) => e.code === "report.section_written" && current(e)).map((e) => [str(e.data?.sectionId), num(e.data?.ms)]));
-  return { drops, ms, clamped: events.some((e) => e.code === "report.verdict_clamped") };
+  // the latest summary step decides (a summary re-run after a partial retry replaces the earlier flag)
+  const summary = events.findLast((e) => e.code === "report.summary_written");
+  return { drops, ms, clamped: summary?.data?.clamped === true };
+}
+
+const EVENT_PAGE = 1000;
+const MAX_EVENT_PAGES = 20;
+
+/** Every job event of the report, oldest first, in pages (bounded). */
+async function reportEvents(ctx: EngineContext, reportId: string): Promise<EventRow[]> {
+  const rows: EventRow[] = [];
+  let afterSeq = 0;
+  for (let page = 0; page < MAX_EVENT_PAGES; page += 1) {
+    const batch = await ctx.repos.jobEvents.list({ refType: "report", refId: reportId, afterSeq, limit: EVENT_PAGE });
+    rows.push(...batch);
+    const last = batch.at(-1);
+    if (batch.length < EVENT_PAGE || !last) break;
+    afterSeq = last.seq;
+  }
+  return rows;
 }
 
 async function auditInputs(ctx: EngineContext, report: ReportRecord, sections: readonly ReportSection[]) {
   const [events, reportCost, sectionCosts] = await Promise.all([
-    ctx.repos.jobEvents.list({ refType: "report", refId: report.id, limit: 1000 }), ctx.repos.llmCalls.sumByRef({ refType: "report", refId: report.id }),
+    reportEvents(ctx, report.id), ctx.repos.llmCalls.sumByRef({ refType: "report", refId: report.id }),
     Promise.all(sections.map((s) => ctx.repos.llmCalls.sumByRef({ refType: "report", refId: report.id, stepPrefix: stepNames.section(s.id) }))),
   ]);
   return { ...sectionEventFacts(events, sections), reportUsd: reportCost.costUsd, sectionUsd: sectionCosts.map((c) => c.costUsd) };

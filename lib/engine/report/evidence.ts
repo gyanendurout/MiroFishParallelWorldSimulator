@@ -13,7 +13,7 @@ import { roundWindows, scheduleDays, simLabel } from "../rounds/schedule";
 import { USABLE_STATUSES } from "../runs/group-status";
 import { slugify } from "../text";
 import { reportProgress } from "./progress";
-import { packHash, selectPackPosts, verdictInputsFor, type ReplicaFinal } from "./selection";
+import { allocatePostQuotas, packHash, selectPackPosts, verdictInputsFor, type ReplicaFinal } from "./selection";
 
 type Letter = VariantLetter;
 const LETTERS: readonly Letter[] = ["A", "B", "C", "D"];
@@ -70,10 +70,13 @@ function packPost(g: GroupData, p: PostRecord, i: number): PackPost {
   };
 }
 
-/** ≤ 120 posts over all groups, in letter order (A first), each group's in (round, seq) order. */
+/** ≤ 120 posts over all groups (a fair quota each, trimmed by priority), in letter order (A first), each group's in (round, seq) order. */
 function packPosts(groups: readonly GroupData[], posts: ReadonlyMap<Letter, readonly PostRecord[]>, narratives: ReadonlyMap<Letter, readonly NarrativeRecord[]>): PackPost[] {
-  const rows = groups.flatMap((g) => selectPackPosts(posts.get(g.letter) ?? [], new Set((narratives.get(g.letter) ?? []).flatMap((n) => n.representativePostIds))).map((p) => ({ g, p })));
-  return rows.slice(0, REPORT.maxPackPosts).map(({ g, p }, i) => packPost(g, p, i));
+  const narrativeIds = (g: GroupData) => new Set((narratives.get(g.letter) ?? []).flatMap((n) => n.representativePostIds));
+  const full = groups.map((g) => selectPackPosts(posts.get(g.letter) ?? [], narrativeIds(g)));
+  const quotas = allocatePostQuotas(full.map((f) => f.length), REPORT.maxPackPosts);
+  const rows = groups.flatMap((g, i) => selectPackPosts(posts.get(g.letter) ?? [], narrativeIds(g), quotas[i] ?? 0).map((p) => ({ g, p })));
+  return rows.map(({ g, p }, i) => packPost(g, p, i));
 }
 
 function packNarratives(groups: readonly GroupData[], narratives: ReadonlyMap<Letter, readonly NarrativeRecord[]>, refOf: ReadonlyMap<string, string>): EvidencePack["narratives"] {
