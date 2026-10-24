@@ -29,11 +29,12 @@ function elasticities(ladder: readonly number[], demand: readonly number[]): num
 
 /** ENGINE §18.5; respondents with an unmapped rung are excluded and counted (D27; PanelResults.excluded holds the count). */
 export function computeGaborGranger(input: { readonly ladder: readonly number[]; readonly respondents: readonly GgRespondent[] }): { result: GgResult; excluded: number } {
-  const valid = input.respondents.flatMap((r) => (r.ratings.length === input.ladder.length && r.ratings.every((x) => x !== null) ? [{ ...r, ratings: r.ratings.filter((x): x is number => x !== null) }] : []));
+  const valid = input.respondents.flatMap((r) => (r.ratings.length === input.ladder.length && r.ratings.every((x) => x !== null && Number.isInteger(x) && x >= 1 && x <= 5) ? [{ ...r, ratings: r.ratings.filter((x): x is number => x !== null) }] : []));
   const values = valid.map((r) => ggValue(input.ladder, r.ratings));
   const demand = demandOf(input.ladder, values);
   const revenue = input.ladder.map((p, k) => p * (demand[k] ?? 0));
-  const best = values.length === 0 ? -1 : revenue.indexOf(Math.max(...revenue)); // ties: the lower price
+  const top = Math.max(0, ...revenue);
+  const best = top === 0 ? -1 : revenue.indexOf(top); // ties: the lower price; no revenue at any rung: null
   const segments = [...new Set(valid.map((r) => r.segmentId ?? "unknown"))].sort();
   const segmentValues = (seg: string): number[] => valid.filter((r) => (r.segmentId ?? "unknown") === seg).map((r) => ggValue(input.ladder, r.ratings));
   return {

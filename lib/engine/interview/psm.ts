@@ -1,8 +1,9 @@
 import type { PanelResults } from "@/lib/engine/schemas";
 
 import { PSM } from "../constants";
-import { quantile, shareOf } from "../math";
+import { quantile } from "../math";
 import type { Rng } from "../random";
+import { buildPsmCurves } from "./psm-curves";
 
 /** Phase 1's PsmResultSchema (PanelResults.psm). */
 export type PsmResult = NonNullable<PanelResults["psm"]>;
@@ -13,16 +14,8 @@ type CurveKey = Exclude<keyof Curve, "price">;
 
 export const isOrdered = (r: PsmRespondent): boolean => r.tooCheap <= r.bargain && r.bargain <= r.gettingExpensive && r.gettingExpensive <= r.tooExpensive;
 
-/** $1 grid from floor(min) to ceil(max) over all answers (GLOSSARY convention). */
-export function psmCurves(rs: readonly PsmRespondent[]): Curve[] {
-  if (rs.length === 0) return [];
-  const all = rs.flatMap((r) => [r.tooCheap, r.bargain, r.gettingExpensive, r.tooExpensive]);
-  const lo = Math.floor(Math.min(...all));
-  return Array.from({ length: Math.ceil(Math.max(...all)) - lo + 1 }, (_, i) => lo + i * PSM.gridStep).map((price) => ({
-    price, tooCheap: shareOf(rs, (r) => r.tooCheap >= price), bargain: shareOf(rs, (r) => r.bargain >= price),
-    gettingExpensive: shareOf(rs, (r) => r.gettingExpensive <= price), tooExpensive: shareOf(rs, (r) => r.tooExpensive <= price),
-  }));
-}
+/** $1 grid from floor(min) to ceil(max) over all answers (GLOSSARY convention); see `buildPsmCurves`. */
+export const psmCurves = (rs: readonly PsmRespondent[]): Curve[] => buildPsmCurves(rs);
 
 /** First step where d = f − g goes from > 0 to ≤ 0, x* = x_k + d_k / (d_k − d_{k+1}), rounded to $1; d_0 ≤ 0 → the first price (D27). */
 export function crossing(curves: readonly Curve[], falling: CurveKey, rising: CurveKey): number | null {
