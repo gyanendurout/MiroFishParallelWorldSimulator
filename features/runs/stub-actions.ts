@@ -59,3 +59,17 @@ export async function draftVariantAction(groupId: string): Promise<ApiResult<{ d
   void groupId;
   return new InternalError(NOT_READY, undefined, 503).toEnvelope();
 }
+
+const NOT_AVAILABLE = "Run controls aren’t available yet.";
+
+/** Contract stub for R17 (`cancelRunGroupAction`, Lane B T3.3). */
+export async function cancelRunGroupAction(groupId: string): Promise<ApiResult<{ cancelled: number }>> {
+  void groupId;
+  return new InternalError(NOT_AVAILABLE, undefined, 503).toEnvelope();
+}
+
+/** Contract stub for R18 (`resumeRunGroupAction`, Lane B T3.3). */
+export async function resumeRunGroupAction(groupId: string): Promise<ApiResult<{ resumed: readonly string[] }>> {
+  void groupId;
+  return new InternalError(NOT_AVAILABLE, undefined, 503).toEnvelope();
+}
