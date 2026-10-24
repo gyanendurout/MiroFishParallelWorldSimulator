@@ -1,5 +1,6 @@
 import { PlusIcon } from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -23,6 +24,8 @@ type DashboardProps = Readonly<{
   summaries: readonly ScenarioSummaryDto[];
   templates: readonly TemplateCardModel[];
   now: number;
+  /** Slot: the example strip needs another feature's actions, so app/ composes it (PD-35). */
+  examples?: ReactNode;
 }>;
 
 const REFRESH_MS = 3_000;
@@ -59,7 +62,7 @@ function ScenarioGrid({ cards }: { readonly cards: readonly ScenarioCardModel[] 
  * UI §6.1: kicker → serif line → readout stats → bento grid (the running or most recent scenario is featured) →
  * templates. Empty: one serif line, one sentence, New scenario, templates directly under it.
  */
-export function Dashboard({ summaries, templates, now }: DashboardProps) {
+export function Dashboard({ summaries, templates, now, examples }: DashboardProps) {
   const { featured, others } = orderDashboard(summaries);
   const cards = [featured, ...others].flatMap((summary) =>
     summary
@@ -90,6 +93,7 @@ export function Dashboard({ summaries, templates, now }: DashboardProps) {
       <div className={cards.length ? "mt-section" : undefined}>
         <TemplateGallery templates={templates} />
       </div>
+      {examples ? <div className="mt-section">{examples}</div> : null}
       <RefreshWhileRunning active={summaries.some(isScenarioRunning)} intervalMs={REFRESH_MS} />
     </div>
   );
