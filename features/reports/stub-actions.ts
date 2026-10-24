@@ -16,3 +16,13 @@ export async function createReportAction(input: {
   void input;
   return new InternalError(NOT_READY, undefined, 503).toEnvelope();
 }
+
+/** Contract stub for R25 (`retryReportAction`, Lane B T3.3). */
+export async function retryReportAction(
+  reportId: string,
+  sectionIds?: readonly string[],
+): Promise<ApiResult<{ report: { id: string } }>> {
+  void reportId;
+  void sectionIds;
+  return new InternalError("Retrying sections isn’t available yet.", undefined, 503).toEnvelope();
+}

@@ -221,3 +221,11 @@
 @media (forced-colors: active) {
   #pws-tex-neg path, #pws-tex-pos path { stroke: CanvasText; }
 }
+
+/* Phase 4 · T4.5.7 — print additions; §10 above already prints paper·light, hides [data-print="hide"] and appends citation ids */
+@media print {
+  [data-print="expand"] { display: block !important; }
+  main { max-width: none; padding-inline: 0; }
+  figure[data-chart] { box-shadow: none; }
+  sup a[data-cite] { color: var(--foreground); }
+}

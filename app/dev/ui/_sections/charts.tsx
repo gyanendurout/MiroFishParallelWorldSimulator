@@ -21,6 +21,7 @@ import {
   VARIANT_SERIES,
 } from "../_samples";
 import { BarChartsSpecimens } from "./charts-bars";
+import { LiftChartsSpecimens } from "./charts-lift";
 import { PriceChartsSpecimens } from "./charts-price";
 import { Specimen } from "./specimen";
 
@@ -227,6 +228,7 @@ export function ChartsSection() {
       <ChartStates />
       <BarChartsSpecimens />
       <PriceChartsSpecimens />
+      <LiftChartsSpecimens />
     </>
   );
 }
