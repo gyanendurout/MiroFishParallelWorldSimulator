@@ -51,6 +51,7 @@ const POST_CONTENT_COLUMNS = [
   "mentionsSubject",
   "brandMentions",
   "authorIntent",
+  "baseLikeCount",
 ] as const;
 
 /** Upsert on (world_id, run_id, seq) (ENGINE.md section 12.1); counters are left to the recount. */
@@ -179,14 +180,17 @@ function seedCopyColumns(runId: string) {
     rootPostId: sql<null>`null::uuid`.as("root_post_id"),
     quotedPostId: sql<null>`null::uuid`.as("quoted_post_id"),
     originPostId: template.id,
+    // One source of truth: a copy's synthetic likes are the template's like_count (ENGINE.md section 5.4).
+    baseLikeCount: sql<number>`${template.likeCount}::smallint`.as("base_like_count"),
     createdAt: sql<Date>`now()`.as("created_at"),
   };
 }
 
 /**
  * Copies the run's seed templates into the run (DATA_MODEL.md section 4.13) in one INSERT ... SELECT:
- * same seq, round 0, kind seed, counters and `base_like_count` copied, `origin_post_id` = the
- * template. Existing copies are kept (ON CONFLICT DO NOTHING), so a resumed `init` inserts nothing
+ * same seq, round 0, kind seed, counters copied, `base_like_count` = the template's `like_count`,
+ * `origin_post_id` = the template. Existing copies are kept (ON CONFLICT on `posts_origin_uq`
+ * (run_id, origin_post_id) DO NOTHING), so a resumed `init` inserts nothing
  * and keeps their recounted counters. Returns the number of copies inserted.
  */
 export async function materializeSeedPosts(db: Database, runId: string): Promise<number> {
@@ -206,7 +210,10 @@ export async function materializeSeedPosts(db: Database, runId: string): Promise
   const inserted = await db
     .insert(posts)
     .select(source)
-    .onConflictDoNothing({ target: [posts.worldId, posts.runId, posts.seq] })
+    .onConflictDoNothing({
+      target: [posts.runId, posts.originPostId],
+      where: sql`${posts.originPostId} is not null`,
+    })
     .returning({ id: posts.id });
   return inserted.length;
 }

@@ -81,6 +81,10 @@ export const posts = pgTable(
     index("posts_origin_idx")
       .on(t.originPostId)
       .where(sql`${t.originPostId} is not null`),
+    /** A template is copied at most once per run: the conflict arbiter of posts.materializeSeeds. */
+    uniqueIndex("posts_origin_uq")
+      .on(t.runId, t.originPostId)
+      .where(sql`${t.originPostId} is not null`),
     uniqueIndex("posts_event_uq")
       .on(t.runId, t.runEventId)
       .where(sql`${t.runEventId} is not null`),

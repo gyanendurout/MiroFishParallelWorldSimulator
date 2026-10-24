@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "posts_origin_uq" ON "posts" USING btree ("run_id","origin_post_id") WHERE "posts"."origin_post_id" is not null;

@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { createRepositories, type NewPostRecord, type Repositories } from "@/lib/db/repositories";
@@ -114,6 +115,48 @@ describe("seed post templates and their run copies (DATA_MODEL.md section 4.13)"
     // Assert
     expect(recounted).toMatchObject({ likeCount: 4, baseLikeCount: 4, engagement: 4 });
     expect(liked).toMatchObject({ likeCount: 5, baseLikeCount: 4, engagement: 5 });
+  });
+
+  it("takes a copy's base likes from the template's like_count (one source of truth)", async () => {
+    const { world, runs } = await makeRunFixture(t.db);
+    const runId = runs[0]?.id ?? "";
+    await repos.posts.upsertMany([template(world.id, 1, 3, { baseLikeCount: 0 })]);
+
+    await repos.posts.materializeSeeds(runId);
+    const [copy] = await repos.posts.list({ runId, limit: 1 });
+
+    expect(copy).toMatchObject({ likeCount: 3, baseLikeCount: 3 });
+  });
+
+  it("rewrites a template's base likes when the world build upserts it again", async () => {
+    const { world } = await makeRunFixture(t.db);
+    await repos.posts.upsertMany([template(world.id, 1, 2)]);
+
+    await repos.posts.upsertMany([template(world.id, 1, 5)]);
+    const [stored] = await repos.posts.listTemplates(world.id);
+
+    expect(stored?.baseLikeCount).toBe(5);
+  });
+
+  it("copies a template at most once per run: posts_origin_uq is the conflict arbiter", async () => {
+    // Arrange: a copy exists; the template's seq then changes, so the seq key no longer collides.
+    const { world, runs } = await makeRunFixture(t.db);
+    const runId = runs[0]?.id ?? "";
+    const [seed] = await repos.posts.upsertMany([template(world.id, 1, 1)]);
+    await repos.posts.materializeSeeds(runId);
+    await t.db.execute(sql`update posts set seq = 7 where id = ${seed?.id ?? ""}`);
+
+    // Act
+    const again = await repos.posts.materializeSeeds(runId);
+    const copies = await repos.posts.list({ runId, limit: 10 });
+
+    // Assert
+    expect([again, copies.map((p) => [p.seq, p.originPostId])]).toEqual([0, [[1, seed?.id]]]);
+    await expect(
+      repos.posts.upsertMany([
+        { ...template(world.id, 9, 0), runId, originPostId: seed?.id ?? "" },
+      ]),
+    ).rejects.toThrow();
   });
 
   it("refuses an unknown run, and an origin on anything but a run copy of a seed post", async () => {
