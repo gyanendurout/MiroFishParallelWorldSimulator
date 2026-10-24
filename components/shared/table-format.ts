@@ -23,11 +23,20 @@ const csvCell = (value: string | number): string => {
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 };
 
+/**
+ * The exported value of a cell: numeric columns export their raw number (the `sortKey` field) so spreadsheets get
+ * 0.27, not "27%"; display text stays on screen. Without a raw number the display text is exported.
+ */
+export function exportValue(column: TableColumn, row: TableRow): string | number {
+  const raw = column.numeric && column.sortKey ? row[column.sortKey] : undefined;
+  return typeof raw === "number" ? raw : (row[column.key] ?? "");
+}
+
 /** RFC 4180 CSV: quoted cells where needed, CRLF row ends, UTF-8 BOM, formula-like text neutralised. */
 export function toCsv(columns: readonly TableColumn[], rows: readonly TableRow[]): string {
   const lines = [
     columns.map((column) => csvCell(column.label)),
-    ...rows.map((row) => columns.map((column) => csvCell(row[column.key] ?? ""))),
+    ...rows.map((row) => columns.map((column) => csvCell(exportValue(column, row)))),
   ];
   return `${BOM}${lines.map((cells) => cells.join(",")).join("\r\n")}\r\n`;
 }
@@ -45,7 +54,7 @@ export function toMarkdownTable(
   const header = `| ${columns.map((column) => mdCell(column.label)).join(" | ")} |`;
   const divider = `| ${columns.map(() => "---").join(" | ")} |`;
   const body = rows.map(
-    (row) => `| ${columns.map((column) => mdCell(row[column.key] ?? "")).join(" | ")} |`,
+    (row) => `| ${columns.map((column) => mdCell(exportValue(column, row))).join(" | ")} |`,
   );
   return `${[header, divider, ...body].join("\n")}\n`;
 }

@@ -59,6 +59,8 @@ export default defineConfig({
       PGLITE_DIR: process.env.PGLITE_DIR?.trim() || "memory://",
       // Pinned so .env.local or the shell cannot make the server and the specs disagree.
       NEXT_PUBLIC_APP_NAME: DEFAULT_APP_NAME,
+      // The /dev/ui gallery specs run against `next start` in CI too (lib/config/app.ts).
+      ENABLE_DEV_UI: "1",
     },
   },
 });

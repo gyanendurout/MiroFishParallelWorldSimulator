@@ -2,9 +2,9 @@
 
 import { ChartFigure } from "@/components/charts/chart-figure";
 import { DemandCurveChart } from "@/components/charts/demand-curve-chart";
-import { revenueRows } from "@/components/charts/price-model";
+import { demandTable, psmTable, revenueRows } from "@/components/charts/price-model";
 import { PSM_LINES, PsmChart } from "@/components/charts/psm-chart";
-import { formatPercent, formatPrice } from "@/lib/utils/format";
+import { formatPrice } from "@/lib/utils/format";
 
 import {
   GG_DEMAND,
@@ -27,28 +27,7 @@ function PsmSpecimen() {
     color: line.color,
     mark: "line" as const,
   }));
-  const table = {
-    caption: "Price sensitivity curves",
-    columns: [
-      { key: "price", label: "Price", sortKey: "price__sort" },
-      ...PSM_LINES.map((line) => ({
-        key: line.key,
-        label: line.label,
-        numeric: true,
-        sortKey: `${line.key}__sort`,
-      })),
-    ],
-    rows: PSM_CURVES.map((curve) => ({
-      price: formatPrice(curve.price),
-      price__sort: curve.price,
-      ...Object.fromEntries(
-        PSM_LINES.flatMap((line) => [
-          [line.key, formatPercent(curve[line.key])],
-          [`${line.key}__sort`, curve[line.key]],
-        ]),
-      ),
-    })),
-  };
+  const table = psmTable(PSM_CURVES, PSM_POINTS);
   const { pmc, opp, ipp, pme } = PSM_POINTS;
   return (
     <Specimen
@@ -82,21 +61,7 @@ function PsmSpecimen() {
 
 function GaborGrangerSpecimen() {
   const rows = revenueRows(GG_LADDER, GG_DEMAND, GG_PEAK);
-  const table = {
-    caption: "Gabor-Granger ladder",
-    columns: [
-      { key: "price", label: "Price", sortKey: "price__sort" },
-      { key: "demand", label: "Would buy", numeric: true, sortKey: "demand__sort" },
-      { key: "revenue", label: "Revenue index", numeric: true },
-    ],
-    rows: rows.map((row) => ({
-      price: formatPrice(row.price),
-      price__sort: row.price,
-      demand: formatPercent(row.demand),
-      demand__sort: row.demand,
-      revenue: row.revenue,
-    })),
-  };
+  const table = demandTable(rows);
   return (
     <Specimen
       name="Gabor-Granger"

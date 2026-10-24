@@ -394,7 +394,13 @@ describe(".env.example", () => {
 
 describe("test environment (tests/setup/env.ts)", () => {
   /** Read by lib/config besides the schema: the Vercel guards, runtime.ts and app.ts. */
-  const PLATFORM_NAMES = ["NODE_ENV", "VERCEL", "VERCEL_ENV", "NEXT_PUBLIC_APP_NAME"];
+  const PLATFORM_NAMES = [
+    "NODE_ENV",
+    "VERCEL",
+    "VERCEL_ENV",
+    "NEXT_PUBLIC_APP_NAME",
+    "ENABLE_DEV_UI",
+  ];
 
   it("blanks or pins every variable lib/config reads, so the shell never leaks into tests", () => {
     const uncovered = [...ENV_KEYS, ...PLATFORM_NAMES].filter((name) => !(name in TEST_ENV));

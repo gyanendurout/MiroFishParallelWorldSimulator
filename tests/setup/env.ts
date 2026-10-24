@@ -14,6 +14,7 @@ const BLANKED_KEYS = [
   ...["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"],
   ...["AI_MODEL_AGENT", "AI_MODEL_ANALYST", "AI_MODEL_WRITER", "AI_MODEL_PRICES_JSON"],
   ...["LOG_PROMPTS", "USE_FIXTURES", "ACCESS_CODE", "VERCEL", "VERCEL_ENV", "NEXT_PUBLIC_APP_NAME"],
+  ...["ENABLE_DEV_UI"],
 ];
 
 /** Zero-setup drivers, plus a fixed log level and mode whatever the shell says. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { markerLabelPosition, psmMarkers, revenueRows } from "./price-model";
+import { demandTable, markerLabelPosition, psmMarkers, psmTable, revenueRows } from "./price-model";
 
 const CURVES = [100, 200, 300].map((price) => ({
   price,
@@ -54,5 +54,57 @@ describe("markerLabelPosition (marker labels stay inside the plot)", () => {
 
   it("puts a marker near 100% label below it, inside the plot", () => {
     expect(markerLabelPosition(0, 0.97)).toBe("bottom");
+  });
+});
+
+describe("psmTable (table twin with the four points and the acceptable range)", () => {
+  it("interleaves the computed points with the curve rows and ends with the range", () => {
+    const table = psmTable(CURVES, { pmc: 150, opp: 200, ipp: null, pme: 250 });
+
+    expect(table.rows.map((row) => [row.price, row.point])).toEqual([
+      ["$100", ""],
+      ["$150", "PMC · point of marginal cheapness"],
+      ["$200", ""],
+      ["$200", "OPP · optimal price point"],
+      ["$250", "PME · point of marginal expensiveness"],
+      ["$300", ""],
+      ["$150–$250", "Acceptable range (PMC–PME)"],
+    ]);
+    expect(table.rows[1]).toMatchObject({
+      tooCheap: "75%",
+      tooCheap__sort: 0.75,
+      price__sort: 150,
+    });
+    expect(table.columns.find((column) => column.key === "price")?.numeric).toBe(true);
+  });
+
+  it("omits the range when PMC or PME is missing", () => {
+    const table = psmTable(CURVES, { pmc: null, opp: 200, ipp: null, pme: 250 });
+
+    expect(table.rows.some((row) => row.point === "Acceptable range (PMC–PME)")).toBe(false);
+  });
+});
+
+describe("demandTable (Gabor-Granger table twin)", () => {
+  it("lists demand, revenue index and a Peak column with raw values for export", () => {
+    const table = demandTable(revenueRows([100, 200], [0.6, 0.5], 200));
+
+    expect(table.columns.map((column) => column.label)).toEqual([
+      "Price",
+      "Would buy",
+      "Revenue index",
+      "Peak",
+    ]);
+    expect(table.rows).toEqual([
+      { price: "$100", price__sort: 100, demand: "60%", demand__sort: 0.6, revenue: 60, peak: "" },
+      {
+        price: "$200",
+        price__sort: 200,
+        demand: "50%",
+        demand__sort: 0.5,
+        revenue: 100,
+        peak: "Peak",
+      },
+    ]);
   });
 });

@@ -63,3 +63,28 @@ describe("toMarkdownTable (UI §11.4 [Markdown] copy)", () => {
     expect(md).toBe("| Metric | Median |\n| --- | --- |\n| A \\| B | 1 2 |\n");
   });
 });
+
+describe("raw numbers in exports (display strings stay on screen)", () => {
+  const columns: readonly TableColumn[] = [
+    { key: "segment", label: "Segment", sortKey: "segment__sort" },
+    { key: "share", label: "Share", numeric: true, sortKey: "share__sort" },
+    { key: "n", label: "n", numeric: true },
+  ];
+  const rows = [{ segment: "Club", segment__sort: "club", share: "27%", share__sort: 0.27, n: 20 }];
+
+  it("writes the raw value of numeric columns to CSV", () => {
+    expect(toCsv(columns, rows)).toBe("﻿Segment,Share,n\r\nClub,0.27,20\r\n");
+  });
+
+  it("writes the raw value of numeric columns to Markdown", () => {
+    expect(toMarkdownTable(columns, rows)).toBe(
+      "| Segment | Share | n |\n| --- | --- | --- |\n| Club | 0.27 | 20 |\n",
+    );
+  });
+
+  it("keeps the display text when a numeric column has no raw number", () => {
+    expect(toCsv(columns, [{ segment: "All", share: "—", n: 3 }])).toBe(
+      "﻿Segment,Share,n\r\nAll,—,3\r\n",
+    );
+  });
+});

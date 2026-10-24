@@ -24,6 +24,7 @@ import type { EndLabelSpec } from "./label-layout";
 import { seqColor, VIZ } from "./palette";
 import {
   markerLabelPosition,
+  PSM_CURVE_LABELS,
   psmMarkers,
   type PsmCurvePoint,
   type PsmMarker,
@@ -31,12 +32,11 @@ import {
 } from "./price-model";
 
 /** PD-19: ordinal world ramp, light → dark from too cheap to too expensive; end labels always on (relief rule). */
-export const PSM_LINES = [
-  { key: "tooCheap", label: "Too cheap", color: seqColor(3) },
-  { key: "bargain", label: "Bargain", color: seqColor(4) },
-  { key: "gettingExpensive", label: "Getting expensive", color: seqColor(6) },
-  { key: "tooExpensive", label: "Too expensive", color: seqColor(7) },
-] as const;
+const PSM_STEPS = [3, 4, 6, 7] as const;
+export const PSM_LINES = PSM_CURVE_LABELS.map((curve, index) => ({
+  ...curve,
+  color: seqColor(PSM_STEPS[index] ?? PSM_STEPS[0]),
+}));
 
 const AXIS_TICK = { fill: "var(--muted-foreground)", fontSize: 12 };
 const SHARE_TICKS = [0, 0.25, 0.5, 0.75, 1];

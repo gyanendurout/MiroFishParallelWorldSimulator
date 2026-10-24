@@ -32,6 +32,7 @@ import { VIZ } from "./palette";
 import {
   endLabelMargin,
   endLabelSpecs,
+  labelledSeries,
   zeroLabelSide,
   type TrajectorySeries,
 } from "./trajectory-model";
@@ -50,10 +51,11 @@ export type TrajectoryChartProps = Readonly<{
   bands?: "auto" | "none";
   zeroBaseline?: boolean;
   showReplicas?: boolean;
+  /** Fixed value domain: live views pass the metric's full range so the y axis never rescales mid-run. */
+  domain?: readonly [number, number];
 }>;
 
 const AXIS_TICK = { fill: "var(--muted-foreground)", fontSize: 12 };
-const MAX_LABELLED_SERIES = 4;
 const COMPACT_BELOW_PX = 480; // narrower plots keep their end labels inside the plot
 const UNLABELLED_RIGHT_MARGIN = 16;
 const Y_AXIS_WIDTH = 44;
@@ -214,6 +216,7 @@ type AxesInput = Readonly<{
   values: readonly number[];
   xDomain: readonly [number, number];
   xTicks: readonly Tick[];
+  fixedDomain?: readonly [number, number];
 }>;
 
 /** Every median and band edge, for units whose domain follows the data (usd, count, index). */
@@ -231,8 +234,8 @@ function seriesValues(series: readonly TrajectorySeries[]): number[] {
  * clean value ticks without a y rule. Before any data exists Recharts drops a y domain it cannot merge with data, so
  * allowDataOverflow forces it then; with data it stays off, because it clips lines and edge dots to the plot.
  */
-function renderAxes({ unit, values, xDomain, xTicks }: AxesInput) {
-  const domain = valueDomain(unit, values);
+function renderAxes({ unit, values, xDomain, xTicks, fixedDomain }: AxesInput) {
+  const domain = fixedDomain ?? valueDomain(unit, values);
   return [
     <CartesianGrid key="grid" vertical={false} stroke={VIZ.grid} />,
     <XAxis
@@ -271,8 +274,9 @@ export function TrajectoryChart(props: TrajectoryChartProps) {
   const merged = mergeSeriesRows(series);
   // With no data Recharts draws no axes; two empty rows at the domain ends keep the real axes (UI §7.3 empty state).
   const rows = merged.length > 0 ? merged : [{ x: props.xDomain[0] }, { x: props.xDomain[1] }];
-  const labelled = series.length <= MAX_LABELLED_SERIES;
-  const right = labelled && !compact ? endLabelMargin(series, unit) : UNLABELLED_RIGHT_MARGIN;
+  const labelled = labelledSeries(series);
+  const hasLabels = labelled.length > 0;
+  const right = hasLabels && !compact ? endLabelMargin(labelled, unit) : UNLABELLED_RIGHT_MARGIN;
   const plotWidth = Math.max(0, width - Y_AXIS_WIDTH - right);
   const xTicks = thinTicksToFit(props.xTicks, props.xDomain, plotWidth, MIN_TICK_GAP_PX);
   return (
@@ -288,6 +292,7 @@ export function TrajectoryChart(props: TrajectoryChartProps) {
             values: seriesValues(series),
             xDomain: props.xDomain,
             xTicks,
+            fixedDomain: props.domain,
           })}
           {renderOverlays({
             series,
@@ -298,9 +303,9 @@ export function TrajectoryChart(props: TrajectoryChartProps) {
           {renderBands(series, bands)}
           {props.showReplicas ? renderReplicaLines(series) : null}
           {renderLines(series, animate)}
-          {labelled ? (
+          {hasLabels ? (
             <EndLabels
-              labels={endLabelSpecs(series, unit)}
+              labels={endLabelSpecs(labelled, unit)}
               placement={compact ? "inside" : "margin"}
             />
           ) : null}

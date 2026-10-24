@@ -1,5 +1,3 @@
-"use client";
-
 // Re-themed per docs/UI_DESIGN_SYSTEM.md §5.0 (phase 4 plan T4.1.5).
 import type * as React from "react";
 
