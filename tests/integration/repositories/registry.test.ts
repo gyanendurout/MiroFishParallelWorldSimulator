@@ -30,6 +30,11 @@ const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
     "update",
     "transition",
     "remove",
+    "lockForUpdate",
+    "summaryOf",
+    "listStats",
+    "activeJobCount",
+    "rowCounts",
   ],
   seeds: ["insert", "insertChecked", "findById", "listByScenario", "remove", "markExtracted"],
   knowledge: [
@@ -122,10 +127,10 @@ const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
     "transition",
   ],
   llmCalls: ["insertMany", "sumByRun", "lastOutcomes", "listByRun", "costsByRun", "sumByRef"],
-  jobEvents: ["append", "appendStatus", "list", "listByRun"],
+  jobEvents: ["append", "appendStatus", "countStatus", "list", "listByRun"],
   health: ["check"],
 };
-const REGISTRY_METHOD_COUNT = 113;
+const REGISTRY_METHOD_COUNT = 119;
 
 describe("repository registry (ARCHITECTURE.md section 7.3)", () => {
   let t: TestDatabase;

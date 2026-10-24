@@ -13,6 +13,7 @@ import * as rounds from "./rounds";
 import * as runData from "./run-data";
 import * as runGroups from "./run-groups";
 import * as runs from "./runs";
+import * as scenarioStats from "./scenario-stats";
 import * as scenarios from "./scenarios";
 import * as seeds from "./seed-documents";
 import * as staging from "./staging";
@@ -36,6 +37,11 @@ const REGISTRY = {
     update: scenarios.updateScenario,
     transition: scenarios.transitionScenario,
     remove: scenarios.deleteScenario,
+    lockForUpdate: scenarios.lockScenario,
+    summaryOf: scenarioStats.scenarioSummary,
+    listStats: scenarioStats.scenarioListStats,
+    activeJobCount: scenarioStats.activeJobCount,
+    rowCounts: scenarioStats.scenarioRowCounts,
   },
   seeds: {
     insert: seeds.insertSeed,
@@ -170,6 +176,7 @@ const REGISTRY = {
   jobEvents: {
     append: jobEvents.appendJobEvent,
     appendStatus: jobEvents.appendStatusChange,
+    countStatus: jobEvents.countStatusChanges,
     list: jobEvents.listJobEvents,
     listByRun: jobEvents.listJobEventsByRun,
   },
@@ -227,7 +234,9 @@ export type * from "./rounds";
 export type * from "./run-data";
 export type * from "./run-groups";
 export type * from "./runs";
+export type * from "./scenario-stats";
 export type * from "./scenarios";
 export type * from "./seed-documents";
 export type * from "./staging";
 export type * from "./worlds";
+export { createOnce, isUniqueViolation, requireRow } from "./create-once";
