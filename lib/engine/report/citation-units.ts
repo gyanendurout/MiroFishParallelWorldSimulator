@@ -14,8 +14,11 @@ const PARAGRAPH_BREAK = /\n[ \t]*\n/;
 const BLOCKQUOTE_JOIN = /\n[ \t]*>?[ \t]*/g;
 const STUB_LINE = /^\s*(?:[-*+]|\d+\.|>)\s*$/;
 export const MARKER = /\[\[([^\]\n]{0,20})\]\]/g;
-/** Quote characters left after verified spans are removed: any one of them in a cited paragraph fails closed. */
-export const RESIDUAL_QUOTE = /["“”«»]|(?<![\p{L}\p{N}])['‘’]|['‘’](?![\p{L}\p{N}])/u;
+/**
+ * Quote characters left after verified spans are removed: any one of them in a cited paragraph fails closed.
+ * A single quote counts only when it opens a word, so apostrophes (it's) and plural possessives (players') stay.
+ */
+export const RESIDUAL_QUOTE = /["“”«»]|(?<![\p{L}\p{N}])['‘’](?=[\p{L}\p{N}])/u;
 
 export function findQuoteSpans(text: string): QuoteSpan[] {
   return [...text.matchAll(QUOTE_SPAN)].map((m) => {

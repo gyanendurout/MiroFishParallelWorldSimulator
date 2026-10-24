@@ -59,6 +59,7 @@ describe("citations (ENGINE §17.6)", () => {
     expect(list.bodyMd).toBe(['- Good: "it beats my old paddle" [[P2]]', "- Plain point."].join("\n"));
     expect(validateCitations('"the grit" [[P1]]', posts, narratives)).toMatchObject({ kept: 0, dropped: [] });
     expect(quoteMatches("the … grit … cracked", posts[0]?.content ?? "")).toBe(false);
+    expect(validateCitations("The pros' choice is solid. Players’ views split. [[P1]]", posts, narratives)).toMatchObject({ bodyMd: "The pros' choice is solid. Players’ views split. [[P1]]", dropped: [] });
     expect(validateCitations("Paragraph one.\n\nParagraph two, it’s plain [[N1]].", posts, narratives).bodyMd).toBe("Paragraph one.\n\nParagraph two, it’s plain [[N1]].");
   });
 
