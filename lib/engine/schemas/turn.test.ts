@@ -332,3 +332,55 @@ describe("Forum thread titles (addendum G12)", () => {
     ).toBe(false);
   });
 });
+
+describe("follow-only shown items (thread replies, plan decision D15)", () => {
+  const replyAuthor = "0192f1b4-0000-7000-8000-000000000003";
+  const withReply: AgentTurnContext = {
+    ...ctx,
+    shown: [
+      ...ctx.shown,
+      {
+        ref: "T1-r1",
+        postId: "0192f1b4-0000-7000-8000-0000000000a4",
+        authorAgentId: replyAuthor,
+        authorHandle: "@ann_3",
+        platform: "forum",
+        community: "gear-talk",
+        followOnly: true,
+      },
+    ],
+  };
+
+  it("lets the agent follow a thread reply's author but never like, reply to or quote the reply", () => {
+    const result = normalizeAgentTurn(
+      turn([
+        action({ type: "follow", target: "@ann_3" }),
+        action({ type: "like", target: "T1-r1" }),
+        action({ type: "reply", target: "T1-r1", content: "Agreed" }),
+      ]),
+      withReply,
+    );
+
+    expect(result.turn.actions).toEqual([{ type: "follow", targetId: replyAuthor }]);
+    expect(result.dropped).toEqual([
+      { type: "like", reason: "invalid_target" },
+      { type: "reply", reason: "invalid_target" },
+    ]);
+  });
+});
+
+describe("duplicate reshares (ENGINE §9.3 rule 3)", () => {
+  it("drops a second repost or quote of the same target in one turn, keeps one of each type", () => {
+    const result = normalizeAgentTurn(
+      turn([
+        action({ type: "repost", target: "P1", content: "" }),
+        action({ type: "repost", target: "P1", content: "" }),
+        action({ type: "quote", target: "P1", content: "Look at this" }),
+      ]),
+      ctx,
+    );
+
+    expect(result.turn.actions.map((a) => a.type)).toEqual(["repost", "quote"]);
+    expect(result.dropped).toEqual([{ type: "repost", reason: "duplicate" }]);
+  });
+});

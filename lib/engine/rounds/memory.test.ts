@@ -49,14 +49,9 @@ describe("memory (ENGINE §11)", () => {
     });
     expect(memory.exposures).toHaveLength(6);
     expect(memory.exposures[0]).toMatch(/^@x: content of p11/);
-    expect(memory.exposures.map((g) => g.split(" ")[3])).toEqual([
-      "p11",
-      "p12",
-      "p9",
-      "p10",
-      "p7",
-      "p8",
-    ]);
+    const gistOf = (id: string): string =>
+      `@x: ${`content of ${id} `.repeat(20).trim().slice(0, 100)}`;
+    expect(memory.exposures).toEqual(["p11", "p12", "p9", "p10", "p7", "p8"].map(gistOf));
     expect(Array.from(memory.exposures[0] ?? "").length).toBeLessThanOrEqual(4 + 100);
     expect(memory.ownActions).toHaveLength(3);
     expect(memory.ownActions[0]).toMatch(/^You posted: "content of m5/);

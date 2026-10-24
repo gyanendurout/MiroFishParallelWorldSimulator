@@ -131,6 +131,8 @@ export interface ShownItem {
   readonly authorHandle: string | null;
   readonly platform: Platform;
   readonly community: string | null;
+  /** A reply shown inside a thread: its author may be followed, the reply itself is context only (D15). */
+  readonly followOnly?: boolean;
 }
 export interface AgentTurnContext {
   readonly selfAgentId: string;
@@ -163,6 +165,7 @@ interface Acc {
   readonly dropped: readonly Drop[];
   readonly likes: ReadonlySet<string>;
   readonly follows: ReadonlySet<string>;
+  /** `type:postId` of this turn's replies, reposts and quotes (one of each type per target). */
   readonly replies: ReadonlySet<string>;
 }
 const EMPTY_ACC: Acc = {
@@ -179,13 +182,21 @@ const dropAs = (acc: Acc, type: string, reason: Drop["reason"]): Acc => ({
   dropped: [...acc.dropped, { type, reason }],
 });
 
-const findShown = (ctx: AgentTurnContext, target: string | null): ShownItem | undefined =>
-  ctx.shown.find((item) => item.ref.toLowerCase() === (target ?? "").trim().toLowerCase());
+const byRef = (items: readonly ShownItem[], target: string | null): ShownItem | undefined =>
+  items.find((item) => item.ref.toLowerCase() === (target ?? "").trim().toLowerCase());
 
+/** Targets of likes, replies, reposts and quotes: shown items that are not context-only. */
+const findShown = (ctx: AgentTurnContext, target: string | null): ShownItem | undefined =>
+  byRef(
+    ctx.shown.filter((item) => item.followOnly !== true),
+    target,
+  );
+
+/** Follows may name the author of any shown item, thread replies included (rule 4). */
 function resolveFollow(raw: RawAction, ctx: AgentTurnContext): string | null {
   const handle = (raw.target ?? "").trim().toLowerCase();
   const byHandle = ctx.shown.find((item) => item.authorHandle?.toLowerCase() === handle);
-  return (byHandle ?? findShown(ctx, raw.target))?.authorAgentId ?? null;
+  return (byHandle ?? byRef(ctx.shown, raw.target))?.authorAgentId ?? null;
 }
 
 /** Rules 2-4 for likes and follows: listed targets only, never oneself, never twice. */
@@ -244,8 +255,8 @@ function contentStep(raw: RawAction, ctx: AgentTurnContext, acc: Acc, state: Tur
   if (target && target.authorAgentId === ctx.selfAgentId) return dropAs(acc, kind, "self_target");
   // The Forum has no reshares: reposts and quotes of a Forum post become replies.
   const type = target && target.platform === "forum" ? "reply" : kind;
-  if (type === "reply" && target && acc.replies.has(target.postId))
-    return dropAs(acc, type, "duplicate");
+  const targetKey = target ? `${type}:${target.postId}` : null;
+  if (targetKey !== null && acc.replies.has(targetKey)) return dropAs(acc, type, "duplicate");
   const place = target
     ? { platform: target.platform, community: target.community ?? undefined }
     : placePost(raw, ctx);
@@ -266,7 +277,7 @@ function contentStep(raw: RawAction, ctx: AgentTurnContext, acc: Acc, state: Tur
     topics: slugList(raw.topics, 5),
     mentionsSubject: raw.mentionsSubject === true || containsTerm(content, ctx.subjectTerms),
   };
-  const replies = type === "reply" && target ? plus(acc.replies, target.postId) : acc.replies;
+  const replies = targetKey === null ? acc.replies : plus(acc.replies, targetKey);
   return { ...acc, actions: [...acc.actions, action], replies };
 }
 

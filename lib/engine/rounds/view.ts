@@ -297,6 +297,32 @@ function promptItem(
   };
 }
 
+function shownItem(input: ViewInput, { post: p, ref }: Entry, followOnly: boolean): ShownItem {
+  return {
+    ref,
+    postId: p.id,
+    authorAgentId: p.authorAgentId,
+    authorHandle: p.authorAgentId === null ? null : handleFor(input.agents, p),
+    platform: p.platform,
+    community: p.communitySlug,
+    ...(followOnly ? { followOnly } : {}),
+  };
+}
+
+/** Replies shown inside threads ("T1-r1"): their authors can be followed, the replies are context only (D15). */
+function threadReplyEntries(
+  input: ViewInput,
+  entries: readonly Entry[],
+  threadOf: ReadonlyMap<string, ShownThread>,
+): Entry[] {
+  return entries.flatMap((e) =>
+    (threadOf.get(e.post.id)?.replies ?? []).flatMap((r, k) => {
+      const post = input.posts.get(r.id);
+      return post === undefined ? [] : [{ post, ref: `${e.ref}-r${k + 1}` }];
+    }),
+  );
+}
+
 /** One agent's turn view: prompt items (P/T), replies to it (R1–R2), the normaliser's shown items and apply targets. */
 export function buildTurnView(input: ViewInput): TurnView {
   const threadOf = new Map(input.exposure.threads.map((t) => [t.root.id, t]));
@@ -314,14 +340,10 @@ export function buildTurnView(input: ViewInput): TurnView {
       text: p.content,
       sentiment: p.sentiment,
     })),
-    shown: all.map(({ post: p, ref }) => ({
-      ref,
-      postId: p.id,
-      authorAgentId: p.authorAgentId,
-      authorHandle: p.authorAgentId === null ? null : handleFor(input.agents, p),
-      platform: p.platform,
-      community: p.communitySlug,
-    })),
+    shown: [
+      ...all.map((e) => shownItem(input, e, false)),
+      ...threadReplyEntries(input, entries, threadOf).map((e) => shownItem(input, e, true)),
+    ],
     targets: new Map(all.map(({ post }) => [post.id, applyTarget(post)])),
   };
 }

@@ -264,6 +264,15 @@ describe("turn view (ENGINE §8–§9, plan decisions D15–D16)", () => {
       ["P2", "f2", "@cara9"],
       ["R1", "s1", "@cara9"],
       ["R2", "r1", "@ben7"],
+      ["T1-r1", "t1r", "@cara9"],
+    ]);
+    expect(view.shown.map((s) => s.followOnly === true)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
     ]);
     expect(view.shown[1]).toMatchObject({
       platform: "forum",

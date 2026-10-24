@@ -120,7 +120,7 @@ export function scoreCandidates(
   clock: RankClock,
 ): ScoredPost[] {
   const raw = candidates.map((p) => Math.log1p(engagementOf(p.counts)) * p.authorWeight);
-  const best = Math.max(0, ...raw);
+  const best = raw.reduce((m, x) => Math.max(m, x), 0);
   const w = FEED.weights;
   return candidates.map((p, i) => {
     const recency = 0.5 ** (ageHours(p, clock.nowMinute) / clock.halfLifeHours);

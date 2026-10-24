@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { AgentTurn } from "@/lib/engine/schemas";
+import { InternalError } from "@/lib/utils/errors";
 
 import {
   agentPostSeq,
@@ -280,6 +281,31 @@ describe("action application (ENGINE §12)", () => {
     expect(forumHotScores({ posts, counts, ids: ["s", "p", "l", "r"] })).toEqual([
       { id: "p", hotScore: hotScore(0, 1, 600) },
     ]);
+  });
+
+  it("refuses a reply or reshare whose target is not among the turn's targets", () => {
+    const stray: AgentTurn = {
+      ...turn,
+      actions: [
+        {
+          type: "reply",
+          platform: "feed",
+          targetPostId: "unknown",
+          content: "Hm",
+          sentiment: 0,
+          topics: [],
+          mentionsSubject: false,
+        },
+      ],
+    };
+    expect(() => applyTurn({ ...input, turn: stray })).toThrow(InternalError);
+  });
+
+  it("recounts posts shown this round even when they are old and untouched (exposure_count)", () => {
+    const posts = [post({ id: "old", simMinute: 0 }), post({ id: "older", simMinute: 0 })];
+    expect(
+      recountScope({ posts, reactions: [], round: 9, nowMinute: 5040, shownIds: ["old"] }),
+    ).toEqual(["old"]);
   });
 
   it("recounts idempotently: the same rows give the same counts twice", () => {

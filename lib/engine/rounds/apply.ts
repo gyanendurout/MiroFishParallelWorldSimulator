@@ -1,6 +1,7 @@
 // lib/engine/rounds/apply.ts — turn actions → rows, run engagement counts, recount scope (ENGINE §12)
 import type { NewFollowRecord, NewPostRecord, NewReactionRecord } from "@/lib/db/repositories";
 import type { AgentTurn, ContentAction } from "@/lib/engine/schemas";
+import { InternalError } from "@/lib/utils/errors";
 
 import { FEED } from "../constants";
 import { createRng, streamKey } from "../random";
@@ -97,6 +98,9 @@ function contentRow(
   simMinute: number,
 ): NewPostRecord {
   const target = a.targetPostId ? input.targets.get(a.targetPostId) : undefined;
+  // The normaliser only lets shown items through, and the view lists every one of them.
+  if (a.targetPostId && !target)
+    throw new InternalError("An action targets a post the turn did not show.");
   const isReply = a.type === "reply";
   const isReshare = a.type === "repost" || a.type === "quote";
   return {
@@ -205,16 +209,19 @@ export function countEngagement(input: {
   return counts;
 }
 
-/** ENGINE §12.3: posts created within 72 simulated hours or touched this round (replied, reshared, liked); seed copies are run rows too. */
+/** ENGINE §12.3: posts created within 72 simulated hours or touched this round (replied, reshared, liked, shown); seed copies are run rows too. */
 export function recountScope(input: {
   readonly posts: readonly CountablePost[];
   readonly reactions: readonly RoundReaction[];
   readonly round: number;
   readonly nowMinute: number;
+  /** Posts, thread roots and replies shown in this round's exposures (their exposure_count moves). */
+  readonly shownIds?: readonly string[];
 }): string[] {
   const created = input.posts.filter((p) => p.round === input.round);
   const touched = new Set([
     ...created.flatMap((p) => [p.parentId, p.quotedId]),
+    ...(input.shownIds ?? []),
     ...input.reactions.filter((r) => r.round === input.round).map((r) => r.postId),
   ]);
   return input.posts
