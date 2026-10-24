@@ -6,6 +6,7 @@ import type { ScenarioSummaryDto } from "./contract-stub";
 export type ScenarioCardModel = Readonly<{
   id: string;
   href: string;
+  title: string;
   question: string;
   templateLabel: string;
   pill: PillStatus;
@@ -67,6 +68,7 @@ export function toScenarioCardModel(
       summary.status === "draft"
         ? `/scenarios/new?draft=${summary.id}&step=2`
         : `/scenarios/${summary.id}`,
+    title: summary.title,
     question: summary.question,
     templateLabel,
     pill: pill.status,
