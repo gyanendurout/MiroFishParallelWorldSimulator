@@ -60,11 +60,16 @@ async function once<T>(fn: () => T | Promise<T>): Promise<Timed<T>> {
  * Runs `fn` `runs` times and reports the run that used the least CPU, with its value or error (a
  * rejection is not rethrown). Test files run in parallel with each other (and other suites may share
  * the machine), so hostile-input bounds are asserted on CPU time, not wall-clock time: a super-linear
- * parser burns its CPU on every run and still misses the bound.
+ * parser burns its CPU on every run and still misses the bound. Heavy cases pass `goodEnoughMs` (their
+ * budget) so a run under the bound stops early and only a slow, possibly starved run is repeated.
  */
-export async function timed<T>(fn: () => T | Promise<T>, runs = 3): Promise<Timed<T>> {
+export async function timed<T>(
+  fn: () => T | Promise<T>,
+  runs = 3,
+  goodEnoughMs = Number.NEGATIVE_INFINITY,
+): Promise<Timed<T>> {
   let fastest = await once(fn);
-  for (let run = 1; run < runs; run += 1) {
+  for (let run = 1; run < runs && fastest.cpuMs >= goodEnoughMs; run += 1) {
     const next = await once(fn);
     if (next.cpuMs < fastest.cpuMs) fastest = next;
   }

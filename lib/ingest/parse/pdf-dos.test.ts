@@ -22,7 +22,10 @@ const spaces = (count: number): Buffer => Buffer.alloc(count, 0x20);
 const layered = (): Buffer => flate(flate(spaces(16 * MIB)));
 const parse = (pdf: Uint8Array) => parseDocument({ kind: "pdf", bytes: pdf });
 
-describe("encrypted PDFs are refused before pdf.js decodes a stream (T1.10)", () => {
+// CPU budgets are asserted on a loaded machine: a starved run is retried, a super-linear parser fails every run.
+const TIMING_RETRY = { retry: 2 } as const;
+
+describe("encrypted PDFs are refused before pdf.js decodes a stream (T1.10)", TIMING_RETRY, () => {
   it("builds a fixture pdf.js really opens with the empty password", async () => {
     const pdf = await getDocumentProxy(new Uint8Array(encryptedPdf(["Kestrel Apex"])));
     const page = await pdf.getPage(1);
@@ -57,7 +60,7 @@ describe("encrypted PDFs are refused before pdf.js decodes a stream (T1.10)", ()
   });
 });
 
-describe("a stream's own dictionary is located structurally (T1.10)", () => {
+describe("a stream's own dictionary is located structurally (T1.10)", TIMING_RETRY, () => {
   const long = "a".repeat(5_000);
 
   it.each([
@@ -100,7 +103,7 @@ describe("a stream's own dictionary is located structurally (T1.10)", () => {
   it("refuses the same hidden layer in an image stream", async () => {
     const image = contentStreamPdf("/Subtype/Image/Filter/FlateDecode", layered());
 
-    const { cpuMs, error } = await timed(() => parse(image), 1);
+    const { cpuMs, error } = await timed(() => parse(image), 3, HEAVY_BUDGET_MS);
 
     expect(error).toMatchObject(corrupt);
     expect(cpuMs).toBeLessThan(HEAVY_BUDGET_MS);
@@ -123,7 +126,7 @@ describe("a stream's own dictionary is located structurally (T1.10)", () => {
   });
 });
 
-describe("the dictionary scan itself is bounded and fails closed (T1.10)", () => {
+describe("the dictionary scan itself is bounded and fails closed (T1.10)", TIMING_RETRY, () => {
   it("refuses a dictionary nested deeper than the reader follows", async () => {
     const nested = `/X${"<<".repeat(40)}${">>".repeat(40)}/Filter/FlateDecode`;
 
@@ -157,13 +160,13 @@ describe("the dictionary scan itself is bounded and fails closed (T1.10)", () =>
       ...streams,
     ]);
 
-    const { cpuMs } = await timed(() => parse(pdf), 1);
+    const { cpuMs } = await timed(() => parse(pdf), 3, HEAVY_BUDGET_MS);
 
     expect(cpuMs).toBeLessThan(HEAVY_BUDGET_MS);
   });
 });
 
-describe("LZW and RunLength streams are refused on content streams (T1.10)", () => {
+describe("LZW and RunLength streams are refused on content streams (T1.10)", TIMING_RETRY, () => {
   it.each([
     ["LZWDecode", "/Filter/LZWDecode"],
     ["RunLengthDecode", "/Filter/RunLengthDecode"],

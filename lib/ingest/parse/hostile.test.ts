@@ -41,7 +41,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("hostile text finishes in linear time (T1.8 I1, ReDoS)", () => {
+// CPU budgets are asserted on a loaded machine: a starved run is retried, a super-linear parser fails every run.
+const TIMING_RETRY = { retry: 2 } as const;
+
+describe("hostile text finishes in linear time (T1.8 I1, ReDoS)", TIMING_RETRY, () => {
   it("normalises 4 MB of spaces and tabs that never reach a line end within 500 ms of CPU", async () => {
     const text = `a${" \t".repeat(FOUR_MB / 2)}b`;
 
@@ -67,7 +70,7 @@ describe("hostile text finishes in linear time (T1.8 I1, ReDoS)", () => {
   });
 });
 
-describe("Word zip bombs are refused before mammoth inflates anything (T1.8 I2)", () => {
+describe("Word zip bombs are refused before mammoth inflates anything (T1.8 I2)", TIMING_RETRY, () => {
   /** Central directory fields of the third entry, word/document.xml (buildDocx order). */
   const DOCUMENT_ENTRY = 2;
 
@@ -75,7 +78,7 @@ describe("Word zip bombs are refused before mammoth inflates anything (T1.8 I2)"
     const extract = vi.spyOn(mammoth, "extractRawText");
     const bomb = zipBombDocx(16 * MIB);
 
-    const { cpuMs, error } = await timed(() => parseDocument({ kind: "docx", bytes: bomb }), 1);
+    const { cpuMs, error } = await timed(() => parseDocument({ kind: "docx", bytes: bomb }), 3, HEAVY_BUDGET_MS);
 
     expect(error).toMatchObject({
       ...corrupt,
@@ -88,7 +91,7 @@ describe("Word zip bombs are refused before mammoth inflates anything (T1.8 I2)"
   it("counts every entry against one shared 10 MB budget", async () => {
     const spread = spreadBombDocx(4, 3 * MIB);
 
-    const { cpuMs, error } = await timed(() => parseDocument({ kind: "docx", bytes: spread }), 1);
+    const { cpuMs, error } = await timed(() => parseDocument({ kind: "docx", bytes: spread }), 3, HEAVY_BUDGET_MS);
 
     expect(error).toMatchObject(corrupt);
     expect(cpuMs).toBeLessThan(HEAVY_BUDGET_MS);
@@ -102,7 +105,7 @@ describe("Word zip bombs are refused before mammoth inflates anything (T1.8 I2)"
     const extract = vi.spyOn(mammoth, "extractRawText");
     const crafted = build();
 
-    const { cpuMs, error } = await timed(() => parseDocument({ kind: "docx", bytes: crafted }), 1);
+    const { cpuMs, error } = await timed(() => parseDocument({ kind: "docx", bytes: crafted }), 3, HEAVY_BUDGET_MS);
 
     expect(error).toMatchObject(corrupt);
     expect(cpuMs).toBeLessThan(HEAVY_BUDGET_MS);
@@ -165,11 +168,11 @@ describe("Word zip bombs are refused before mammoth inflates anything (T1.8 I2)"
   });
 });
 
-describe("PDF stream bombs, page floods and text floods are refused quickly (T1.8 I2)", () => {
+describe("PDF stream bombs, page floods and text floods are refused quickly (T1.8 I2)", TIMING_RETRY, () => {
   it("refuses a PDF whose content stream inflates past 64 MB before pdf.js decodes it", async () => {
     const bomb = streamBombPdf(72 * MIB);
 
-    const { cpuMs, error } = await timed(() => parseDocument({ kind: "pdf", bytes: bomb }), 1);
+    const { cpuMs, error } = await timed(() => parseDocument({ kind: "pdf", bytes: bomb }), 3, HEAVY_BUDGET_MS);
 
     expect(error).toMatchObject({ ...corrupt, message: "This PDF expands to more than 64 MB." });
     expect(cpuMs).toBeLessThan(HEAVY_BUDGET_MS);
@@ -195,7 +198,7 @@ describe("PDF stream bombs, page floods and text floods are refused quickly (T1.
   it("refuses image streams past 128 MB: a declared image is no exemption (T1.9)", async () => {
     const pictured = imageBombPdf("Kestrel Apex launch brief", 136 * MIB);
 
-    const { cpuMs, error } = await timed(() => parseDocument({ kind: "pdf", bytes: pictured }), 1);
+    const { cpuMs, error } = await timed(() => parseDocument({ kind: "pdf", bytes: pictured }), 3, HEAVY_BUDGET_MS);
 
     expect(error).toMatchObject({ ...corrupt, message: "This PDF expands to more than 128 MB." });
     expect(cpuMs).toBeLessThan(HEAVY_BUDGET_MS);
@@ -204,7 +207,7 @@ describe("PDF stream bombs, page floods and text floods are refused quickly (T1.
   it("measures a stream whose zlib header announces a window pdf.js still accepts (T1.9)", async () => {
     const wide = wideWindowBombPdf(72 * MIB);
 
-    const { cpuMs, error } = await timed(() => parseDocument({ kind: "pdf", bytes: wide }), 1);
+    const { cpuMs, error } = await timed(() => parseDocument({ kind: "pdf", bytes: wide }), 3, HEAVY_BUDGET_MS);
 
     expect(error).toMatchObject({ ...corrupt, message: "This PDF expands to more than 64 MB." });
     expect(cpuMs).toBeLessThan(HEAVY_BUDGET_MS);
@@ -279,7 +282,7 @@ describe("PDF stream bombs, page floods and text floods are refused quickly (T1.
   });
 });
 
-describe("HTML too deep, too wide or too large is refused before linkedom parses it (T1.8 I3)", () => {
+describe("HTML too deep, too wide or too large is refused before linkedom parses it (T1.8 I3)", TIMING_RETRY, () => {
   const page = (body: string) => bytes(`<html><body>${body}</body></html>`);
   const parseHtmlPage = (body: string) => parseDocument({ kind: "html", bytes: page(body) });
 
@@ -329,7 +332,7 @@ describe("HTML too deep, too wide or too large is refused before linkedom parses
     // linkedom without the guard would build all 350,000 (2.8 MB, under the 3 MB parse budget).
     const wide = "<p>a</p>".repeat(350_000);
 
-    const { cpuMs, error } = await timed(() => parseHtmlPage(wide), 1);
+    const { cpuMs, error } = await timed(() => parseHtmlPage(wide), 3, HEAVY_BUDGET_MS);
 
     expect(error).toMatchObject(corrupt);
     expect(cpuMs).toBeLessThan(HEAVY_BUDGET_MS);

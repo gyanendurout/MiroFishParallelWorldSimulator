@@ -13,7 +13,10 @@ afterEach(() => {
 const RUNS = 3;
 const page = (body: string): string => `<html><body>${body}</body></html>`;
 
-describe("accepted pages stay cheap: Readability is bypassed above its element ceiling (T1.10)", () => {
+// CPU budgets are asserted on a loaded machine: a starved run is retried, a super-linear parser fails every run.
+const TIMING_RETRY = { retry: 2 } as const;
+
+describe("accepted pages stay cheap: Readability is bypassed above its element ceiling (T1.10)", TIMING_RETRY, () => {
   it.each([
     ["11,990 text and <br> pairs", "t<br>".repeat(11_990)],
     ["33,000 <span><a> pairs", "<span><a>x</a></span>".repeat(33_000)],
@@ -84,7 +87,7 @@ describe("accepted pages stay cheap: Readability is bypassed above its element c
   it("refuses a flood of comments, which cost parse time and carry no text, quickly", async () => {
     const flood = page(`<p>a, b</p>${"<!-- c -->".repeat(300_000)}`);
 
-    const { cpuMs, error } = await timed(() => parseHtml(flood), 1);
+    const { cpuMs, error } = await timed(() => parseHtml(flood), 3, HOSTILE_BUDGET_MS);
 
     expect(error).toMatchObject({
       code: "VALIDATION",

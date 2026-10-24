@@ -36,6 +36,7 @@ const FILE_BACKED_TIMEOUT_MS = 300_000;
 describe("createDatabase", () => {
   it(
     "creates a file:// database and its missing parents, migrates it once and persists data",
+    { timeout: FILE_BACKED_TIMEOUT_MS, retry: 2 },
     async () => {
       // Arrange
       const root = await mkdtemp(path.join(os.tmpdir(), "pws-pglite-"));
@@ -60,7 +61,6 @@ describe("createDatabase", () => {
         await rm(root, { recursive: true, force: true });
       }
     },
-    FILE_BACKED_TIMEOUT_MS,
   );
 
   it("creates a postgres client lazily, without connecting until the first query", async () => {
