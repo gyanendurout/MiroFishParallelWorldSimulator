@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { Callout } from "@/components/shared/callout";
@@ -10,6 +11,7 @@ import { ReplicaSwitcher, type ReplicaDot } from "@/components/shared/replica-sw
 import type { InterviewDto, InterviewWorkspace } from "../contract-stub";
 import { interviewHref, type InterviewParams } from "../url-state";
 import { AgentPicker } from "./agent-picker";
+import { InterviewChat } from "./interview-chat";
 import { InterviewTabs } from "./interview-tabs";
 
 type InterviewShellProps = Readonly<{
@@ -26,7 +28,11 @@ const dotFor = (workspace: InterviewWorkspace) => (index: number): ReplicaDot =>
 /** UI §6.6 / §11.6: replica selector + silent note, the two modes as URL tabs, then the open mode. */
 export function InterviewShell({ workspace, params, interview }: InterviewShellProps) {
   const router = useRouter();
+  const [restarts, setRestarts] = useState(0);
   const go = (next: InterviewParams) => router.replace(interviewHref(workspace.groupId, next), { scroll: false });
+  const chatInterview = interview?.kind === "chat" ? interview : null;
+  const agentId = params.agent ?? chatInterview?.agentId ?? null;
+  const agent = workspace.agents.find((candidate) => candidate.id === agentId);
   const started = (workspace.replicas.find((replica) => replica.index === params.replica)?.currentRound ?? 0) > 0;
   return (
     <div className="flex flex-col gap-stack">
@@ -56,14 +62,34 @@ export function InterviewShell({ workspace, params, interview }: InterviewShellP
           <AgentPicker
             agents={workspace.agents}
             segments={workspace.segments}
-            selectedId={params.agent}
-            onSelect={(agent) => go({ ...params, agent, interview: null })}
-            className={params.agent ? "hidden lg:flex" : undefined}
+            selectedId={agent?.id ?? null}
+            onSelect={(id) => go({ ...params, agent: id, interview: null })}
+            className={agent ? "hidden lg:flex" : undefined}
           />
-          <EmptyState
-            title="Pick an agent to interview."
-            body="Their answers draw on everything they saw and said in this run."
-          />
+          {agent ? (
+            <InterviewChat
+              key={`${params.replica}:${agent.id}:${restarts}`}
+              runGroupId={workspace.groupId}
+              replicaIndex={params.replica}
+              started={started}
+              agent={agent}
+              segment={workspace.segments.find((segment) => segment.id === agent.segmentId)}
+              interviewId={chatInterview && chatInterview.agentId === agent.id ? chatInterview.id : null}
+              transcript={chatInterview && chatInterview.agentId === agent.id ? chatInterview.transcript : []}
+              variables={workspace.variables}
+              backHref={interviewHref(workspace.groupId, { ...params, agent: null, interview: null })}
+              onInterview={(id) => go({ ...params, agent: agent.id, interview: id })}
+              onRestart={() => {
+                setRestarts((count) => count + 1);
+                go({ ...params, interview: null });
+              }}
+            />
+          ) : (
+            <EmptyState
+              title="Pick an agent to interview."
+              body="Their answers draw on everything they saw and said in this run."
+            />
+          )}
         </div>
       ) : (
         <p>{interview ? interview.id : "Panel"}</p>

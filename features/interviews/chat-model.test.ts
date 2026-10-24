@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { lastUserText, messageText, pickAgents, suggestionsFor, toUiMessages } from "./chat-model";
+import { chatErrorKind, lastUserText, messageText, pickAgents, suggestionsFor, toUiMessages } from "./chat-model";
 
 describe("transcript to useChat messages (R28, R26)", () => {
   it("maps agent turns to assistant text messages", () => {
@@ -59,5 +59,14 @@ describe("pickAgents (FR-INT-01)", () => {
 
   it("sorts by name", () => {
     expect(ids({ query: "", segment: null, sort: "name" })).toEqual(["c", "a", "b"]);
+  });
+});
+
+describe("chatErrorKind (API §4.1)", () => {
+  it("separates a reached limit from every other failure", () => {
+    expect(chatErrorKind({ ok: false, error: { code: "LIMIT_EXCEEDED", message: "40 questions" } })).toBe("limit");
+    expect(chatErrorKind({ ok: false, error: { code: "UPSTREAM_AI", message: "provider says no: key sk-123" } })).toBe("generic");
+    expect(chatErrorKind(null)).toBe("generic");
+    expect(chatErrorKind("oops")).toBe("generic");
   });
 });

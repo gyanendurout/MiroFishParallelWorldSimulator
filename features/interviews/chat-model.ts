@@ -70,3 +70,15 @@ export function pickAgents<A extends PickerAgent>(
   const sign = sort === "stance-asc" ? 1 : -1;
   return matches.toSorted((a, b) => sign * (a.baseline.sentiment - b.baseline.sentiment));
 }
+
+export type ChatErrorKind = "limit" | "generic";
+export const NO_ANSWER_TEXT = "No answer this time.";
+
+/**
+ * R26 answers pre-stream failures with a JSON envelope (API §4.1). Only the code decides what the page says: a
+ * reached limit gets its own callout, everything else the generic line (provider details are never shown).
+ */
+export function chatErrorKind(body: unknown): ChatErrorKind {
+  const code = (body as { error?: { code?: unknown } } | null)?.error?.code;
+  return code === "LIMIT_EXCEEDED" ? "limit" : "generic";
+}
