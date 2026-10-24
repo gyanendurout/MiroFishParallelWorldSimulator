@@ -1,5 +1,5 @@
 // tests/integration/helpers/engine-factories.ts — grows task by task; helpers mirror Phase 3's commands and the jobs' step order (Phase 1's factories.ts stays for repository tests)
-import type { ScenarioRecord, SeedRecord, WorldRecord } from "@/lib/db/repositories";
+import type { GroupEventInput, RunGroupRecord, RunRecord, ScenarioRecord, SeedRecord, WorldRecord } from "@/lib/db/repositories";
 import { agentsBatchStep } from "@/lib/engine/agents/build";
 import type { EngineContext } from "@/lib/engine/context";
 import {
@@ -11,10 +11,13 @@ import {
 } from "@/lib/engine/knowledge/extract";
 import { populationSpecStep } from "@/lib/engine/population/spec";
 import { finalizeWorldStep } from "@/lib/engine/population/world";
+import { eventMinute, roundForMinute, roundWindows } from "@/lib/engine/rounds/schedule";
 import { prepareSeed } from "@/lib/engine/scenarios/seeds";
 import { seedPostsStep, socialGraphStep } from "@/lib/engine/social-graph/steps";
-import type { ScenarioSettings, ScenarioTemplate } from "@/lib/engine/schemas";
+import type { ActorRole, EventAuthorKind, Platform, RunConfig, ScenarioSettings, ScenarioTemplate, WorldVars } from "@/lib/engine/schemas";
 import { scenarioTemplateDefaults } from "@/lib/templates";
+
+import { ESTIMATE, RUN_CONFIG } from "./factories";
 
 export const TEST_QUESTION = "Is a $249 price supportable for the Kestrel Apex Foam paddle?";
 export const TEST_SEED_TEXT = [
@@ -115,4 +118,36 @@ export async function buildWorld(
   await seedPostsStep(ctx, { worldId: world.id });
   await finalizeWorldStep(ctx, { worldId: world.id, graph: graph.summary.graph });
   return (await ctx.repos.worlds.findById(world.id)) ?? world;
+}
+
+const EVENT_SENTIMENT: Partial<Record<EventAuthorKind, number>> = { brand: 0.6, competitor: -0.2 }; // DM §4.12 defaults
+export type FactoryEvent = { readonly day: number; readonly time: string; readonly authorKind: EventAuthorKind; readonly actorRole?: ActorRole; readonly authorLabel?: string; readonly platform: Platform; readonly communitySlug?: string; readonly title: string; readonly content: string; readonly variables?: WorldVars; readonly aboutSubject?: boolean };
+
+async function eventRows(ctx: EngineContext, world: WorldRecord, config: RunConfig, events: readonly FactoryEvent[]): Promise<GroupEventInput[]> {
+  const actors = (await ctx.repos.agents.listByWorld(world.id)).filter((a) => a.actorRole !== null);
+  const windows = roundWindows(config.schedule);
+  return events.flatMap((e, ordinal) => {
+    const simMinute = eventMinute(e.day, e.time);
+    const round = roundForMinute(windows, simMinute);
+    const actor = e.actorRole ? actors.find((a) => a.actorRole === e.actorRole) : undefined;
+    return round === null ? [] : [{
+      ordinal, simMinute, round, authorKind: e.authorKind, authorAgentId: actor?.id ?? null, authorLabel: actor?.name ?? e.authorLabel ?? (e.authorKind === "narrator" ? "Narrator" : e.authorKind),
+      platform: e.platform, communitySlug: e.platform === "forum" ? (e.communitySlug ?? null) : null, title: e.title, content: e.content, aboutSubject: e.aboutSubject ?? true,
+      sentiment: EVENT_SENTIMENT[e.authorKind] ?? 0, variables: e.variables ?? {},
+    }];
+  });
+}
+
+/** Mirrors Phase 3's createRunGroup (D31): group + R queued runs (seed = base + i) + run events, in one transaction. */
+export async function createRunGroup(ctx: EngineContext, input: { world: WorldRecord; label?: string; variables?: WorldVars; config?: Partial<RunConfig>; events?: readonly FactoryEvent[]; baseSeed?: number; autoReport?: boolean }): Promise<{ group: RunGroupRecord; runs: RunRecord[] }> {
+  const config: RunConfig = { ...RUN_CONFIG, ...input.config };
+  const scenario = await ctx.repos.scenarios.findById(input.world.scenarioId);
+  const label = input.label ?? "$249";
+  return ctx.repos.runGroups.createWithReplicas({
+    group: {
+      scenarioId: input.world.scenarioId, worldId: input.world.id, label, variant: { label, description: "", variables: input.variables ?? {} }, config,
+      baseSeed: input.baseSeed ?? scenario?.seed ?? 1000, replicas: config.replicas, autoReport: input.autoReport ?? false, estimate: ESTIMATE,
+    },
+    events: await eventRows(ctx, input.world, config, input.events ?? []), totalRounds: roundWindows(config.schedule).length, now: ctx.clock.now(),
+  });
 }

@@ -143,7 +143,7 @@ export async function updateRunGroup(
     readonly aggregate?: GroupAggregate | null;
     readonly error?: ErrorInfo | null;
     readonly startedAt?: Date;
-    readonly completedAt?: Date;
+    readonly completedAt?: Date | null;
   },
 ): Promise<RunGroupRecord> {
   const aggregate = patch.aggregate
