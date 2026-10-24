@@ -51,7 +51,7 @@ describe("verdict (ENGINE §17.5)", () => {
 
   it("ignores an override whose reason cites no pack item and never lets any request exceed the ceiling", () => {
     const soft = { ...go, sentiment: b(0.05) };
-    expect(finalizeVerdict({ inputs: soft, humanEvidenceAttached: false, writer: { ...writer, to: "limited_release", reason: "No citation here" } }).verdict.value).toBe("conditional_go");
+    expect(finalizeVerdict({ inputs: soft, humanEvidenceAttached: false, writer: { ...writer, to: "limited_release", reason: "No citation here" } })).toMatchObject({ verdict: { value: "conditional_go", override: null }, clamped: true });
     for (const to of ["go", "conditional_go", "limited_release", "no_go"] as const) {
       for (const inputs of [go, soft, { ...go, sentiment: b(-0.5) }]) {
         const { verdict } = finalizeVerdict({ inputs, humanEvidenceAttached: false, writer: { ...writer, to, reason: "see [[P1]]", whatWouldChangeOurMind: ["x".repeat(300)] } });

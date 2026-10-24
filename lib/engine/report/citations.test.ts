@@ -35,6 +35,46 @@ describe("citations (ENGINE §17.6)", () => {
     expect(validateCitations("Multiple.   Spaces stay sane.", posts, narratives).bodyMd).toBe("Multiple. Spaces stay sane.");
   });
 
+  it.each([
+    ["punctuation between the quote and its marker", "“Totally fake words”. [[P1]]"],
+    ["a quote wrapped across blockquote lines", '> "Totally fake words\n> more fake" [[P1]]'],
+    ["a hard-wrapped paragraph", 'He said "Totally fake\nwords" [[P1]]'],
+    ["a marker in its own paragraph", 'P1 said: "Totally fake words"\n\n[[P1]]'],
+    ["an inch mark flipping the quote state", '5" paddle. He said "great. Buy it" [[P1]]'],
+    ["single quotes", "'Totally fake words' [[P1]]"],
+    ["guillemets", "«Totally fake words» [[P1]]"],
+    ["an apostrophe inside single quotes", "'they’re fake words' [[P1]]"],
+  ])("never keeps an unverified quote next to a valid marker: %s", (_name, body) => {
+    const out = validateCitations(body, posts, narratives);
+    expect(out.bodyMd).not.toMatch(/fake|great/);
+    expect(out.dropped.length).toBeGreaterThan(0);
+    expect(out.kept).toBe(0);
+  });
+
+  it("keeps verified quotes across lines and punctuation, keeps list structure, and does not count short or stitched quotes", () => {
+    const wrapped = validateCitations('> "The grit wore down after two weeks…\n> and the edge guard cracked". [[P1]]', posts, narratives);
+    expect([wrapped.kept, wrapped.dropped]).toEqual([1, []]);
+    expect(wrapped.bodyMd).toBe('> "The grit wore down after two weeks…\n> and the edge guard cracked". [[P1]]');
+    const list = validateCitations(['- Good: "it beats my old paddle" [[P2]]', '- Bad: "the paddle is flawless" [[P1]]', "- Plain point."].join("\n"), posts, narratives);
+    expect(list.bodyMd).toBe(['- Good: "it beats my old paddle" [[P2]]', "- Plain point."].join("\n"));
+    expect(validateCitations('"the grit" [[P1]]', posts, narratives)).toMatchObject({ kept: 0, dropped: [] });
+    expect(quoteMatches("the … grit … cracked", posts[0]?.content ?? "")).toBe(false);
+    expect(validateCitations("Paragraph one.\n\nParagraph two, it’s plain [[N1]].", posts, narratives).bodyMd).toBe("Paragraph one.\n\nParagraph two, it’s plain [[N1]].");
+  });
+
+  it("stays fast on adversarial 6,000-character bodies", () => {
+    const bodies = ["“".repeat(6000), '"'.repeat(6000), 'a. "b. '.repeat(850), "[[P1]] ".repeat(850), "'x ".repeat(2000), `${"x".repeat(1190)}"`.repeat(5)];
+    const started = performance.now();
+    for (const body of bodies) validateCitations(body, posts, narratives);
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+
+  it("emits top-up quotes that validate again even when the posts contain quotes", () => {
+    const eligible = Array.from({ length: 10 }, (_, i) => ({ ref: `P${i + 1}`, postId: `p${i}`, content: `He said "wow" about paddle ${i + 1}, and «really» meant it\nwith a “big” smile on court.`, engagement: i }));
+    const block = topUpQuotes({ validatedQuotes: 0, eligible, alreadyQuoted: new Set() }) ?? "";
+    expect(validateCitations(block, eligible, [])).toMatchObject({ kept: 10, dropped: [] });
+  });
+
   it("tops up to 10 quotes from the most engaged eligible posts and prints the last 4 hex characters (addendum G3)", () => {
     const eligible = Array.from({ length: 12 }, (_, i) => ({ ref: `P${i + 1}`, postId: `p${i}`, content: `Post number ${i + 1} says something long enough to quote here.`, engagement: i }));
     const block = topUpQuotes({ validatedQuotes: 7, eligible, alreadyQuoted: new Set(["P12"]) });

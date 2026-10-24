@@ -63,7 +63,8 @@ export function finalizeVerdict(input: { readonly inputs: VerdictInputs; readonl
   const ruleValue = ruleVerdict(input.inputs);
   const ceiling = verdictCeiling({ humanEvidenceAttached: input.humanEvidenceAttached, openCompliance: input.inputs.openCompliance });
   const capped = rank(ruleValue) > rank(ceiling) ? ceiling : ruleValue;
-  const moved = applyOverride(capped, ceiling, PACK_MARKER.test(input.writer.reason) ? input.writer.to : null);
+  const cites = PACK_MARKER.test(input.writer.reason);
+  const moved = applyOverride(capped, ceiling, cites ? input.writer.to : null);
   const changeMind = [...input.writer.whatWouldChangeOurMind.map((t) => t.trim().slice(0, MAX_CHANGE_MIND_CHARS)).filter((t) => t !== ""), ...DEFAULT_CHANGE_MIND].slice(0, Math.max(2, Math.min(4, input.writer.whatWouldChangeOurMind.length)));
   return {
     verdict: {
@@ -72,6 +73,7 @@ export function finalizeVerdict(input: { readonly inputs: VerdictInputs; readonl
       evaluatedLetter: input.inputs.evaluatedLetter, evidenceGrade: "E4", conditions: ensureConditions(moved.value, input.writer.conditions, !input.humanEvidenceAttached),
       evidenceTable: evidenceTable(input.inputs), whatWouldChangeOurMind: changeMind,
     },
-    clamped: moved.clamped,
+    // an uncited move is refused; it is reported as clamped so the audit logs it (ENGINE §17.5)
+    clamped: moved.clamped || (!cites && input.writer.to !== null && input.writer.to !== capped),
   };
 }
