@@ -61,6 +61,8 @@ export default defineConfig({
       NEXT_PUBLIC_APP_NAME: DEFAULT_APP_NAME,
       // The /dev/ui gallery specs run against `next start` in CI too (lib/config/app.ts).
       ENABLE_DEV_UI: "1",
+      // Fixture-backed specs (run and report pages) drive `fx-` ids until Lane B T3.3 lands (removed in T4.7.5).
+      USE_FIXTURES: "1",
     },
   },
 });
