@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { VerdictSchema, type Band, type VerdictInputs } from "@/lib/engine/schemas";
 
-import { applyOverride, ensureConditions, finalizeVerdict, HUMAN_VALIDATION_CONDITION, ruleVerdict } from "./verdict";
+import { applyOverride, ensureConditions, finalizeVerdict, HUMAN_VALIDATION_CONDITION, INSUFFICIENT_EVIDENCE_CONDITION, ruleVerdict } from "./verdict";
 
 const b = (median: number, p10 = median - 0.02, p90 = median + 0.02): Band => ({ median, p10, p90, n: 3 });
 const go: VerdictInputs = { evaluatedLetter: "A", sentiment: b(0.2), negShare: b(0.1), intentDelta: b(0.08, 0.02, 0.1), redSegments: [], goodSegments: [], risingNegative: false, replicas: 3, openCompliance: false };
@@ -17,6 +17,15 @@ describe("verdict (ENGINE §17.5)", () => {
   ];
   it.each(cases)("rule branch %# → %s", (inputs, expected) => {
     expect(ruleVerdict(inputs)).toBe(expected);
+  });
+
+  it("gives conditional_go with the insufficient-evidence condition when every median is null (addendum T2.9a-b)", () => {
+    const empty: Band = { median: null, p10: null, p90: null, n: 0 };
+    const inputs = { ...go, sentiment: empty, negShare: empty, intentDelta: empty, redSegments: ["VALUE"], goodSegments: ["ENTH"], replicas: 0 };
+    expect(ruleVerdict(inputs)).toBe("conditional_go");
+    const { verdict } = finalizeVerdict({ inputs, humanEvidenceAttached: false, writer });
+    expect(verdict.conditions.map((c) => [c.kind, c.text])).toEqual([["product", INSUFFICIENT_EVIDENCE_CONDITION], ["human_validation", HUMAN_VALIDATION_CONDITION]]);
+    expect(VerdictSchema.safeParse(verdict).success).toBe(true);
   });
 
   it("caps go at conditional_go under the E4 ceiling and appends the human-validation condition", () => {

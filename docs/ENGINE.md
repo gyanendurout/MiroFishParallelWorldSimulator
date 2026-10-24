@@ -631,7 +631,7 @@ Wire schema `NarrativeSetLLMSchema` = the same fields without bounds or counts; 
 
 ### 16.3 Estimate (`estimateRunGroup`, API R15)
 ```text
-turns_r   = min(maxActivePerRound, Σ_i p_i(r))   (+ 10% for mentions and forcing)     // tier counts of the built world, else tier shares × N
+turns_r   = min(maxActivePerRound, 1.1 · Σ_i p_i(r))   // the 10% boost for mentions and forcing stays inside the cap; tier counts of the built world, else tier shares × N
 turns     = Σ_r turns_r;   summaries = turns / 5;   narratives = ceil(R / 4)
 agentUsd  = turns · (850·p_cr + 900·p_in + 250·p_out)/10^6 + summaries · (600·p_in + 150·p_out)/10^6 + agentsInWorld·(900·p_cw)/10^6      // one prefix cache write per agent
 analystUsd = narratives · (9,000·p_in + 1,500·p_out)/10^6
@@ -729,7 +729,7 @@ ReportSectionSchema = { id: string; title: string; status: "pending" | "writing"
 The writer sees only the evidence-pack parts its section needs (§17.2) plus the template's section brief; it returns `ReportSectionDraftLLMSchema` (same fields, chart series as plain key strings), which `normalizeSection` validates. Risk labels are re-derived from `probabilityValue` (low < 0.25 ≤ medium ≤ 0.6 < high); recommendations are renumbered 1..n.
 
 ### 17.4 Predictions (deterministic numbers, writer wording)
-`Prediction = { metric: ScalarMetricKey; label; letter; median; p10; p90; n; unit; confidence; confidenceWord; basis; evidenceGrade: "E4" }`. The writer (in `summary-and-predictions`) picks 4–8 metrics and writes each `basis` line ("80 agents × 3 replicas, Day 8; driven by IMP and COMP"); the numbers are filled from `finals` by code and cannot be altered. `confidence = clamp01(1 − (p90 − p10) / range) · sqrt(min(1, n/5))` with `range` = 1 for [0,1] metrics and 2 for sentiment and E-I; n < 2 → 0.35. Words: High ≥ 0.75 · Moderate 0.50–0.74 · Low < 0.50 (FR-RPT-06).
+`Prediction = { metric: ScalarMetricKey; label; letter; median; p10; p90; n; unit; confidence; confidenceWord; basis; evidenceGrade: "E4" }`. The writer (in `summary-and-predictions`) picks 4–8 metrics and writes each `basis` line ("80 agents × 3 replicas, Day 8; driven by IMP and COMP"); the numbers are filled from `finals` by code and cannot be altered. `confidence = clamp01(1 − (p90 − p10) / range) · sqrt(min(1, n/5))` with `range` = 1 for [0,1] metrics, 2 for sentiment and E-I, and `max(|median|, 1)` for count and unbounded metrics (`counts.posts`, `virality`); n < 2 → 0.35. Words: High ≥ 0.75 · Moderate 0.50–0.74 · Low < 0.50 (FR-RPT-06).
 
 ### 17.5 Verdict (Launch & Pricing Decision Memo only)
 Evaluated group: the baseline A, or in comparison mode the variant with the best primary-metric lift among variants not classified `clear_loss` (A when none is distinguishable). Inputs (`VerdictInputs`, medians and bands over usable replicas at the final round): `S` = sentimentMean; `Neg` = negShare; `dI` = intentMean − baseline intentMean (band); `RedSeg` = segments with share ≥ 0.10 whose final sentiment ≤ −0.25 or negShare ≥ 0.5; `GoodSeg` = segments whose intent rose ≥ 0.10; `risingNegative` = a final-window narrative with stance negative, momentum rising and share ≥ 0.20; `n` = usable replicas; `openCompliance` = an unresolved compliance condition in the risks section.
@@ -742,8 +742,10 @@ rule:  if S ≤ −0.20 or Neg ≥ 0.40 or dI.median ≤ −0.05                
        else                                                                                → conditional_go
 ceiling: go requires reports.human_evidence_attached = true (always false in the MVP; E1–E3 evidence is Later)
          and no openCompliance — otherwise go is capped to conditional_go (recorded as a downgrade)
-writer:  may move the capped verdict one step up or down, never above the ceiling, with override.reason citing ≥ 1 pack item;
-         larger moves are clamped and logged
+writer:  may move the capped verdict one step up or down, never above the ceiling, with override.reason citing ≥ 1 pack item
+         ([[P…]] or [[N…]]); an uncited move is ignored; larger moves are clamped; both are logged (audit verdict.clamped)
+null:    when the S, Neg and dI medians are all null (no usable final round) the rule gives conditional_go with the condition
+         "Insufficient simulated evidence — rerun with more replicas or agents" (kind product)
 ```
 `Verdict = { value: "go" | "conditional_go" | "limited_release" | "no_go"; label: "Go" | "Conditional go" | "Limited release" | "No-go"; ruleValue; ceilingApplied: boolean; override: { from; to; reason } | null; evaluatedLetter; evidenceGrade: "E4"; conditions: { text; kind: "human_validation" | "product" | "compliance" | "marketing"; owner: string | null; evidenceRefs: string[] }[]; evidenceTable: { metric; letter; median; p10; p90; threshold; passes: boolean }[]; whatWouldChangeOurMind: string[] }`. Rules: `evidenceTable` has ≥ 2 rows with bands (FR-RPT-05); `conditional_go` and `limited_release` have ≥ 1 condition, and under the E4 ceiling ≥ 1 `human_validation` condition — code appends "Validate with a human panel (150–300 per key segment) and an in-market test of 2–3 prices inside the acceptable range before committing" if the writer omitted one; `whatWouldChangeOurMind` has 2–4 items. The thresholds are tunables (§20).
 

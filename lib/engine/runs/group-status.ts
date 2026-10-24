@@ -1,6 +1,6 @@
 // lib/engine/runs/group-status.ts
 import type { Repositories, RunGroupRecord } from "@/lib/db/repositories";
-import type { GroupAggregate, RunStatus } from "@/lib/engine/schemas";
+import type { GroupAggregate, ReportStatus, RunStatus } from "@/lib/engine/schemas";
 
 import { isMockMode, type EngineContext } from "../context";
 import { must } from "../guards";
@@ -28,7 +28,12 @@ export async function computeGroupAggregate(ctx: EngineContext, runGroupId: stri
 
 export type GroupTransition = { readonly status: RunStatus; readonly changed: boolean; readonly reportId: string | null };
 
-async function insertAutoReport(tx: Repositories, group: RunGroupRecord, isMock: boolean): Promise<string> {
+/** A report in one of these statuses blocks a second auto-report for the same group (G7 ruling: cancel → resume → complete). */
+const BLOCKING_REPORT_STATUSES: ReadonlySet<ReportStatus> = new Set(["queued", "generating", "ready"]);
+
+async function insertAutoReport(tx: Repositories, group: RunGroupRecord, isMock: boolean): Promise<string | null> {
+  const existing = await tx.reports.listByScenario(group.scenarioId);
+  if (existing.some((r) => r.runGroupId === group.id && BLOCKING_REPORT_STATUSES.has(r.status))) return null;
   const scenario = must(await tx.scenarios.findById(group.scenarioId), "Scenario");
   const report = await insertQueuedReport(tx, newReportRow({ scenario, group, template: scenario.settings.defaultReportTemplate, isMock }));
   return report.id;

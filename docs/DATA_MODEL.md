@@ -859,7 +859,7 @@ The diagram is the **run** (replica) machine. The **run group** status is never 
 | ≥ 1 run `failed` | `failed` | — |
 | otherwise (all `cancelled`) | `cancelled` | — |
 
-The transaction that moves the group to a terminal status (`completed`, `completed_partial`, `failed`, `cancelled`) locks the group row (`select … for update`), recomputes `aggregate`, and — if `auto_report` and the status is `completed` or `completed_partial` — inserts a `reports` row and emits `report/generate.requested` (exactly once: the emit happens only when the update actually changed the status).
+The transaction that moves the group to a terminal status (`completed`, `completed_partial`, `failed`, `cancelled`) locks the group row (`select … for update`), recomputes `aggregate`, and — if `auto_report` and the status is `completed` or `completed_partial` — inserts a `reports` row and emits `report/generate.requested` (exactly once: the emit happens only when the update actually changed the status); no auto-report is inserted when the group already has a report in `queued`, `generating` or `ready`, so cancel → resume → complete never queues a second one).
 
 | Run transition | Code path |
 |---|---|

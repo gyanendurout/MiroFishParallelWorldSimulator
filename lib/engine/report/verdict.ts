@@ -7,6 +7,8 @@ export const VERDICT_ORDER = ["no_go", "limited_release", "conditional_go", "go"
 export type VerdictCondition = Verdict["conditions"][number];
 /** The same condition text as the mock report summary (lib/ai/mock/generators/analysis.ts). */
 export const HUMAN_VALIDATION_CONDITION = "Validate with a human panel (150-300 per key segment) and an in-market test of 2-3 prices inside the acceptable range before committing";
+/** ENGINE §17.5: every median null (no usable final round) → conditional_go with this condition (addendum T2.9a-b). */
+export const INSUFFICIENT_EVIDENCE_CONDITION = "Insufficient simulated evidence — rerun with more replicas or agents";
 const DEFAULT_CHANGE_MIND = ["A human panel reverses the direction of the simulated intent shift.", "Real reviewer and forum reactions differ from the simulated narratives."] as const;
 
 const MAX_CONDITIONS = 8;
@@ -18,8 +20,11 @@ const le = (v: number | null, t: number): boolean => v !== null && v <= t;
 const ge = (v: number | null, t: number): boolean => v !== null && v >= t;
 const rank = (v: VerdictValue): number => VERDICT_ORDER.indexOf(v);
 
+const noEvidence = (i: VerdictInputs): boolean => i.sentiment.median === null && i.negShare.median === null && i.intentDelta.median === null;
+
 /** ENGINE §17.5 rule, first match wins; a null median never satisfies a threshold. */
 export function ruleVerdict(i: VerdictInputs): VerdictValue {
+  if (noEvidence(i)) return "conditional_go";
   if (le(i.sentiment.median, VERDICT.noGoSentiment) || ge(i.negShare.median, VERDICT.noGoNegShare) || le(i.intentDelta.median, VERDICT.noGoIntentDelta)) return "no_go";
   const go = ge(i.sentiment.median, VERDICT.goSentiment) && le(i.negShare.median, VERDICT.goNegShare) && ge(i.intentDelta.median, VERDICT.goIntentDelta)
     && i.intentDelta.p10 !== null && i.intentDelta.p10 > 0 && i.redSegments.length === 0 && !i.risingNegative && i.replicas >= VERDICT.goMinReplicas;
@@ -57,6 +62,11 @@ export function ensureConditions(value: VerdictValue, conditions: readonly Verdi
   return [...conditions.slice(0, MAX_CONDITIONS - 1), { text: HUMAN_VALIDATION_CONDITION, kind: "human_validation", owner: null, evidenceRefs: [] }];
 }
 
+function withEvidenceCondition(inputs: VerdictInputs, conditions: readonly VerdictCondition[]): readonly VerdictCondition[] {
+  if (!noEvidence(inputs) || conditions.some((c) => c.text === INSUFFICIENT_EVIDENCE_CONDITION)) return conditions;
+  return [{ text: INSUFFICIENT_EVIDENCE_CONDITION, kind: "product", owner: null, evidenceRefs: [] }, ...conditions];
+}
+
 export type WriterVerdict = { readonly to: VerdictValue | null; readonly reason: string; readonly conditions: readonly VerdictCondition[]; readonly whatWouldChangeOurMind: readonly string[] };
 
 export function finalizeVerdict(input: { readonly inputs: VerdictInputs; readonly humanEvidenceAttached: boolean; readonly writer: WriterVerdict }): { verdict: Verdict; clamped: boolean } {
@@ -70,7 +80,7 @@ export function finalizeVerdict(input: { readonly inputs: VerdictInputs; readonl
     verdict: {
       value: moved.value, label: VERDICT_LABELS[moved.value], ruleValue, ceilingApplied: capped !== ruleValue,
       override: moved.value === capped ? null : { from: capped, to: moved.value, reason: input.writer.reason.trim().slice(0, 400) },
-      evaluatedLetter: input.inputs.evaluatedLetter, evidenceGrade: "E4", conditions: ensureConditions(moved.value, input.writer.conditions, !input.humanEvidenceAttached),
+      evaluatedLetter: input.inputs.evaluatedLetter, evidenceGrade: "E4", conditions: ensureConditions(moved.value, withEvidenceCondition(input.inputs, input.writer.conditions), !input.humanEvidenceAttached),
       evidenceTable: evidenceTable(input.inputs), whatWouldChangeOurMind: changeMind,
     },
     // an uncited move is refused; it is reported as clamped so the audit logs it (ENGINE §17.5)

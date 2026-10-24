@@ -4,6 +4,8 @@ import type { Band, Prediction, ScalarMetricKey, VariantLetter } from "@/lib/eng
 import { clamp01 } from "../math";
 
 const SIGNED: ReadonlySet<ScalarMetricKey> = new Set(["sentimentMean", "eiIndex", "numericOnly.sentimentMean"]);
+/** Count and unbounded metrics: the band is read against max(|median|, 1) (addendum T2.9a-b ruling, ENGINE §17.4). */
+const UNBOUNDED: ReadonlySet<ScalarMetricKey> = new Set(["counts.posts", "virality"]);
 const DEFAULT_PICKS: readonly ScalarMetricKey[] = ["intentMean", "sentimentMean", "awarenessRate", "negShare"];
 const MAX_PREDICTIONS = 8;
 export const METRIC_LABEL: Readonly<Record<ScalarMetricKey, string>> = {
@@ -17,10 +19,15 @@ const UNIT: Readonly<Record<ScalarMetricKey, Prediction["unit"]>> = {
 };
 export type PredictionPick = { readonly metric: ScalarMetricKey; readonly letter: VariantLetter; readonly basis: string };
 
+function bandRange(metric: ScalarMetricKey, median: number | null): number {
+  if (UNBOUNDED.has(metric)) return Math.max(Math.abs(median ?? 0), 1);
+  return SIGNED.has(metric) ? 2 : 1;
+}
+
 /** confidence = clamp01(1 − (p90 − p10) / range) · sqrt(min(1, n/5)); n < 2 → 0.35 (ENGINE §17.4). */
 export function predictionConfidence(metric: ScalarMetricKey, b: Band): number {
   if (b.n < 2 || b.p10 === null || b.p90 === null) return 0.35;
-  return clamp01(1 - (b.p90 - b.p10) / (SIGNED.has(metric) ? 2 : 1)) * Math.sqrt(Math.min(1, b.n / 5));
+  return clamp01(1 - (b.p90 - b.p10) / bandRange(metric, b.median)) * Math.sqrt(Math.min(1, b.n / 5));
 }
 
 export function confidenceWord(c: number): Prediction["confidenceWord"] {

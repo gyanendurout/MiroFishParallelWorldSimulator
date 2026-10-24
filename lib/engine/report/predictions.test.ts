@@ -9,6 +9,8 @@ describe("predictions (ENGINE §17.4)", () => {
     expect(predictionConfidence("intentMean", { median: 0.4, p10: 0.35, p90: 0.45, n: 5 })).toBeCloseTo(0.9, 12);
     expect(predictionConfidence("sentimentMean", { median: 0.1, p10: -0.1, p90: 0.3, n: 3 })).toBeCloseTo(0.8 * Math.sqrt(0.6), 12);
     expect(predictionConfidence("intentMean", { median: 0.4, p10: null, p90: null, n: 1 })).toBe(0.35);
+    expect(predictionConfidence("counts.posts", { median: 40, p10: 35, p90: 45, n: 5 })).toBeCloseTo(0.75, 12);
+    expect(predictionConfidence("virality", { median: 0.2, p10: 0, p90: 0.5, n: 5 })).toBeCloseTo(0.5, 12);
     expect([confidenceWord(0.75), confidenceWord(0.5), confidenceWord(0.49)]).toEqual(["High", "Moderate", "Low"]);
   });
 

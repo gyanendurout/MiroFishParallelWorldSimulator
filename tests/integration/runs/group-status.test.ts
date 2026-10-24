@@ -1,6 +1,7 @@
 // tests/integration/runs/group-status.test.ts
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { cancelRunGroup, resumeRunGroup } from "@/lib/engine/runs/control";
 import { computeGroupAggregate, recomputeGroupStatus } from "@/lib/engine/runs/group-status";
 import { roundMetrics } from "@/tests/helpers/records";
 
@@ -96,6 +97,28 @@ describe("group aggregate and status (ENGINE §15, DM §8.3)", () => {
     await t.ctx.repos.runs.transition(run.id, "completed");
     const done = await recomputeGroupStatus(t.ctx, group.id);
     expect([done.status, done.reportId === null]).toEqual(["completed", false]);
+    expect((await t.ctx.repos.reports.listByScenario(group.scenarioId)).length).toBe(1);
+  });
+
+  it("queues no second auto-report after cancel → resume → complete of a partly completed group (G7 ruling)", async () => {
+    const { scenario } = await seedScenario(t.ctx);
+    const world = await createWorldRow(t.ctx, scenario.id, { size: 20, seed: 7 });
+    const { group, runs } = await createRunGroup(t.ctx, { world, config: { replicas: 2 }, autoReport: true });
+    const [done, open] = runs;
+    if (!done || !open) throw new Error("expected two runs");
+    for (const run of runs) await settledRounds(run.id, 0.4);
+    await t.ctx.repos.runs.transition(done.id, "running");
+    await t.ctx.repos.runs.transition(done.id, "completed");
+    await t.ctx.repos.runs.transition(open.id, "running");
+    await recomputeGroupStatus(t.ctx, group.id);
+    expect((await cancelRunGroup(t.ctx, group.id)).status).toBe("completed_partial");
+    expect((await t.ctx.repos.reports.listByScenario(group.scenarioId)).map((r) => r.status)).toEqual(["queued"]);
+    await resumeRunGroup(t.ctx, group.id);
+    await t.ctx.repos.runs.transition(open.id, "running");
+    await recomputeGroupStatus(t.ctx, group.id);
+    await t.ctx.repos.runs.transition(open.id, "completed");
+    const finished = await recomputeGroupStatus(t.ctx, group.id);
+    expect([finished.status, finished.changed, finished.reportId]).toEqual(["completed", true, null]);
     expect((await t.ctx.repos.reports.listByScenario(group.scenarioId)).length).toBe(1);
   });
 
