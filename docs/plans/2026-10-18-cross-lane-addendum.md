@@ -181,3 +181,11 @@ Minor (do in the same task): M1 clear cached rejected `refs` in progress reporte
 ## T2.10a–b interview math (merged 2026-10-24)
 - Docs-keeper: ENGINE §18.4–§18.6 must state: a PSM crossing at or below zero at the first price returns that first price; zero-demand elasticity = 0; representatives can fall back to unmapped rows; MaxDiff design guarantees each item ≥ 3 appearances and distinct 4-item sets, not full pair balance; Gabor-Granger `revenueMaxPrice` is null when revenue is zero at every price; non-integer/out-of-range ratings are excluded and counted.
 - Deferred Minors: choice distributions keyed by label (alphabetical) rather than option order; `best_worst` questions report only via `maxdiff`; `estimatePanelCost` prices the last partial batch as full.
+
+## T2.9a–b report engine part 1 (merged 2026-10-24) — rulings for T2.9c–f
+- Prediction confidence for count/unbounded metrics (`counts.posts`, `virality`, …): `confidence = clamp01(1 − (p90 − p10) / max(|median|, 1))`; bounded metrics keep the ENGINE §17 ranges. Docs-first: add to ENGINE §17.
+- Verdict with all medians null: `conditional_go` with the condition "Insufficient simulated evidence — rerun with more replicas or agents" (document in ENGINE §17.5).
+- Writer verdict overrides must cite a pack marker (`[[P…]]`/`[[N…]]`); uncited overrides are ignored and `clamped: true` is logged in the audit. The mock writer and `toWriterVerdict` include a marker when they request a move.
+- Assemble: pass `quoted.size` (from `quotedRefs`) to `topUpQuotes` and count added quotes from the block. `quoteMatches` rejects stitched fragments < 12 chars; quotes < 20 chars validate but do not count toward the ≥ 10 minimum.
+- Facade exports `buildChartTables`, `ChartTable`, `ChartTables` from `./report/charts`.
+- Deferred Minors: a fake quote in an uncited paragraph is kept (unattributed); backtick/italic/`<q>` quotes not treated as quotes.
