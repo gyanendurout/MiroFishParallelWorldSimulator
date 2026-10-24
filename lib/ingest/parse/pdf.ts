@@ -5,6 +5,13 @@ import { getDocumentProxy } from "unpdf";
 import { INGEST_LIMITS } from "@/lib/config/limits";
 import { LimitExceededError, ValidationError, isAppError } from "@/lib/utils/errors";
 
+import {
+  locateStreamDict,
+  mayFollowDictionary,
+  valuesOf,
+  type PdfDict,
+  type PdfValue,
+} from "./pdf-dict";
 import { normalizeSeedText, tooMuchText, type ParsedDocument } from "./text";
 
 type PdfDocument = Awaited<ReturnType<typeof getDocumentProxy>>;
@@ -33,6 +40,11 @@ const unreadable = (cause?: unknown): ValidationError =>
 const tooComplex = (): ValidationError => corrupt("This PDF has too many streams to read.");
 const hiddenLayers = (): ValidationError =>
   corrupt("This PDF stacks stream filters, which cannot be checked safely.");
+const encrypted = (): ValidationError => corrupt("Encrypted PDFs are not supported.");
+const unreadableDictionary = (): ValidationError =>
+  corrupt("This PDF has a stream whose dictionary cannot be read safely.");
+const unmeasurableFilter = (): ValidationError =>
+  corrupt("This PDF uses a stream filter that cannot be checked safely.");
 const expandsTooFar = (budget: number): ValidationError =>
   corrupt(`This PDF expands to more than ${budget / MIB} MB.`);
 const tooManyPages = (actual: number): LimitExceededError =>
@@ -52,14 +64,16 @@ const CR = 0x0d;
 const WHITESPACE: ReadonlySet<number> = new Set([0x00, 0x09, 0x0a, 0x0c, 0x0d, 0x20]);
 const DELIMITERS: ReadonlySet<number> = new Set([...Buffer.from("()<>[]{}/%", "latin1")]);
 const GREATER_THAN = 0x3e;
-/** How far back from its `stream` keyword a stream's dictionary is read. */
-const DICT_WINDOW_BYTES = 4_096;
-const IMAGE_DICT = /\/Subtype\s*\/Image\b/;
-/** A /Filter array: a chain of filters cannot be measured without decoding every layer. */
-const FILTER_ARRAY = /\/Filter\s*\[([^\]]*)\]/;
-/** A /Filter given by reference, which may resolve to an array. */
-const FILTER_REFERENCE = /\/Filter\s+\d+\s+\d+\s+R\b/;
-const FILTER_NAME = /\/[^\s/[\]<>()]+/g;
+/** Filters whose output cannot be measured natively here (they expand without a ceiling). */
+const UNMEASURED_FILTERS: ReadonlySet<string> = new Set([
+  "LZWDecode",
+  "LZW",
+  "RunLengthDecode",
+  "RL",
+]);
+/** A name `/Encrypt`, also as pdf.js reads it when written with #xx escapes (ISO 32000-1 7.3.5). */
+const ENCRYPT_ENTRY =
+  /\/(?:E|#45)(?:n|#6[eE])(?:c|#63)(?:r|#72)(?:y|#79)(?:p|#70)(?:t|#74)(?![^\0\t\n\f\r ()<>[\]{}/%])/;
 
 /** The next CR or LF at or after `from` (or -1). Calls move forward, so each byte is read once. */
 function eolFinder(buffer: Buffer): (from: number) => number {
@@ -93,17 +107,43 @@ function isZlibHeader(cmf: number | undefined, flg: number | undefined): boolean
   return (cmf & 0x0f) === 8 && (cmf * 256 + flg) % 31 === 0 && (flg & 0x20) === 0;
 }
 
-/** The dictionary in front of a stream's keyword: from its `obj`, at most 4 KB back. */
-function streamDict(buffer: Buffer, at: number): string {
-  const window = buffer.subarray(Math.max(0, at - DICT_WINDOW_BYTES), at);
-  return window.toString("latin1", Math.max(0, window.lastIndexOf("obj")));
+/** The filter names of a dictionary; a chain, or a filter by reference or of an odd shape, is refused. */
+function filterNames(dict: PdfDict): readonly string[] {
+  return valuesOf(dict, "Filter").flatMap((value: PdfValue): string[] => {
+    if (value.type === "name") return [value.name];
+    if (value.type !== "array") throw hiddenLayers();
+    const names = value.items.flatMap((item) => (item.type === "name" ? [item.name] : []));
+    if (names.length !== value.items.length || names.length > 1) throw hiddenLayers();
+    return names;
+  });
 }
 
-/** Refuses a chain of filters, or a filter given by reference (which can hide a chain). */
-function assertSingleFilter(dict: string): void {
-  if (FILTER_REFERENCE.test(dict)) throw hiddenLayers();
-  const names = FILTER_ARRAY.exec(dict)?.[1]?.match(FILTER_NAME) ?? [];
+/** True for a dictionary that declares `/Subtype /Image` at its top level. */
+const declaresImage = (dict: PdfDict): boolean =>
+  valuesOf(dict, "Subtype").some((value) => value.type === "name" && value.name === "Image");
+
+/** Refuses what cannot be measured (filter chains, LZW and RunLength on content); the stream's kind. */
+function checkDictionary(dict: PdfDict): "image" | "content" {
+  const names = filterNames(dict);
   if (names.length > 1) throw hiddenLayers();
+  const kind = declaresImage(dict) ? "image" : "content";
+  if (kind === "content" && names.some((name) => UNMEASURED_FILTERS.has(name)))
+    throw unmeasurableFilter();
+  return kind;
+}
+
+/** The kind of the stream whose keyword is at `at`, or null for a keyword that opens no stream. */
+function streamKind(buffer: Buffer, at: number): "image" | "content" | null {
+  const dict = locateStreamDict(buffer, at);
+  if (dict !== null) return checkDictionary(dict);
+  if (mayFollowDictionary(buffer, at)) throw unreadableDictionary();
+  return null;
+}
+
+/** Refuses any file that names /Encrypt (trailer or cross-reference stream): its streams are not measurable. */
+function assertNotEncrypted(bytes: Uint8Array): void {
+  const text = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("latin1");
+  if (ENCRYPT_ENTRY.test(text)) throw encrypted();
 }
 
 const isOutputCap = (error: unknown): boolean =>
@@ -152,16 +192,16 @@ function assertStreamsWithinBudget(bytes: Uint8Array): void {
   const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const used = { content: 0, image: 0 };
   for (const { at, start } of findStreams(buffer)) {
-    const dict = streamDict(buffer, at);
-    assertSingleFilter(dict);
-    if (!isZlibHeader(buffer[start], buffer[start + 1])) continue;
-    const kind = IMAGE_DICT.test(dict) ? "image" : "content";
+    if (start >= buffer.length) continue; // a keyword with no data after it holds nothing to inflate
+    const kind = streamKind(buffer, at);
+    if (kind === null || !isZlibHeader(buffer[start], buffer[start + 1])) continue;
     const budget =
       kind === "image" ? INGEST_LIMITS.maxPdfImageInflatedBytes : INGEST_LIMITS.maxPdfInflatedBytes;
     const output = inflate(buffer.subarray(start), budget - used[kind]);
     if (output === null || used[kind] + output.length > budget) throw expandsTooFar(budget);
-    // Raw pixel data may begin with any two bytes; any other stream inflating to zlib is a hidden layer.
-    if (kind === "content" && isZlibHeader(output[0], output[1])) throw hiddenLayers();
+    // No stream legitimately inflates to more zlib data: a hidden layer (an image whose first two
+    // pixels happen to spell a zlib header is refused with it).
+    if (isZlibHeader(output[0], output[1])) throw hiddenLayers();
     used[kind] += output.length;
   }
 }
@@ -251,6 +291,7 @@ async function extractText(pdf: PdfDocument, maxChars: number): Promise<string> 
  * the stream budget, 200 pages and `maxChars` of text (ARCHITECTURE.md section 10.3).
  */
 export async function parsePdf(bytes: Uint8Array, maxChars: number): Promise<ParsedDocument> {
+  assertNotEncrypted(bytes);
   assertStreamsWithinBudget(bytes);
   const pdf = await getDocumentProxy(new Uint8Array(bytes), {
     verbosity: PDFJS_ERRORS_ONLY,
