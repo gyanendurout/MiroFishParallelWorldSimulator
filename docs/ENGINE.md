@@ -261,7 +261,7 @@ Seed facts (each prefixed "As of 2026-10-18:"): US participation 24.3M in 2025 w
 | 17 | Interest tags | segment tags ∪ slugified persona interests (after §4.3), ≤ 8 |
 | 18 | `outDegreeTarget` | §5.1 |
 
-Named actors take attributes from the spec, not the sampler: activity heavy (brand, competitor, media, reviewer, athlete) or regular (others); influence macro (brand, competitor, media, reviewer, athlete, governing body) or micro (forum regular, retailer, customer service); λ = 0.8; sentiment = `stance`; awareness 1; intent 0; platforms from the spec. Actors are excluded from every population metric.
+Named actors take attributes from the spec, not the sampler: activity heavy (brand, competitor, media, reviewer, athlete) or regular (others); influence macro (brand, competitor, media, reviewer, athlete, governing body) or micro (forum regular, retailer, customer service); λ = 0.8; sentiment = `stance`; awareness 1; intent 0; platforms from the spec; communities = the first 3 communities of the spec in spec order (an agent belongs to at most 3, DM §5 `AgentAttributes`). Actors are excluded from every population metric (and do not count towards the 3-member community minimum of §5.3).
 
 Acceptance: same spec + world seed ⇒ identical attributes; at N = 300 tier shares within ±5 points of target (FR-WLD-06).
 

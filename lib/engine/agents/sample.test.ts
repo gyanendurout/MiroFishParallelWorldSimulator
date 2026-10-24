@@ -1,7 +1,8 @@
 // lib/engine/agents/sample.test.ts
 import { describe, expect, it } from "vitest";
 
-import { testSegments, testSpec } from "@/tests/helpers/spec-fixture";
+import { AgentAttributesSchema } from "@/lib/engine/schemas";
+import { testCommunities, testSegments, testSpec } from "@/tests/helpers/spec-fixture";
 
 import { assignSegments, meanDegree, sampleWorldAgents, segmentQuotas } from "./sample";
 
@@ -84,6 +85,19 @@ describe("attribute sampling (ENGINE §4.2)", () => {
     expect(brand?.attributes.stubbornness).toBe(0.8);
     expect(brand?.attributes.communities).toEqual(["general-chat", "gear-talk", "deals"]);
     expect(brand?.attributes.interestTags.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("caps an actor at three communities (the first in spec order) when the spec has six", () => {
+    const extra = ["drills", "tournaments", "coaching"].map((slug) => ({
+      ...testCommunities()[0],
+      slug,
+      name: slug,
+      topicTags: [slug],
+    }));
+    const spec = testSpec({ communities: [...testCommunities(), ...extra] });
+    const [brand] = sampleWorldAgents({ spec, n: 80, worldSeed: 42, indices: [80] });
+    expect(brand?.attributes.communities).toEqual(["general-chat", "gear-talk", "deals"]);
+    expect(AgentAttributesSchema.safeParse(brand?.attributes).success).toBe(true);
   });
 
   it("targets dBar(N) = clamp(round(10·(N/60)^0.5), 6, 25)", () => {

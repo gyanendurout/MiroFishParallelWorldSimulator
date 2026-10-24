@@ -254,7 +254,7 @@ export const HEAVY_ACTORS: ReadonlySet<ActorRole> = new Set([
 ]);
 const ACTOR_TAG_PADDING = ["news", "community", "general"];
 
-/** Named actors (ENGINE §4.2; plan decision D9): fixed attributes from the spec, member of every community. */
+/** Named actors (ENGINE §4.2; plan decision D9): fixed attributes from the spec, member of the first 3 communities. */
 export function actorAgent(input: {
   readonly actor: NamedActor;
   readonly index: number;
@@ -283,7 +283,8 @@ export function actorAgent(input: {
       stubbornness: SAMPLING.actorLambda,
       priceSensitivity: 3,
       brandAffinity: { subject: actor.stance },
-      communities: spec.communities.map((c) => c.slug),
+      // At most 3 communities per agent (AgentAttributesSchema): the first ones in spec order (ENGINE §4.2).
+      communities: spec.communities.slice(0, GRAPH.maxCommunitiesPerAgent).map((c) => c.slug),
       interestTags: tags,
       outDegreeTarget: GRAPH.actorSeedFollows,
     },

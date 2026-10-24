@@ -47,6 +47,9 @@ describe("build-world steps (mock)", () => {
     ).toBe(true);
     expect(world.stats).toMatchObject({ agents: 60, actors: 4, seedPosts: 15 });
     expect(world.stats?.graph.medianOutDegree).toBeGreaterThanOrEqual(8);
+    expect(world.stats?.graph.medianOutDegree).toBeLessThanOrEqual(15);
+    // Population members only (actors do not count towards the 3-member minimum, ENGINE §4.2).
+    expect(Object.values(world.stats?.communityMembers ?? {}).every((n) => n >= 3)).toBe(true);
     expect(
       (await t.ctx.repos.communities.listByWorld(world.id)).every((c) => c.memberCount >= 3),
     ).toBe(true);

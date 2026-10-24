@@ -65,4 +65,23 @@ describe("seed posts (ENGINE §5.4)", () => {
       ]),
     );
   });
+
+  it("keeps suffixed handles within 20 characters and never reuses a natural _2 handle", () => {
+    const long = "@abcdefghijklmnopqrst";
+    const resolved = resolveHandles([
+      { index: 0, handle: `${long}~0` },
+      { index: 1, handle: "@kim_2~1" },
+      { index: 2, handle: `${long}~2` },
+      { index: 3, handle: "@kim~3" },
+      { index: 4, handle: "@kim~4" },
+    ]);
+    expect([...resolved.values()]).toEqual([
+      long,
+      "@kim_2",
+      "@abcdefghijklmnopqr_2",
+      "@kim",
+      "@kim_3",
+    ]);
+    expect([...resolved.values()].every((h) => /^@[a-z0-9_]{3,20}$/.test(h))).toBe(true);
+  });
 });
