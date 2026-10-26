@@ -153,6 +153,8 @@ const REGISTRY = {
     findById: reports.getReport,
     findHeader: reports.getReportHeader,
     findByRequestId: reports.findReportByRequestId,
+    listByRunGroup: reports.listReportsByRunGroup,
+    lockForUpdate: reports.lockReport,
     listByScenario: reports.listReports,
     update: reports.updateReport,
     setProgress: reports.setReportProgress,

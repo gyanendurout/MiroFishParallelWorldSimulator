@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 
 import {
   ErrorInfoSchema,
@@ -168,6 +168,30 @@ export async function listReports(db: Database, scenarioId: string): Promise<Rep
     .where(eq(reports.scenarioId, scenarioId))
     .orderBy(desc(reports.createdAt));
   return rows.map(toReport);
+}
+
+/** Reports whose baseline or comparison set contains the run group, newest first. */
+export async function listReportsByRunGroup(
+  db: Database,
+  runGroupId: string,
+): Promise<ReportRecord[]> {
+  const rows = await db
+    .select()
+    .from(reports)
+    .where(
+      or(
+        eq(reports.runGroupId, runGroupId),
+        sql`${runGroupId}::uuid = any(${reports.compareRunGroupIds})`,
+      ),
+    )
+    .orderBy(desc(reports.createdAt));
+  return rows.map(toReport);
+}
+
+/** The report row locked for the rest of the transaction (R25 retry). */
+export async function lockReport(db: Database, id: string): Promise<ReportRecord | null> {
+  const [row] = await db.select().from(reports).where(eq(reports.id, id)).for("update");
+  return row ? toReport(row) : null;
 }
 
 export async function updateReport(

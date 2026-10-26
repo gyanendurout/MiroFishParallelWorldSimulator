@@ -1,6 +1,7 @@
 // tests/integration/helpers/fixtures.ts — fixtures built through the real routes (mock provider)
 import { POST as extract } from "@/app/api/scenarios/[id]/extract/route";
 import { POST as addSeeds } from "@/app/api/scenarios/[id]/seeds/route";
+import { POST as createRunGroupRoute } from "@/app/api/run-groups/route";
 import { POST as createWorldRoute } from "@/app/api/scenarios/[id]/worlds/route";
 import { POST as createScenarioRoute } from "@/app/api/scenarios/route";
 import { getDb } from "@/lib/db/client";
@@ -64,6 +65,22 @@ export async function readyScenario(): Promise<string> {
   held.mockRestore();
   await runExtraction(id);
   return id;
+}
+
+/** Ready world plus a 1-replica, 2-round group run to completion (auto-report on, so one report exists). */
+export async function finishedRunGroup(): Promise<{
+  readonly scenarioId: string;
+  readonly worldId: string;
+  readonly runGroupId: string;
+  readonly runId: string;
+}> {
+  const { scenarioId, worldId } = await readyWorld();
+  const created = dataOf<{ runGroup: { id: string }; runs: { id: string }[] }>(
+    await call(createRunGroupRoute, "/api/run-groups", { json: { worldId, ...TINY_RUN } }),
+    201,
+  );
+  await drainJobs();
+  return { scenarioId, worldId, runGroupId: created.runGroup.id, runId: created.runs[0]?.id ?? "" };
 }
 
 export const TINY_RUN = {

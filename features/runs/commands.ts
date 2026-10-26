@@ -7,16 +7,24 @@ import {
   type Repositories,
   type RunGroupRecord,
 } from "@/lib/db/repositories";
-import type { CostEstimate } from "@/lib/engine/schemas";
+import { createEngineContext } from "@/lib/engine";
+import type { CostEstimate, RunStatus } from "@/lib/engine/schemas";
 import {
   toRunGroupDto,
   toRunSummaryDto,
   type RunGroupDto,
   type RunSummaryDto,
 } from "@/lib/engine/schemas/dto";
+import { cancelGroupJobs, resumeGroupJobs } from "@/lib/jobs/control";
+import { getJobDriver } from "@/lib/jobs/driver";
 import { enqueueFailure, enqueueOrFail } from "@/lib/jobs/enqueue";
 import { eventIds } from "@/lib/jobs/events";
-import { LimitExceededError } from "@/lib/utils/errors";
+import {
+  InvalidStateError,
+  JobEnqueueError,
+  LimitExceededError,
+  isAppError,
+} from "@/lib/utils/errors";
 
 import { planRunGroup, planSizeEstimate, type RunGroupPlan } from "./plan";
 import type { CreateRunGroupBody, EstimateBody } from "./schemas";
@@ -139,4 +147,38 @@ export async function estimateRunGroupDraft(input: EstimateBody): Promise<Estima
   if ("agents" in input) return planSizeEstimate(input);
   const plan = await planRunGroup(await getRepositories(), input);
   return { estimate: plan.estimate, warnings: plan.warnings };
+}
+
+type GroupState = { readonly id: string; readonly status: RunStatus };
+
+/** R17 - optimistic cancel (ARCHITECTURE section 6.4): replicas show cancelled at once; idempotent; the DB flag stops every step. */
+export async function cancelRunGroup(
+  runGroupId: string,
+): Promise<{ readonly runGroup: GroupState; readonly cancelled: number }> {
+  const outcome = await cancelGroupJobs(
+    { ctx: await createEngineContext(), driver: getJobDriver() },
+    runGroupId,
+  );
+  return {
+    runGroup: { id: runGroupId, status: outcome.status },
+    cancelled: outcome.cancelledRunIds.length,
+  };
+}
+
+/** R18 - failed/cancelled replicas back to queued, then the dispatcher hands out free slots (API.md section 6.4). */
+export async function resumeRunGroup(
+  runGroupId: string,
+): Promise<{ readonly runGroup: GroupState; readonly resumed: readonly string[] }> {
+  const deps = { ctx: await createEngineContext(), driver: getJobDriver() };
+  const outcome = await resumeGroupJobs(deps, runGroupId).catch((error: unknown) => {
+    throw isAppError(error) ? error : new JobEnqueueError(undefined, { cause: error });
+  });
+  if (outcome.resumedRunIds.length === 0) {
+    throw new InvalidStateError(
+      "Nothing to resume: no replica failed or was cancelled.",
+      "nothing_to_resume",
+      outcome.status,
+    );
+  }
+  return { runGroup: { id: runGroupId, status: outcome.status }, resumed: outcome.resumedRunIds };
 }

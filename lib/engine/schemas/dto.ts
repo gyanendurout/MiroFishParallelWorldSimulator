@@ -617,3 +617,26 @@ export function toJobEventDto(row: JobEventRecord): JobEventDto {
     data: row.data,
   };
 }
+
+const COLOR_SLOTS = 8;
+
+/**
+ * Segment colour slots 1-8 by descending share (ties keep spec order), the rule of UI section 7.2, so
+ * a segment has the same colour on every page (addendum "UI T4.4 + T4.5"). Beyond eight segments the
+ * last slot is reused.
+ */
+export function segmentRefs(
+  segments: readonly { readonly id: string; readonly name: string; readonly share: number }[],
+): SegmentRefDto[] {
+  const rank = new Map(
+    segments
+      .map((segment, index) => ({ segment, index }))
+      .toSorted((a, b) => b.segment.share - a.segment.share || a.index - b.index)
+      .map(({ segment }, position) => [segment.id, Math.min(position + 1, COLOR_SLOTS)] as const),
+  );
+  return segments.map((segment) => ({
+    id: segment.id,
+    name: segment.name,
+    colorSlot: rank.get(segment.id) ?? COLOR_SLOTS,
+  }));
+}

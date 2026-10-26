@@ -125,6 +125,8 @@ const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
     "setProgress",
     "upsertSection",
     "transition",
+    "listByRunGroup",
+    "lockForUpdate",
   ],
   interviews: [
     "insert",
@@ -152,7 +154,7 @@ const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
   jobEvents: ["append", "appendStatus", "countStatus", "list", "listByRun"],
   health: ["check"],
 };
-const REGISTRY_METHOD_COUNT = 128;
+const REGISTRY_METHOD_COUNT = 130;
 
 describe("repository registry (ARCHITECTURE.md section 7.3)", () => {
   let t: TestDatabase;
