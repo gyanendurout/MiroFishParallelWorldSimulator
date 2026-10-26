@@ -121,6 +121,7 @@ const REGISTRY = {
     insertPending: rounds.insertPendingRounds,
     update: rounds.updateRound,
     listRange: rounds.listRoundRange,
+    latestSettled: rounds.latestSettledRound,
     reset: runData.resetRunRound,
     clearTurns: runData.clearRoundTurns,
   },
@@ -128,6 +129,7 @@ const REGISTRY = {
     upsertMany: rounds.upsertAgentStates,
     listByRound: rounds.listAgentStates,
     historyOf: rounds.listAgentStateHistory,
+    pageByRound: rounds.pageAgentStates,
   },
   narratives: {
     replaceRound: narratives.replaceNarratives,
@@ -137,6 +139,7 @@ const REGISTRY = {
     upsertMany: posts.upsertPosts,
     findByIds: posts.getPostsByIds,
     list: posts.listPosts,
+    withAuthors: posts.attachPostViews,
     listInRounds: posts.listRunPostsInRounds,
     upsertReactions: posts.upsertReactions,
     upsertExposures: posts.upsertExposures,

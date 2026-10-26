@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, isNotNull, lte } from "drizzle-orm";
 
 import type { RoundStatus } from "@/lib/engine/schemas/enums";
 import { RoundMetricsSchema, type RoundMetrics } from "@/lib/engine/schemas/metrics";
@@ -149,4 +149,61 @@ export async function listAgentStateHistory(
     .from(agentStates)
     .where(and(eq(agentStates.runId, runId), eq(agentStates.agentId, agentId)))
     .orderBy(desc(agentStates.round));
+}
+
+/** The newest settled round that has metrics (the live header of R19), or null before the first settles. */
+export async function latestSettledRound(db: Database, runId: string): Promise<RoundRecord | null> {
+  const [row] = await db
+    .select()
+    .from(runRounds)
+    .where(
+      and(
+        eq(runRounds.runId, runId),
+        eq(runRounds.status, "settled"),
+        isNotNull(runRounds.metrics),
+      ),
+    )
+    .orderBy(desc(runRounds.round))
+    .limit(1);
+  return row ?? null;
+}
+
+export interface AgentStateRow {
+  readonly agentId: string;
+  readonly agentIndex: number;
+  readonly segmentId: string | null;
+  readonly awareness: number;
+  readonly sentiment: number;
+  readonly intent: number;
+  readonly stanceText: string;
+}
+
+/** G11: one round of a replica as light rows ordered by agent index; keyset on the index; `limit + 1` rows. */
+export async function pageAgentStates(
+  db: Database,
+  runId: string,
+  round: number,
+  page: { readonly afterIndex?: number; readonly limit: number },
+): Promise<AgentStateRow[]> {
+  return db
+    .select({
+      agentId: agentStates.agentId,
+      agentIndex: agents.index,
+      segmentId: agents.segmentId,
+      awareness: agentStates.awareness,
+      sentiment: agentStates.sentiment,
+      intent: agentStates.intent,
+      stanceText: agentStates.stanceText,
+    })
+    .from(agentStates)
+    .innerJoin(agents, eq(agents.id, agentStates.agentId))
+    .where(
+      and(
+        eq(agentStates.runId, runId),
+        eq(agentStates.round, round),
+        page.afterIndex === undefined ? undefined : gt(agents.index, page.afterIndex),
+      ),
+    )
+    .orderBy(asc(agents.index))
+    .limit(page.limit + 1);
 }

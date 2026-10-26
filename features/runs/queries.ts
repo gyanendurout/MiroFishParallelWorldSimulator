@@ -1,26 +1,49 @@
 import "server-only";
 
+import { z } from "zod";
+
+import { API_LIMITS } from "@/lib/config/limits";
 import {
   getRepositories,
   requireRow,
   type RunGroupRecord,
+  type PostRecord,
+  type Repositories,
   type RunRecord,
 } from "@/lib/db/repositories";
 import { computeGroupAggregate, createEngineContext, expandSchedule } from "@/lib/engine";
-import type { GroupAggregate } from "@/lib/engine/schemas";
+import type { GroupAggregate, RoundMetrics } from "@/lib/engine/schemas";
 import {
   segmentRefs,
+  toJobEventDto,
+  toNarrativeDto,
+  toPostDto,
   toReportSummaryDto,
+  toRoundDto,
+  toRunDto,
   toRunEventDto,
   toRunGroupDto,
   toRunSummaryDto,
+  type JobEventDto,
+  type NarrativeDto,
+  type PostDto,
   type ReportSummaryDto,
+  type RoundDto,
+  type RunDto,
   type RunEventDto,
   type RunGroupDto,
   type RunSummaryDto,
   type SegmentRefDto,
 } from "@/lib/engine/schemas/dto";
+import { NotFoundError } from "@/lib/utils/errors";
 import { latestDate, weakEtag } from "@/lib/utils/etag";
+import { formatSimLabel } from "@/lib/utils/format";
+import { decodeCursor, toPage, type Page } from "@/lib/utils/pagination";
+
+import type { AgentStatesQuery, PostsQuery, RoundsQuery, RunQuery } from "./schemas";
+
+/** A thread holds at most this many posts (root plus replies) in one response. */
+const THREAD_MAX = 500;
 
 export type RunGroupSnapshot = {
   readonly group: RunGroupRecord;
@@ -87,4 +110,141 @@ export async function expandRunGroup(snapshot: RunGroupSnapshot): Promise<RunGro
     })),
     segments: segmentRefs(world?.spec?.segments ?? []),
   };
+}
+
+const POST_CURSOR = z.tuple([z.int(), z.uuid()]);
+const STATE_CURSOR = z.tuple([z.int().min(0), z.uuid()]);
+export type RunViewDto = {
+  readonly run: RunDto;
+  readonly latestRound: {
+    readonly round: number;
+    readonly simLabel: string;
+    readonly metrics: RoundMetrics;
+  } | null;
+  readonly logs: { readonly items: readonly JobEventDto[]; readonly lastSeq: number };
+};
+export type AgentStateDto = {
+  readonly agentId: string;
+  readonly segmentId: string | null;
+  readonly awareness: number;
+  readonly sentiment: number;
+  readonly intent: number;
+  readonly stanceText: string;
+};
+
+/** R19 - ETag W/"<updatedAt>-<progress.version>-<last log seq>" (API.md section 1.4). */
+export async function getRunView(
+  runId: string,
+  query: RunQuery,
+): Promise<{ readonly data: RunViewDto; readonly etag: string }> {
+  const repos = await getRepositories();
+  const run = await requireRow(repos.runs.findById(runId), "Run");
+  const [latest, logs] = await Promise.all([
+    repos.runRounds.latestSettled(runId),
+    repos.jobEvents.listByRun(runId, { afterSeq: query.logsAfter, limit: query.logLimit }),
+  ]);
+  const lastSeq = logs.at(-1)?.seq ?? query.logsAfter;
+  const latestRound = latest?.metrics
+    ? {
+        round: latest.round,
+        simLabel: formatSimLabel(latest.simStartMinute),
+        metrics: latest.metrics,
+      }
+    : null;
+  return {
+    data: { run: toRunDto(run), latestRound, logs: { items: logs.map(toJobEventDto), lastSeq } },
+    etag: weakEtag({ updatedAt: run.updatedAt, version: run.progress.version, lastSeq }),
+  };
+}
+
+/** R20 */
+export async function getRunRounds(
+  runId: string,
+  query: RoundsQuery,
+): Promise<{ readonly rounds: readonly RoundDto[]; readonly narratives: readonly NarrativeDto[] }> {
+  const repos = await getRepositories();
+  await requireRow(repos.runs.findById(runId), "Run");
+  const [rounds, narratives] = await Promise.all([
+    repos.runRounds.listRange(runId, { from: query.from, to: query.to }),
+    repos.narratives.listByRun(runId),
+  ]);
+  return {
+    rounds: rounds.map((round) => toRoundDto(round, query.segments === "1")),
+    narratives: narratives.map(toNarrativeDto),
+  };
+}
+
+async function threadPosts(repos: Repositories, run: RunRecord, rootId: string) {
+  const [root] = await repos.posts.findByIds([rootId]);
+  if (!root || root.runId !== run.id) throw new NotFoundError("Thread");
+  return repos.posts.list({ runId: run.id, threadId: rootId, order: "asc", limit: THREAD_MAX });
+}
+
+/** R21 - browser (cursor), live (`afterSeq`) and thread (`threadId`) modes; live and thread answer `nextCursor: null`. */
+export async function getRunPosts(runId: string, query: PostsQuery): Promise<Page<PostDto>> {
+  const repos = await getRepositories();
+  const run = await requireRow(repos.runs.findById(runId), "Run");
+  const view = async (rows: readonly PostRecord[]) =>
+    (await repos.posts.withAuthors(rows)).map(toPostDto);
+  if (query.threadId) {
+    return { items: await view(await threadPosts(repos, run, query.threadId)), nextCursor: null };
+  }
+  if (query.afterSeq !== undefined) {
+    const rows = await repos.posts.list({
+      runId,
+      order: "asc",
+      cursorSeq: query.afterSeq,
+      limit: API_LIMITS.LIVE_POSTS_MAX,
+    });
+    return { items: await view(rows), nextCursor: null };
+  }
+  const after = query.cursor ? decodeCursor(query.cursor, POST_CURSOR) : undefined;
+  const rows = await repos.posts.list({
+    runId,
+    round: query.round,
+    platform: query.platform,
+    segmentId: query.segment,
+    community: query.community,
+    order: query.order,
+    cursorSeq: after?.[0],
+    limit: query.limit + 1,
+  });
+  const page = toPage(
+    rows,
+    query.limit,
+    (post) => [post.seq, post.id],
+    (post) => post,
+  );
+  return { items: await view(page.items), nextCursor: page.nextCursor };
+}
+
+/** G11 - per-replica agent state at `round=final|<n>`, cursor paginated by agent index. */
+export async function getAgentStates(
+  runId: string,
+  query: AgentStatesQuery,
+): Promise<Page<AgentStateDto>> {
+  const repos = await getRepositories();
+  await requireRow(repos.runs.findById(runId), "Run");
+  const round =
+    query.round === "final"
+      ? ((await repos.runRounds.latestSettled(runId))?.round ?? 0)
+      : query.round;
+  const after = query.cursor ? decodeCursor(query.cursor, STATE_CURSOR) : undefined;
+  const rows = await repos.agentStates.pageByRound(runId, round, {
+    afterIndex: after?.[0],
+    limit: query.limit,
+  });
+  return toPage(
+    rows,
+    query.limit,
+    (row) => [row.agentIndex, row.agentId],
+    (row) => ({
+      agentId: row.agentId,
+      segmentId: row.segmentId,
+      awareness: row.awareness,
+      sentiment: row.sentiment,
+      intent: row.intent,
+      stanceText: row.stanceText,
+    }),
+  );
 }

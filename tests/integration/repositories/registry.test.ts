@@ -97,13 +97,14 @@ const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
     "updateState",
   ],
   runEvents: ["insertMany", "listByGroup"],
-  runRounds: ["insertPending", "update", "listRange", "reset", "clearTurns"],
-  agentStates: ["upsertMany", "listByRound", "historyOf"],
+  runRounds: ["insertPending", "update", "listRange", "latestSettled", "reset", "clearTurns"],
+  agentStates: ["upsertMany", "listByRound", "historyOf", "pageByRound"],
   narratives: ["replaceRound", "listByRun"],
   posts: [
     "upsertMany",
     "findByIds",
     "list",
+    "withAuthors",
     "listInRounds",
     "upsertReactions",
     "upsertExposures",
@@ -154,7 +155,7 @@ const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
   jobEvents: ["append", "appendStatus", "countStatus", "list", "listByRun"],
   health: ["check"],
 };
-const REGISTRY_METHOD_COUNT = 130;
+const REGISTRY_METHOD_COUNT = 133;
 
 describe("repository registry (ARCHITECTURE.md section 7.3)", () => {
   let t: TestDatabase;

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type {
   AgentRecord,
+  PostView,
   ReportRecord,
   RoundRecord,
   RunEventRecord,
@@ -11,6 +12,7 @@ import type {
 
 import {
   toAgentSummaryDto,
+  toPostDto,
   toReportDto,
   toReportSummaryDto,
   toRoundDto,
@@ -160,5 +162,46 @@ describe("DTO projections, part 2 (T3.3)", () => {
     expect(dto.runGroupIds).toEqual(["a", "b"]);
     expect(dto).not.toHaveProperty("evidencePack");
     expect(dto).not.toHaveProperty("markdown");
+  });
+
+  it("projects a post with its title, author fallback and a short quote excerpt", () => {
+    const view = {
+      id: "p1",
+      seq: 3,
+      round: 1,
+      simMinute: 600,
+      platform: "forum",
+      kind: "post",
+      communitySlug: "gear-talk",
+      authorAgentId: null,
+      authorLabel: null,
+      parentPostId: null,
+      rootPostId: null,
+      quotedPostId: "p0",
+      title: "Is it worth it?",
+      content: "x",
+      sentiment: 0,
+      topics: [],
+      mentionsSubject: true,
+      brandMentions: [],
+      likeCount: 2,
+      replyCount: 1,
+      repostCount: 0,
+      quoteCount: 0,
+      exposureCount: 9,
+      engagement: 3,
+      runEventId: null,
+      author: null,
+      quoted: { id: "p0", seq: 1, content: "y".repeat(300), handle: "@ada_01" },
+    } as unknown as PostView;
+    const dto = toPostDto(view);
+    expect(dto).toMatchObject({
+      title: "Is it worth it?",
+      simLabel: "Day 1 · 10:00",
+      author: { label: "Narrator" },
+      counts: { likes: 2, exposures: 9 },
+    });
+    expect(dto.quoted?.excerpt).toHaveLength(140);
+    expect(toPostDto({ ...view, title: null })).not.toHaveProperty("title");
   });
 });

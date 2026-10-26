@@ -9,6 +9,7 @@ import type {
   InterviewRecord,
   JobEventRecord,
   NarrativeRecord,
+  PostView,
   ReportRecord,
   RoundRecord,
   RunEventRecord,
@@ -639,4 +640,100 @@ export function segmentRefs(
     name: segment.name,
     colorSlot: rank.get(segment.id) ?? COLOR_SLOTS,
   }));
+}
+
+export type PostAuthorDto =
+  | Readonly<{
+      agentId: string;
+      name: string;
+      handle: string;
+      segmentId: string | null;
+      actorRole: string | null;
+      influenceTier: string;
+    }>
+  | Readonly<{ label: string }>;
+export type PostDto = Readonly<{
+  id: string;
+  seq: number;
+  round: number;
+  simMinute: number;
+  simLabel: string;
+  platform: PostView["platform"];
+  kind: PostView["kind"];
+  communitySlug: string | null;
+  /** Forum thread roots only (addendum G12). */
+  title?: string | null;
+  author: PostAuthorDto;
+  parentPostId: string | null;
+  rootPostId: string | null;
+  quotedPostId: string | null;
+  quoted: Readonly<{ id: string; seq: number; handle: string | null; excerpt: string }> | null;
+  content: string;
+  sentiment: number;
+  topics: readonly string[];
+  mentionsSubject: boolean;
+  brandMentions: readonly string[];
+  counts: Readonly<{
+    likes: number;
+    replies: number;
+    reposts: number;
+    quotes: number;
+    exposures: number;
+  }>;
+  engagement: number;
+  runEventId: string | null;
+}>;
+
+const EXCERPT_CHARS = 140;
+const excerpt = (text: string): string =>
+  text.length <= EXCERPT_CHARS ? text : `${text.slice(0, EXCERPT_CHARS - 1).trimEnd()}…`;
+
+export function toPostDto(view: PostView): PostDto {
+  const author: PostAuthorDto = view.author
+    ? {
+        agentId: view.author.id,
+        name: view.author.name,
+        handle: view.author.handle,
+        segmentId: view.author.segmentId,
+        actorRole: view.author.actorRole,
+        influenceTier: view.author.influenceTier,
+      }
+    : { label: view.authorLabel ?? "Narrator" };
+  return {
+    id: view.id,
+    seq: view.seq,
+    round: view.round,
+    simMinute: view.simMinute,
+    simLabel: formatSimLabel(view.simMinute),
+    platform: view.platform,
+    kind: view.kind,
+    communitySlug: view.communitySlug,
+    ...(view.title === null ? {} : { title: view.title }),
+    author,
+    parentPostId: view.parentPostId,
+    rootPostId: view.rootPostId,
+    quotedPostId: view.quotedPostId,
+    quoted: view.quoted
+      ? {
+          id: view.quoted.id,
+          seq: view.quoted.seq,
+          handle: view.quoted.handle,
+          excerpt: excerpt(view.quoted.content),
+        }
+      : null,
+    content: view.content,
+    sentiment: view.sentiment,
+    topics: view.topics,
+    mentionsSubject: view.mentionsSubject,
+    brandMentions: view.brandMentions,
+    counts: {
+      likes: view.likeCount,
+      replies: view.replyCount,
+      reposts: view.repostCount,
+      quotes: view.quoteCount,
+      exposures: view.exposureCount,
+    },
+    engagement: view.engagement,
+    runEventId: view.runEventId,
+  };
 }
