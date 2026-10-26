@@ -224,3 +224,100 @@ export async function createWorld(
   await enqueueOrFail(buildEvent(row, 1), () => markWorldFailed(repos, row));
   return { world: toWorldDto(row) };
 }
+
+function assertNotBuilding(world: WorldRecord): void {
+  if (world.status === "queued" || world.status === "building") {
+    throw new InvalidStateError("Wait for the current build to finish.", "building", world.status);
+  }
+}
+
+/** In-place rebuild (DM section 8.2 ready/failed to queued); the attempt counts every queued transition so far (PD-16). */
+async function rebuildInPlace(
+  repos: Repositories,
+  worldId: string,
+  spec: PopulationSpec | null,
+): Promise<{ readonly row: WorldRecord; readonly attempt: number }> {
+  return repos.transaction(async (tx) => {
+    const current = await requireRow(tx.worlds.lockForUpdate(worldId), "World");
+    assertNotBuilding(current);
+    if (spec) await tx.worlds.update(worldId, { spec, specSource: "edited" });
+    const row = await tx.worlds.transition(worldId, "queued", { error: null, progress: null });
+    const attempt = await tx.jobEvents.countStatus({
+      refType: "world",
+      refId: worldId,
+      to: "queued",
+    });
+    return { row, attempt };
+  });
+}
+
+async function editedCopy(
+  repos: Repositories,
+  parent: WorldRecord,
+  spec: PopulationSpec,
+): Promise<WorldRecord> {
+  const { letter, version } = worldNaming(
+    await repos.worlds.listByScenario(parent.scenarioId),
+    parent,
+  );
+  const row = await insertWorld(repos, {
+    settings: null,
+    values: {
+      scenarioId: parent.scenarioId,
+      name: `World ${letter} v${version} · seed ${parent.seed}`,
+      version,
+      seed: parent.seed,
+      targetSize: parent.targetSize,
+      spec,
+      specSource: "edited",
+      parentWorldId: parent.id,
+      requestId: null,
+    },
+  });
+  await enqueueOrFail(buildEvent(row, 1), () => markWorldFailed(repos, row));
+  return row;
+}
+
+async function rebuildAndEnqueue(
+  repos: Repositories,
+  worldId: string,
+  spec: PopulationSpec | null,
+): Promise<WorldRecord> {
+  const { row, attempt } = await rebuildInPlace(repos, worldId, spec);
+  await enqueueOrFail(buildEvent(row, attempt), () => markWorldFailed(repos, row));
+  return row;
+}
+
+/** R12 - repaired spec (ENGINE section 3.2): in place without run groups (202), else a new version with the same seed (201, FR-WLD-12). */
+export async function updateWorldSpec(
+  worldId: string,
+  rawSpec: unknown,
+): Promise<{ readonly world: WorldDto; readonly mode: "rebuilt_in_place" | "new_world" }> {
+  const repos = await getRepositories();
+  const world = await requireRow(repos.worlds.findById(worldId), "World");
+  assertNotBuilding(world);
+  const repair = repairPopulationSpec(rawSpec, { source: "edited" });
+  if (!repair.ok) throw specError(repair.issues);
+  if ((await repos.runGroups.countByWorld(worldId)) === 0) {
+    return {
+      world: toWorldDto(await rebuildAndEnqueue(repos, worldId, repair.spec)),
+      mode: "rebuilt_in_place",
+    };
+  }
+  return { world: toWorldDto(await editedCopy(repos, world, repair.spec)), mode: "new_world" };
+}
+
+/** R13 - failed worlds and ready worlds without run groups; the stored spec is reused when present. */
+export async function rebuildWorld(worldId: string): Promise<{ readonly world: WorldDto }> {
+  const repos = await getRepositories();
+  const world = await requireRow(repos.worlds.findById(worldId), "World");
+  assertNotBuilding(world);
+  if ((await repos.runGroups.countByWorld(worldId)) > 0) {
+    throw new InvalidStateError(
+      "This world has run groups; edit its spec to create a new version.",
+      "has_run_groups",
+      world.status,
+    );
+  }
+  return { world: toWorldDto(await rebuildAndEnqueue(repos, worldId, null)) };
+}
