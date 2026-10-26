@@ -1,0 +1,142 @@
+import "server-only";
+
+import { getEnv } from "@/lib/config/env";
+import {
+  createOnce,
+  getRepositories,
+  type Repositories,
+  type RunGroupRecord,
+} from "@/lib/db/repositories";
+import type { CostEstimate } from "@/lib/engine/schemas";
+import {
+  toRunGroupDto,
+  toRunSummaryDto,
+  type RunGroupDto,
+  type RunSummaryDto,
+} from "@/lib/engine/schemas/dto";
+import { enqueueFailure, enqueueOrFail } from "@/lib/jobs/enqueue";
+import { eventIds } from "@/lib/jobs/events";
+import { LimitExceededError } from "@/lib/utils/errors";
+
+import { planRunGroup, planSizeEstimate, type RunGroupPlan } from "./plan";
+import type { CreateRunGroupBody, EstimateBody } from "./schemas";
+
+export type CreateRunGroupResult = {
+  readonly runGroup: RunGroupDto;
+  readonly runs: readonly RunSummaryDto[];
+  readonly estimate: CostEstimate;
+  readonly warnings: readonly string[];
+  readonly replayed?: true;
+};
+export type EstimateResult = {
+  readonly estimate: CostEstimate;
+  readonly warnings: readonly string[];
+};
+
+async function insertRunGroup(
+  repos: Repositories,
+  plan: RunGroupPlan,
+  requestId: string | undefined,
+): Promise<RunGroupRecord> {
+  if (plan.estimate.usd.group > plan.config.maxGroupCostUsd) {
+    throw new LimitExceededError(
+      "The estimated cost is above the group cap. Lower replicas or rounds, or raise the cap.",
+      {
+        limit: "group_cost_cap",
+        max: plan.config.maxGroupCostUsd,
+        actual: plan.estimate.usd.group,
+      },
+    );
+  }
+  return repos.transaction(async (tx) => {
+    const queued = (await tx.runs.countActive()) + plan.config.replicas;
+    const max = getEnv().MAX_QUEUED_RUNS;
+    if (queued > max) {
+      throw new LimitExceededError(
+        "Too many runs are waiting. Try again when some finish.",
+        { limit: "MAX_QUEUED_RUNS", max, actual: queued },
+        429,
+      );
+    }
+    const { group } = await tx.runGroups.createWithReplicas({
+      group: {
+        scenarioId: plan.scenario.id,
+        worldId: plan.world.id,
+        label: plan.input.variant.label,
+        variant: plan.input.variant,
+        config: plan.config,
+        baseSeed: plan.input.baseSeed ?? plan.scenario.seed,
+        replicas: plan.config.replicas,
+        autoReport: plan.input.autoReport,
+        estimate: plan.estimate,
+        clonedFromId: plan.input.clonedFromId ?? null,
+        requestId: requestId ?? null,
+      },
+      events: plan.events,
+      totalRounds: plan.totalRounds,
+      now: new Date(),
+    });
+    await tx.jobEvents.appendStatus({
+      scenarioId: plan.scenario.id,
+      refType: "run_group",
+      refId: group.id,
+      from: null,
+      to: "queued",
+    });
+    return group;
+  });
+}
+
+async function markGroupFailed(repos: Repositories, group: RunGroupRecord): Promise<void> {
+  const error = enqueueFailure("The run could not be started. Try again, or use Resume.");
+  await repos.transaction(async (tx) => {
+    for (const run of await tx.runs.listByGroup(group.id)) {
+      await tx.runs.update(run.id, { status: "failed", error });
+    }
+    await tx.runGroups.update(group.id, { status: "failed", error });
+    await tx.jobEvents.appendStatus({
+      scenarioId: group.scenarioId,
+      refType: "run_group",
+      refId: group.id,
+      from: "queued",
+      to: "failed",
+      reason: "job_enqueue_failed",
+    });
+  });
+}
+
+/** R14 - createRunGroup: plan, one transaction, then run/start.requested (event id run-start:<id>). */
+export async function createRunGroup(input: CreateRunGroupBody): Promise<CreateRunGroupResult> {
+  const repos = await getRepositories();
+  const plans: RunGroupPlan[] = [];
+  const { row, replayed } = await createOnce(
+    input.requestId,
+    (id) => repos.runGroups.findByRequestId(id),
+    async () => {
+      const plan = await planRunGroup(repos, input);
+      plans.push(plan);
+      return insertRunGroup(repos, plan, input.requestId);
+    },
+  );
+  if (!replayed) {
+    await enqueueOrFail(
+      { name: "run/start.requested", id: eventIds.runStart(row.id), data: { runGroupId: row.id } },
+      () => markGroupFailed(repos, row),
+    );
+  }
+  const runs = await repos.runs.listByGroup(row.id);
+  const result = {
+    runGroup: toRunGroupDto(row),
+    runs: runs.map(toRunSummaryDto),
+    estimate: row.estimate,
+    warnings: plans[0]?.warnings ?? [],
+  };
+  return replayed ? { ...result, replayed: true } : result;
+}
+
+/** R15 - pure estimate: an estimate above the cap is a warning here and a 422 in R14 (PD-26); `agents` selects the no-world form. */
+export async function estimateRunGroupDraft(input: EstimateBody): Promise<EstimateResult> {
+  if ("agents" in input) return planSizeEstimate(input);
+  const plan = await planRunGroup(await getRepositories(), input);
+  return { estimate: plan.estimate, warnings: plan.warnings };
+}

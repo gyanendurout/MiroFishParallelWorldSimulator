@@ -66,6 +66,12 @@ export async function readyScenario(): Promise<string> {
   return id;
 }
 
+export const TINY_RUN = {
+  variant: { label: "$219", variables: { price: 219 } },
+  config: { schedule: { kind: "custom", hours: [12, 12] }, replicas: 1, maxActivePerRound: 5 },
+  events: [],
+} as const;
+
 /** Ready scenario plus a world of 20 agents (seed 7) built by the mock provider through the build job. */
 export async function readyWorld(
   json: Record<string, unknown> = {},
