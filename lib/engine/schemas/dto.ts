@@ -4,13 +4,21 @@
  * imports types only.
  */
 import type {
+  AgentRecord,
+  CommunityRecord,
   InterviewRecord,
+  JobEventRecord,
+  NarrativeRecord,
   ReportRecord,
+  RoundRecord,
+  RunEventRecord,
   RunGroupRecord,
+  RunRecord,
   ScenarioRecord,
   SeedRecord,
   WorldRecord,
 } from "@/lib/db/repositories";
+import { formatSimLabel } from "@/lib/utils/format";
 import { toIso, toIsoOrNull } from "@/lib/utils/iso";
 
 export type ScenarioCounts = Readonly<
@@ -268,5 +276,344 @@ export function toInterviewSummaryDto(row: InterviewRecord): InterviewSummaryDto
     runId: row.runId,
     agentId: row.agentId,
     createdAt: toIso(row.createdAt),
+  };
+}
+
+/* ---- T3.3: worlds, run groups, runs, reports, interviews (API.md R10-R29) ---- */
+
+export type WorldDto = WorldSummaryDto &
+  Readonly<{
+    scenarioId: string;
+    spec: WorldRecord["spec"];
+    stats: WorldRecord["stats"];
+    modelIds: WorldRecord["modelIds"];
+  }>;
+export type AgentSummaryDto = Readonly<{
+  id: string;
+  index: number;
+  name: string;
+  handle: string;
+  segmentId: string | null;
+  actorRole: AgentRecord["actorRole"];
+  activityTier: AgentRecord["activityTier"];
+  influenceTier: AgentRecord["influenceTier"];
+  attributes: AgentRecord["attributes"];
+  persona: AgentRecord["persona"];
+  baseline: AgentRecord["baseline"];
+  promptTokens: number;
+}>;
+export type CommunityDto = Readonly<{
+  slug: string;
+  name: string;
+  description: string;
+  topicTags: readonly string[];
+  memberCount: number;
+}>;
+/** A world segment with its colour slot 1-8, served with run-group and report payloads (addendum UI T4.4/T4.5). */
+export type SegmentRefDto = Readonly<{ id: string; name: string; colorSlot: number }>;
+export type RunGroupDto = RunGroupSummaryDto &
+  Readonly<{
+    scenarioId: string;
+    variant: RunGroupRecord["variant"];
+    config: RunGroupRecord["config"];
+    autoReport: boolean;
+    estimate: RunGroupRecord["estimate"];
+    clonedFromId: string | null;
+    error: RunGroupRecord["error"];
+    updatedAt: string;
+  }>;
+export type RunSummaryDto = Readonly<{
+  id: string;
+  replicaIndex: number;
+  seed: number;
+  status: RunRecord["status"];
+  partialReason: RunRecord["partialReason"];
+  currentRound: number;
+  totalRounds: number;
+  progress: RunRecord["progress"];
+  costUsd: number;
+}>;
+export type RunDto = RunSummaryDto &
+  Readonly<{
+    runGroupId: string;
+    config: RunRecord["config"];
+    worldVars: RunRecord["worldVars"];
+    cancelRequested: boolean;
+    llmCallCount: number;
+    digest: string | null;
+    error: RunRecord["error"];
+    startedAt: string | null;
+    completedAt: string | null;
+  }>;
+export type RunEventDto = Readonly<{
+  id: string;
+  ordinal: number;
+  simMinute: number;
+  simLabel: string;
+  round: number;
+  authorKind: RunEventRecord["authorKind"];
+  authorAgentId: string | null;
+  authorLabel: string;
+  platform: RunEventRecord["platform"];
+  communitySlug: string | null;
+  title: string;
+  content: string;
+  aboutSubject: boolean;
+  sentiment: number;
+  variables: RunEventRecord["variables"];
+  reachBoost: number;
+  targetSegments: readonly string[];
+}>;
+export type RoundDto = Readonly<{
+  round: number;
+  simStartMinute: number;
+  simLabel: string;
+  hours: number;
+  status: RoundRecord["status"];
+  activeCount: number;
+  llmCalls: number;
+  costUsd: number;
+  metrics: Readonly<Record<string, unknown>> | null;
+}>;
+export type NarrativeDto = Readonly<{
+  id: string;
+  round: number;
+  kind: NarrativeRecord["kind"];
+  ordinal: number;
+  title: string;
+  summary: string;
+  stance: NarrativeRecord["stance"];
+  segmentsDriving: readonly string[];
+  representativePostIds: readonly string[];
+  momentum: NarrativeRecord["momentum"];
+  shareOfPosts: number;
+  risk: NarrativeRecord["risk"];
+}>;
+export type ReportDto = Readonly<{
+  id: string;
+  scenarioId: string;
+  runGroupIds: readonly string[];
+  template: ReportRecord["template"];
+  status: ReportRecord["status"];
+  title: string;
+  verdict: ReportRecord["verdict"];
+  bottomLine: ReportRecord["bottomLine"];
+  sections: ReportRecord["sections"];
+  predictions: ReportRecord["predictions"];
+  audit: ReportRecord["audit"];
+  isMock: boolean;
+  costUsd: number;
+  error: ReportRecord["error"];
+  createdAt: string;
+  completedAt: string | null;
+}>;
+export type JobEventDto = Readonly<{
+  seq: number;
+  at: string;
+  level: JobEventRecord["level"];
+  code: string;
+  message: string;
+  stepId: string | null;
+  data: JobEventRecord["data"];
+}>;
+export type ChatInterviewDto = Readonly<{
+  kind: "chat";
+  id: string;
+  status: InterviewRecord["status"];
+  title: string;
+  runGroupId: string;
+  runId: string;
+  agent: AgentSummaryDto;
+  transcript: InterviewRecord["transcript"];
+  createdAt: string;
+  updatedAt: string;
+}>;
+export type PanelInterviewDto = Readonly<{
+  kind: "panel";
+  id: string;
+  status: InterviewRecord["status"];
+  title: string;
+  runGroupId: string;
+  runId: string;
+  panel: InterviewRecord["panel"];
+  progress: Readonly<{ answered: number; total: number }>;
+  results: InterviewRecord["results"];
+  answers?: InterviewRecord["answers"];
+  error: InterviewRecord["error"];
+  createdAt: string;
+  updatedAt: string;
+}>;
+export type InterviewDto = ChatInterviewDto | PanelInterviewDto;
+
+export function toWorldDto(row: WorldRecord): WorldDto {
+  return {
+    ...toWorldSummaryDto(row),
+    scenarioId: row.scenarioId,
+    spec: row.spec,
+    stats: row.stats,
+    modelIds: row.modelIds,
+  };
+}
+
+/** Never carries `systemPrompt`: it is served only through R11's `includePrompt` call. */
+export function toAgentSummaryDto(row: AgentRecord): AgentSummaryDto {
+  return {
+    id: row.id,
+    index: row.index,
+    name: row.name,
+    handle: row.handle,
+    segmentId: row.segmentId,
+    actorRole: row.actorRole,
+    activityTier: row.activityTier,
+    influenceTier: row.influenceTier,
+    attributes: row.attributes,
+    persona: row.persona,
+    baseline: row.baseline,
+    promptTokens: row.promptTokens,
+  };
+}
+
+export function toCommunityDto(row: CommunityRecord): CommunityDto {
+  return {
+    slug: row.slug,
+    name: row.name,
+    description: row.description,
+    topicTags: row.topicTags,
+    memberCount: row.memberCount,
+  };
+}
+
+export function toRunGroupDto(row: RunGroupRecord): RunGroupDto {
+  return {
+    ...toRunGroupSummaryDto(row),
+    scenarioId: row.scenarioId,
+    variant: row.variant,
+    config: row.config,
+    autoReport: row.autoReport,
+    estimate: row.estimate,
+    clonedFromId: row.clonedFromId,
+    error: row.error,
+    updatedAt: toIso(row.updatedAt),
+  };
+}
+
+export function toRunSummaryDto(row: RunRecord): RunSummaryDto {
+  return {
+    id: row.id,
+    replicaIndex: row.replicaIndex,
+    seed: row.seed,
+    status: row.status,
+    partialReason: row.partialReason,
+    currentRound: row.currentRound,
+    totalRounds: row.totalRounds,
+    progress: row.progress,
+    costUsd: row.costUsd,
+  };
+}
+
+export function toRunDto(row: RunRecord): RunDto {
+  return {
+    ...toRunSummaryDto(row),
+    runGroupId: row.runGroupId,
+    config: row.config,
+    worldVars: row.worldVars,
+    cancelRequested: row.cancelRequested,
+    llmCallCount: row.llmCallCount,
+    digest: row.digest,
+    error: row.error,
+    startedAt: toIsoOrNull(row.startedAt),
+    completedAt: toIsoOrNull(row.completedAt),
+  };
+}
+
+export function toRunEventDto(row: RunEventRecord): RunEventDto {
+  return {
+    id: row.id,
+    ordinal: row.ordinal,
+    simMinute: row.simMinute,
+    simLabel: formatSimLabel(row.simMinute),
+    round: row.round,
+    authorKind: row.authorKind,
+    authorAgentId: row.authorAgentId,
+    authorLabel: row.authorLabel,
+    platform: row.platform,
+    communitySlug: row.communitySlug,
+    title: row.title,
+    content: row.content,
+    aboutSubject: row.aboutSubject,
+    sentiment: row.sentiment,
+    variables: row.variables,
+    reachBoost: row.reachBoost,
+    targetSegments: row.targetSegments,
+  };
+}
+
+/** `keepSegments = false` drops `metrics.bySegment` to shrink the payload (API.md R20). */
+export function toRoundDto(row: RoundRecord, keepSegments: boolean): RoundDto {
+  const metrics =
+    row.metrics && !keepSegments
+      ? Object.fromEntries(Object.entries(row.metrics).filter(([key]) => key !== "bySegment"))
+      : row.metrics;
+  return {
+    round: row.round,
+    simStartMinute: row.simStartMinute,
+    simLabel: formatSimLabel(row.simStartMinute),
+    hours: row.hours,
+    status: row.status,
+    activeCount: row.activeCount,
+    llmCalls: row.llmCalls,
+    costUsd: row.costUsd,
+    metrics,
+  };
+}
+
+export function toNarrativeDto(row: NarrativeRecord): NarrativeDto {
+  return {
+    id: row.id,
+    round: row.round,
+    kind: row.kind,
+    ordinal: row.ordinal,
+    title: row.title,
+    summary: row.summary,
+    stance: row.stance,
+    segmentsDriving: row.segmentsDriving,
+    representativePostIds: row.representativePostIds,
+    momentum: row.momentum,
+    shareOfPosts: row.shareOfPosts,
+    risk: row.risk,
+  };
+}
+
+/** The full evidence pack and the cached Markdown stay server-side (API.md R23). */
+export function toReportDto(row: ReportRecord): ReportDto {
+  return {
+    id: row.id,
+    scenarioId: row.scenarioId,
+    runGroupIds: [row.runGroupId, ...row.compareRunGroupIds],
+    template: row.template,
+    status: row.status,
+    title: row.title,
+    verdict: row.verdict,
+    bottomLine: row.bottomLine,
+    sections: row.sections,
+    predictions: row.predictions,
+    audit: row.audit,
+    isMock: row.isMock,
+    costUsd: row.costUsd,
+    error: row.error,
+    createdAt: toIso(row.createdAt),
+    completedAt: toIsoOrNull(row.completedAt),
+  };
+}
+
+export function toJobEventDto(row: JobEventRecord): JobEventDto {
+  return {
+    seq: row.seq,
+    at: toIso(row.createdAt),
+    level: row.level,
+    code: row.code,
+    message: row.message,
+    stepId: row.stepId,
+    data: row.data,
   };
 }

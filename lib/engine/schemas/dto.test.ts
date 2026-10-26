@@ -1,8 +1,23 @@
 import { describe, expect, it } from "vitest";
 
-import type { ReportRecord, ScenarioRecord, SeedRecord } from "@/lib/db/repositories";
+import type {
+  AgentRecord,
+  ReportRecord,
+  RoundRecord,
+  RunEventRecord,
+  ScenarioRecord,
+  SeedRecord,
+} from "@/lib/db/repositories";
 
-import { toReportSummaryDto, toScenarioSummaryDto, toSeedDto } from "./dto";
+import {
+  toAgentSummaryDto,
+  toReportDto,
+  toReportSummaryDto,
+  toRoundDto,
+  toRunEventDto,
+  toScenarioSummaryDto,
+  toSeedDto,
+} from "./dto";
 
 const at = new Date("2026-10-18T09:00:00.000Z");
 
@@ -72,5 +87,78 @@ describe("DTO projections (API.md §3)", () => {
       worldStatus: "ready",
       lastRunGroup: { id: "g1", completedAt: null },
     });
+  });
+});
+
+describe("DTO projections, part 2 (T3.3)", () => {
+  it("strips metrics.bySegment only when asked", () => {
+    const round = {
+      round: 1,
+      simStartMinute: 540,
+      hours: 12,
+      status: "settled",
+      activeCount: 5,
+      llmCalls: 5,
+      costUsd: 0,
+      metrics: { intentMean: 0.4, bySegment: { COMP: {} } },
+    } as unknown as RoundRecord;
+    expect(toRoundDto(round, true).metrics).toHaveProperty("bySegment");
+    expect(toRoundDto(round, false).metrics).not.toHaveProperty("bySegment");
+    expect(toRoundDto(round, false).simLabel).toBe("Day 1 · 09:00");
+  });
+
+  it("labels run events by simulated time and never exposes an agent's system prompt", () => {
+    const event = {
+      id: "e1",
+      ordinal: 0,
+      simMinute: 2 * 1440 + 540,
+      round: 8,
+      authorKind: "brand",
+      authorAgentId: null,
+      authorLabel: "Brand",
+      platform: "feed",
+      communitySlug: null,
+      title: "Price reveal",
+      content: "x",
+      aboutSubject: true,
+      sentiment: 0.6,
+      variables: {},
+      reachBoost: 1.5,
+      targetSegments: [],
+    } as unknown as RunEventRecord;
+    expect(toRunEventDto(event).simLabel).toBe("Day 3 · 09:00");
+    const agent = {
+      id: "a1",
+      index: 0,
+      name: "Ada",
+      handle: "@ada_01",
+      segmentId: "COMP",
+      actorRole: null,
+      activityTier: "regular",
+      influenceTier: "micro",
+      attributes: {},
+      persona: {},
+      baseline: {},
+      promptTokens: 900,
+      systemPrompt: "secret prefix",
+    } as unknown as AgentRecord;
+    expect(toAgentSummaryDto(agent)).not.toHaveProperty("systemPrompt");
+  });
+
+  it("lists the baseline first in a report and omits the evidence pack", () => {
+    const report = {
+      id: "r1",
+      scenarioId: "c1",
+      runGroupId: "a",
+      compareRunGroupIds: ["b"],
+      evidencePack: { big: true },
+      markdown: "# x",
+      createdAt: new Date("2026-10-18T09:00:00.000Z"),
+      completedAt: null,
+    } as unknown as ReportRecord;
+    const dto = toReportDto(report);
+    expect(dto.runGroupIds).toEqual(["a", "b"]);
+    expect(dto).not.toHaveProperty("evidencePack");
+    expect(dto).not.toHaveProperty("markdown");
   });
 });
