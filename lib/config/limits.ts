@@ -23,6 +23,8 @@ export const CHECKPOINT_MAX_RUNTIME_S = ROUTE_MAX_DURATION_S - STEP_BUDGET_S - S
  * Inngest's 1,000-step limit per function run; code-only, not environment-tunable.
  */
 export const STEP_GUARD_LIMIT = 900;
+/** Pause before the ledger sink retries a failed llm_calls write once (T2.11c, DATA_MODEL section 4.21). */
+export const LEDGER_RETRY_DELAY_MS = 100;
 
 /** Default and accepted range of one numeric environment tunable; no `max` means unbounded above. */
 export type NumericTunable = {

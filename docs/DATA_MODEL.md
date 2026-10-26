@@ -539,12 +539,13 @@ Keys and indexes: `reports_scenario_idx (scenario_id, created_at desc)`; `report
 | model_ids | jsonb | | `'{}'` | `{ agent, analyst }` |
 | prompt_version | text | | | |
 | seed | integer | | | Run seed (mock determinism, Gabor-Granger start prices) |
+| seed_ordinal | integer | ✓ | | Panel only: the panel's ordinal among its replica's panels (0, 1, …), assigned once at creation (`interviews.nextPanelOrdinal`) and keyed into every panel random stream (selection, ladder order, MaxDiff design, bootstrap, mock values), so a panel's draws never depend on id order or on panels created later |
 | cost_usd | numeric(12,6) | | `0` | |
 | error | jsonb | ✓ | | |
 | request_id | uuid | ✓ | | Idempotency key (panels) |
 | updated_at | timestamptz | | `now()` | |
 
-Keys and indexes: `interviews_group_idx (run_group_id, created_at desc)`; `interviews_run_idx (run_id)`; `interviews_scenario_idx (scenario_id)` (scenario cascades); `interviews_agent_idx (agent_id)` (agent cascades); unique `interviews_request_uq (request_id) where request_id is not null`.
+Keys and indexes: `interviews_group_idx (run_group_id, created_at desc)`; `interviews_run_idx (run_id)`; `interviews_scenario_idx (scenario_id)` (scenario cascades); `interviews_agent_idx (agent_id)` (agent cascades); unique `interviews_request_uq (request_id) where request_id is not null`; unique `interviews_panel_ordinal_uq (run_id, seed_ordinal) where seed_ordinal is not null` (two concurrent creations cannot share an ordinal; the loser's insert fails with a unique violation and the caller retries). The chat's 40-user-turn cap is enforced by the conditional append `interviews.appendUserTurn` (one UPDATE that adds the turn only while fewer than 40 user turns exist), so two concurrent messages cannot both pass it.
 
 ### 4.21 `llm_calls` — one row per model call attempt (cost ledger) (`telemetry.ts`)
 | Column | Type | N | Default | Notes |
@@ -574,7 +575,7 @@ Keys and indexes: `interviews_group_idx (run_group_id, created_at desc)`; `inter
 | error_code | text | ✓ | | `schema_invalid`, `rate_limited`, `timeout`, `refusal`, `max_tokens`, `provider_error`, `aborted` (the caller's signal fired; status `failed`) |
 | prompt_text, completion_text | text | ✓ | | Only when `LOG_PROMPTS=true`; otherwise always null |
 
-Keys and indexes: **hot** `llm_calls_run_idx (run_id, created_at)`; `llm_calls_ref_idx (ref_type, ref_id)`; `llm_calls_scenario_idx (scenario_id, created_at)`; `llm_calls_created_idx (created_at desc)` (spend summaries); partial `llm_calls_real_created_idx (created_at desc) where provider <> 'mock'` (health report: the latest real-provider outcomes stay one short index scan when every row is a mock call); partial `llm_calls_world_idx (world_id)`, `llm_calls_report_idx (report_id)` and `llm_calls_interview_idx (interview_id)`, each `where … is not null` (cascades). Invariant: `runs.cost_usd = Σ llm_calls.cost_usd where run_id = runs.id` (± $0.0001).
+Keys and indexes: **hot** `llm_calls_run_idx (run_id, created_at)`; `llm_calls_ref_idx (ref_type, ref_id)`; `llm_calls_scenario_idx (scenario_id, created_at)`; `llm_calls_created_idx (created_at desc)` (spend summaries); partial `llm_calls_real_created_idx (created_at desc) where provider <> 'mock'` (health report: the latest real-provider outcomes stay one short index scan when every row is a mock call); partial `llm_calls_world_idx (world_id)`, `llm_calls_report_idx (report_id)` and `llm_calls_interview_idx (interview_id)`, each `where … is not null` (cascades). Invariant: `runs.cost_usd >= Σ llm_calls.cost_usd where run_id = runs.id` (− $0.0001), equal unless a ledger write failed. The ledger sink writes each row with a pre-assigned id (`llmCalls.insertOnce`, `ON CONFLICT (id) DO NOTHING`, charging only the rows it inserted) and retries a failed write once; when the retry fails too, the job step's warning handler writes a `warn` job event `llm.ledger_write_failed` `{ costUsd, model, attempt, errorMessage }` and still charges the cost (and one call) to the run and its group, or to the world, so caps never undercount. Every difference is explained by those events; the same holds for `worlds.cost_usd` and `runs.llm_call_count`.
 
 ### 4.22 `job_events` — structured live log (`telemetry.ts`)
 | Column | Type | N | Default | Notes |

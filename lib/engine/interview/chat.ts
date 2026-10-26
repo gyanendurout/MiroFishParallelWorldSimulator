@@ -54,15 +54,17 @@ function historyOf(turns: readonly ChatTurn[]): { role: "user" | "assistant"; co
 export async function answerInterview(ctx: EngineContext, input: ChatInput): Promise<{ interviewId: string; response: Response }> {
   const subject = await loadSubject(ctx, input);
   const chat = await openChat(ctx, input, subject);
-  const userTurns = chat.transcript.filter((t) => t.role === "user").length;
-  if (userTurns >= MAX_USER_TURNS) throw new LimitExceededError("This chat has reached its message limit", { limit: "chat_user_turns", max: MAX_USER_TURNS, actual: userTurns });
   const user: ChatTurn = { id: newId(), role: "user", text: input.message.trim(), at: ctx.clock.now().toISOString() };
-  await ctx.repos.interviews.appendTurns(chat.id, [user]);
+  // Atomic cap (T2.11): the conditional append locks the row, so two concurrent messages cannot both pass the 40th turn.
+  const appended = await ctx.repos.interviews.appendUserTurn(chat.id, user, MAX_USER_TURNS);
+  if (!appended) throw new LimitExceededError("This chat has reached its message limit", { limit: "chat_user_turns", max: MAX_USER_TURNS, actual: MAX_USER_TURNS });
+  const prior = appended.transcript.slice(0, -1);
+  const userTurns = prior.filter((t) => t.role === "user").length;
   const run = subject.scope.run;
   const streamer = createChatStreamer({ env: ctx.env, onCall: createLlmCallRecorder(ledgerSink(ctx.repos), { logPrompts: ctx.env.LOG_PROMPTS }) });
   const response = streamer.streamChat({
     ...callSettings(ctx.env, "interview_chat"), purpose: "interview_chat", promptVersion: PROMPT_VERSION,
-    messages: historyOf([...chat.transcript, user]),
+    messages: historyOf([...prior, user]),
     instructions: buildInterviewInstructions({ blockA: subject.blocks[0], blockB: subject.blocks[1], blockC: interviewBlockC(subject) }),
     ref: { scenarioId: run.scenarioId, refType: "interview", refId: chat.id, interviewId: chat.id }, stepId: CHAT_STEP_ID,
     mockContext: { stanceText: subject.state.stanceText, sentiment: subject.state.sentiment, memorySummary: subject.summary ?? "", worldVariables: run.worldVars, question: user.text },

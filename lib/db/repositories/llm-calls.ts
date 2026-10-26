@@ -13,6 +13,30 @@ export async function insertLlmCalls(db: Database, rows: readonly NewLlmCall[]):
   return rows.length;
 }
 
+/** A ledger row whose id the writer assigned, so a retried write of the same rows is idempotent. */
+export type KeyedLlmCall = NewLlmCall & { readonly id: string };
+
+/**
+ * Idempotent ledger insert (T2.11c retry-once): rows keep their pre-assigned ids and an id that is
+ * already stored is skipped (`ON CONFLICT DO NOTHING`). Returns the ids this call inserted, so the
+ * caller charges only those.
+ */
+export async function insertLlmCallsOnce(
+  db: Database,
+  rows: readonly KeyedLlmCall[],
+): Promise<string[]> {
+  const inserted: string[] = [];
+  for (const part of chunk(rows)) {
+    const written = await db
+      .insert(llmCalls)
+      .values(part)
+      .onConflictDoNothing({ target: llmCalls.id })
+      .returning({ id: llmCalls.id });
+    inserted.push(...written.map((r) => r.id));
+  }
+  return inserted;
+}
+
 /** Sum of a run's ledger; `runs.cost_usd` must equal it within $0.0001. */
 export async function sumRunCost(
   db: Database,

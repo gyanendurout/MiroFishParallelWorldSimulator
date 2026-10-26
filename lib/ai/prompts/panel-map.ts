@@ -10,10 +10,10 @@ const LIKELIHOOD = ["1 I would definitely not buy it", "2 I would probably not b
 function anchors(q: PanelQuestion): string {
   if (q.type === "price_gg") return `ids ${q.id}@<price>: value 1–5 — ${LIKELIHOOD.join("; ")}`;
   if (q.type === "price_psm") return "values = [too cheap, bargain, getting expensive, too expensive] in USD";
-  if (q.type === "scale" && q.scale) return `value ${q.scale.min}–${q.scale.max}: ${q.scale.anchors.join(" / ")}`;
+  if (q.type === "scale" && q.scale) return `value ${q.scale.min}–${q.scale.max}: ${q.scale.anchors.map(escapeUntrusted).join(" / ")}`;
   if (q.type === "yesno") return "value 1 = yes, 0 = no";
   if (q.type === "choice" && q.choiceMode === "best_worst") return `ids ${q.id}#<set>: values = [best, worst] as positions 0–3 within the set shown`;
-  if (q.type === "choice") return `value = option index: ${(q.options ?? []).map((o, i) => `${i} ${o}`).join(", ")}`;
+  if (q.type === "choice") return `value = option index: ${(q.options ?? []).map((o, i) => `${i} ${escapeUntrusted(o)}`).join(", ")}`;
   return "open question: value null";
 }
 

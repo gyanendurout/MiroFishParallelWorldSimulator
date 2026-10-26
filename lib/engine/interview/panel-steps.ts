@@ -7,7 +7,7 @@ import {
   normalizePanelAnswers, normalizePanelMapping, PanelAnswersLLMSchema, PanelAnswersSchema, PanelMappingLLMSchema, PanelMappingSchema,
   type MappedQuestion, type PanelAnswerRecord, type PanelMapping, type PanelQuestion, type PanelResults, type PanelSelection,
 } from "@/lib/engine/schemas";
-import { ValidationError } from "@/lib/utils/errors";
+import { InternalError, ValidationError } from "@/lib/utils/errors";
 
 import { callSettings, stepNames } from "../calls";
 import { ACTIVATION } from "../constants";
@@ -27,16 +27,19 @@ const panelKey = (s: RunScope, ordinal: number, ...parts: readonly (string | num
 /** Lane A note 6: panel_answer and panel_map draw the mock values from one key per panel. */
 const valueSeedKey = (s: RunScope, ordinal: number): string => `pws:${s.run.seed}:mock:panel_values:${ordinal}`;
 
-/** The panel's ordinal among the replica's panels (UUID v7 ids sort in creation order); a new panel gets the next one. */
-async function panelOrdinal(ctx: EngineContext, run: { readonly id: string; readonly runGroupId: string }, interviewId?: string): Promise<number> {
-  const panels = (await ctx.repos.interviews.listByRunGroup(run.runGroupId)).filter((i) => i.kind === "panel" && i.runId === run.id);
-  return interviewId === undefined ? panels.length : panels.filter((i) => i.id < interviewId).length;
+/** Facade: the seed ordinal a new panel of this replica gets (DATA_MODEL §4.20), stored as interviews.seed_ordinal at creation. */
+export const nextPanelOrdinal = (ctx: EngineContext, runId: string): Promise<number> => ctx.repos.interviews.nextPanelOrdinal(runId);
+
+/** The ordinal fixed at creation (T2.11: never derived from id order, so later panels cannot shift a panel's draws). */
+function storedOrdinal(interview: InterviewRecord): number {
+  if (interview.seedOrdinal === null) throw new InternalError(`Panel ${interview.id} has no seed ordinal`);
+  return interview.seedOrdinal;
 }
 
 /** Facade (ENGINE §18.3 step 1): seeded selection (D26 `…:select`); named actors only when listed. */
-export async function resolvePanelAgents(ctx: EngineContext, input: { readonly runId: string; readonly selection: PanelSelection }): Promise<string[]> {
+export async function resolvePanelAgents(ctx: EngineContext, input: { readonly runId: string; readonly selection: PanelSelection; readonly ordinal?: number }): Promise<string[]> {
   const scope = await loadRunScope(ctx, input.runId);
-  const rng = createRng(panelKey(scope, await panelOrdinal(ctx, scope.run), "select"));
+  const rng = createRng(panelKey(scope, input.ordinal ?? (await nextPanelOrdinal(ctx, input.runId)), "select"));
   const population = scope.agents.filter((a) => a.actorRole === null);
   const sel = input.selection;
   if (sel.kind === "agents") {
@@ -151,7 +154,7 @@ export const panelBatchStep: EngineStep<{ interviewId: string; batch: number }, 
   const interview = must(await ctx.repos.interviews.findById(interviewId), "Interview");
   const panel = must(interview.panel, "Panel definition");
   const scope = await loadRunScope(ctx, must(interview.runId, "Interview run"));
-  const input: BatchInput = { questions: panel.questions, scope, ordinal: await panelOrdinal(ctx, scope.run, interview.id), batch, ref: { scenarioId: interview.scenarioId, refType: "interview", refId: interview.id, interviewId: interview.id } };
+  const input: BatchInput = { questions: panel.questions, scope, ordinal: storedOrdinal(interview), batch, ref: { scenarioId: interview.scenarioId, refType: "interview", refId: interview.id, interviewId: interview.id } };
   const ids = chunk(interview.agentIds.toSorted((a, b) => (scope.agentById.get(a)?.index ?? 0) - (scope.agentById.get(b)?.index ?? 0)), ACTIVATION.batchSize)[batch - 1] ?? [];
   const complete = new Set(interview.agentIds.filter((id) => interview.answers.filter((r) => r.agentId === id).length >= panel.questions.length));
   const todo = ids.filter((id) => !complete.has(id));
@@ -188,7 +191,7 @@ export const panelAggregateStep: EngineStep<{ interviewId: string }, { questions
   const panel = must(interview.panel, "Panel definition");
   const scope = await loadRunScope(ctx, must(interview.runId, "Interview run"));
   const records = interview.answers;
-  const extra = analyses(scope, await panelOrdinal(ctx, scope.run, interview.id), panel.questions, records);
+  const extra = analyses(scope, storedOrdinal(interview), panel.questions, records);
   const flagged = (id: string): number => records.filter((r) => r.questionId === id && (r.flags.includes("unmapped") || r.flags.includes("psm_order_violation"))).length;
   const results: PanelResults = {
     questions: Object.fromEntries(panel.questions.map((q) => [q.id, questionStats(q, records.filter((r) => r.questionId === q.id))])),
@@ -202,12 +205,17 @@ export const panelAggregateStep: EngineStep<{ interviewId: string }, { questions
   return stepResult({ questions: panel.questions.length, respondents: new Set(records.map((r) => r.agentId)).size }, [], { phase: "aggregate", done: 1, total: 1 });
 };
 
-/** onFailure of run-panel: failed with ErrorInfo; recorded answers stay so a retry skips them (R29). The driver writes the `error` event. */
+/**
+ * onFailure of run-panel: failed with ErrorInfo and the cost spent so far (the ledger); recorded answers stay so a retry
+ * skips them (R29). The driver writes the `error` event.
+ */
 export async function failPanel(ctx: EngineContext, input: { readonly interviewId: string; readonly error: { readonly code: string; readonly message: string } }): Promise<void> {
   const interview: InterviewRecord | null = await ctx.repos.interviews.findById(input.interviewId);
   if (!interview || interview.status === "completed" || interview.status === "failed") return;
   const error = { code: input.error.code, message: input.error.message, at: ctx.clock.now().toISOString() };
+  const spent = await ctx.repos.llmCalls.sumByRef({ refType: "interview", refId: interview.id });
   await ctx.repos.transaction(async (tx) => {
+    await tx.interviews.update(interview.id, { costUsd: spent.costUsd });
     if (interview.status === "running") await tx.interviews.transition(interview.id, "failed", { error });
     else {
       await tx.interviews.update(interview.id, { status: "failed", error });

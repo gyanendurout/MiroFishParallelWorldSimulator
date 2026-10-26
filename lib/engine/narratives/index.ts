@@ -9,7 +9,7 @@ import { callSettings, modelLabel, stepNames } from "../calls";
 import { NARRATIVES } from "../constants";
 import { domainEvent, stepResult, type DomainEvent, type EngineContext, type EngineStep } from "../context";
 import { createRng, streamKey } from "../random";
-import { checkCostGate, isStopped } from "../runs/gates";
+import { checkCostGate, isStopped, type DispatchFence } from "../runs/gates";
 import { loadRunScope, runRef, type RunScope } from "../runs/scope";
 
 export const NARRATIVES_PROMPT_VERSION = PROMPT_VERSION;
@@ -89,9 +89,9 @@ function removedRefsEvents(set: NarrativeSet): DomainEvent[] {
 }
 
 /** Step round-RR-narratives (ENGINE §14): cost gate, one analyst call, validated rows, then the round is complete (D13). */
-export const roundNarrativesStep: EngineStep<{ runId: string; round: number }, { stop: "cancelled" | "cost_cap" | "group_cost_cap" | null; narratives: number; risks: number; skipped: boolean }> = async (ctx, { runId, round }) => {
+export const roundNarrativesStep: EngineStep<{ runId: string; round: number } & DispatchFence, { stop: "cancelled" | "cost_cap" | "group_cost_cap" | null; narratives: number; risks: number; skipped: boolean }> = async (ctx, { runId, round, dispatchCount }) => {
   const scope = await loadRunScope(ctx, runId);
-  if (isStopped(scope.run)) return stepResult({ stop: "cancelled", narratives: 0, risks: 0, skipped: true });
+  if (isStopped(scope.run, dispatchCount)) return stepResult({ stop: "cancelled", narratives: 0, risks: 0, skipped: true });
   const gate = await checkCostGate(ctx, scope.run, { turns: 0, summaries: 0, narratives: 1 });
   if (gate.stop) {
     await ctx.repos.runs.update(runId, { currentRound: round });

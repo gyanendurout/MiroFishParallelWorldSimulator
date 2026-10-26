@@ -11,6 +11,7 @@ import { NARRATIVES_PROMPT_VERSION } from "../narratives";
 import { runBaseVars } from "../rounds/events";
 import { brandKeysOf, populationOf, toMetricsState } from "../rounds/load";
 import { simLabel } from "../rounds/schedule";
+import type { DispatchFence } from "./gates";
 import { recomputeGroupStatusTx } from "./group-status";
 import { loadRunScope, type RunScope } from "./scope";
 
@@ -42,10 +43,11 @@ async function writeBaseline(tx: Repositories, scope: RunScope, now: Date): Prom
 }
 
 /** Step init: cancel gate, the run's seed copies, the baseline on first start (resume keeps settled rounds, FR-RUN-15), running, group status. */
-export const initRunStep: EngineStep<{ runId: string }, { stop: "cancelled" | "done" | null; startRound: number; rounds: number }> = async (ctx, { runId }) => {
+export const initRunStep: EngineStep<{ runId: string } & DispatchFence, { stop: "cancelled" | "done" | null; startRound: number; rounds: number; dispatchCount: number }> = async (ctx, { runId, dispatchCount }) => {
   const run = must(await ctx.repos.runs.findById(runId), "Run");
-  if (run.cancelRequested || run.status === "cancelled") return stepResult({ stop: "cancelled", startRound: 0, rounds: run.totalRounds });
-  if (run.status === "completed" || run.status === "completed_partial") return stepResult({ stop: "done", startRound: run.totalRounds + 1, rounds: run.totalRounds });
+  const superseded = dispatchCount !== undefined && run.dispatchCount !== dispatchCount; // the fence: another dispatch owns the run
+  if (run.cancelRequested || run.status === "cancelled" || superseded) return stepResult({ stop: "cancelled", startRound: 0, rounds: run.totalRounds, dispatchCount: run.dispatchCount });
+  if (run.status === "completed" || run.status === "completed_partial") return stepResult({ stop: "done", startRound: run.totalRounds + 1, rounds: run.totalRounds, dispatchCount: run.dispatchCount });
   const scope = await loadRunScope(ctx, runId);
   const now = ctx.clock.now();
   await ctx.repos.transaction(async (tx) => {
@@ -56,7 +58,7 @@ export const initRunStep: EngineStep<{ runId: string }, { stop: "cancelled" | "d
     await recomputeGroupStatusTx(tx, { runGroupId: run.runGroupId, now, isMock: isMockMode(ctx) });
   });
   const startRound = run.currentRound + 1;
-  return stepResult({ stop: null, startRound, rounds: run.totalRounds }, [], {
+  return stepResult({ stop: null, startRound, rounds: run.totalRounds, dispatchCount: run.dispatchCount }, [], {
     phase: "init", round: run.currentRound, totalRounds: run.totalRounds, simLabel: simLabel(scope.windows[startRound - 1]?.startMinute ?? SIM_CLOCK.firstRoundStartMinute),
     startedAt: (run.startedAt ?? now).toISOString(), message: run.currentRound === 0 ? "Starting" : `Resuming at round ${startRound}`,
   });

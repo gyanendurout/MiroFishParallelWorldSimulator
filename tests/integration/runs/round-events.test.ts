@@ -26,7 +26,7 @@ describe("init and round-RR-events (mock)", () => {
     const agents = await t.ctx.repos.agents.listByWorld(world.id);
 
     const init = await initRunStep(t.ctx, { runId: run.id });
-    expect(init.summary).toEqual({ stop: null, startRound: 1, rounds: 3 });
+    expect(init.summary).toEqual({ stop: null, startRound: 1, rounds: 3, dispatchCount: 0 });
     expect((await initRunStep(t.ctx, { runId: run.id })).summary).toEqual(init.summary); // a retried init keeps the baseline
     const rounds = await t.ctx.repos.runRounds.listRange(run.id);
     expect(rounds.map((r) => [r.round, r.status])).toEqual([[0, "settled"], [1, "pending"], [2, "pending"], [3, "pending"]]);

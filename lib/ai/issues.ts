@@ -15,6 +15,7 @@ export type AiWarningCode =
   | "llm.fallback"
   | "llm.unknown_price"
   | "llm.ledger_write_failed";
+/** A returned promise (a job-event write) is awaited by isolatedWarnings before the call returns. */
 export type AiWarningSink = (code: AiWarningCode, data: Record<string, unknown>) => void;
 
 export const MAX_ISSUES = 5;

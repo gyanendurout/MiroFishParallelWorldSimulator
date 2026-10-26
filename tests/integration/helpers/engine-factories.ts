@@ -9,7 +9,7 @@ import {
   knowledgeMergeStep,
   type MergeSummary,
 } from "@/lib/engine/knowledge/extract";
-import { resolvePanelAgents } from "@/lib/engine/interview/panel-steps";
+import { nextPanelOrdinal, resolvePanelAgents } from "@/lib/engine/interview/panel-steps";
 import { populationSpecStep } from "@/lib/engine/population/spec";
 import { finalizeWorldStep } from "@/lib/engine/population/world";
 import { eventMinute, roundForMinute, roundWindows } from "@/lib/engine/rounds/schedule";
@@ -156,11 +156,12 @@ export async function createRunGroup(ctx: EngineContext, input: { world: WorldRe
 /** Mirrors Phase 3's createPanel: resolve the agents, insert the queued panel interview and its status event. */
 export async function createPanel(ctx: EngineContext, input: { runId: string; runGroupId: string; selection: PanelSelection; questions: PanelQuestion[]; title?: string }): Promise<InterviewRecord> {
   const run = await ctx.repos.runs.findById(input.runId);
-  const agentIds = await resolvePanelAgents(ctx, { runId: input.runId, selection: input.selection });
+  const ordinal = await nextPanelOrdinal(ctx, input.runId);
+  const agentIds = await resolvePanelAgents(ctx, { runId: input.runId, selection: input.selection, ordinal });
   return ctx.repos.transaction(async (tx) => {
     const row = await tx.interviews.insert({
       scenarioId: run?.scenarioId ?? "", runGroupId: input.runGroupId, runId: input.runId, kind: "panel", status: "queued", agentId: null, title: input.title ?? "Price panel",
-      panel: { selection: input.selection, questions: input.questions, runId: input.runId, replicaIndex: run?.replicaIndex ?? 0 }, agentIds, promptVersion: "panel-answer@1", seed: run?.seed ?? 0,
+      panel: { selection: input.selection, questions: input.questions, runId: input.runId, replicaIndex: run?.replicaIndex ?? 0 }, agentIds, promptVersion: "panel-answer@1", seed: run?.seed ?? 0, seedOrdinal: ordinal,
     });
     await tx.jobEvents.appendStatus({ scenarioId: row.scenarioId, refType: "interview", refId: row.id, from: null, to: "queued" });
     return row;

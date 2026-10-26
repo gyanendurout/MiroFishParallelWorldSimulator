@@ -561,6 +561,12 @@ const recorded = (attempts: readonly Attempt<unknown>[]): RecordedAttempt[] =>
     a.kind === "unsent" || a.record === null ? [] : [{ kind: a.kind, record: a.record }],
   );
 
+/** The ledger write's error as one short line for the warning (a database message, never model text). */
+const LEDGER_ERROR_MAX_CHARS = 200;
+const LINE_BREAK = /\r?\n/;
+const ledgerErrorMessage = (error: unknown): string =>
+  truncate((error instanceof Error ? error.message : String(error)).split(LINE_BREAK)[0] ?? "", LEDGER_ERROR_MAX_CHARS);
+
 /**
  * Writes the ledger rows in attempt order. A failed write is logged and warned
  * (`llm.ledger_write_failed`, so the engine can account for the unrecorded spend) and the call goes
@@ -571,9 +577,9 @@ async function recordAll(ctx: CallContext, records: readonly LlmCallRecord[]): P
     try {
       await ctx.onCall(record);
     } catch (error) {
-      const { purpose, attempt, status, costUsd, model } = record;
+      const { purpose, attempt, status, costUsd, model, ref } = record;
       log.error("llm_call.record_failed", { purpose, attempt, status, error });
-      ctx.onWarning("llm.ledger_write_failed", { costUsd, model, attempt });
+      ctx.onWarning("llm.ledger_write_failed", { costUsd, model, attempt, errorMessage: ledgerErrorMessage(error), ref: { ...ref } });
     }
   }
 }

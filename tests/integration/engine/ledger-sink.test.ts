@@ -106,6 +106,43 @@ describe("ledgerSink (D49)", () => {
     ]).toMatchObject([{ costUsd: 0.375, llmCallCount: 2 }, 0.375, 0]);
   });
 
+  it("retries a write whose commit was reported as failed once, charging the row once (pre-assigned ids)", async () => {
+    const { scenario, world } = await makeRunFixture(t.db);
+    let calls = 0;
+    const flaky: Repositories = {
+      ...repos,
+      transaction: async (fn) => {
+        calls += 1;
+        const result = await repos.transaction(fn);
+        if (calls === 1) throw new Error("connection reset after commit");
+        return result;
+      },
+    };
+    await ledgerSink(flaky).insert([
+      ledgerRow({ scenarioId: scenario.id, refType: "world", refId: world.id, worldId: world.id }),
+    ]);
+    expect([
+      calls,
+      await repos.llmCalls.sumByRef({ refType: "world", refId: world.id }),
+      (await repos.worlds.findById(world.id))?.costUsd,
+    ]).toEqual([2, { costUsd: 0.25, calls: 1 }, 0.25]);
+  });
+
+  it("rejects when the retry fails too (the AI layer then warns llm.ledger_write_failed)", async () => {
+    const { scenario, world } = await makeRunFixture(t.db);
+    let calls = 0;
+    const down: Repositories = {
+      ...repos,
+      transaction: async () => {
+        calls += 1;
+        throw new Error("database unavailable");
+      },
+    };
+    const row = ledgerRow({ scenarioId: scenario.id, refType: "world", refId: world.id, worldId: world.id });
+    await expect(ledgerSink(down).insert([row])).rejects.toThrow("database unavailable");
+    expect(calls).toBe(2);
+  });
+
   it("commits nothing when a charge is refused", async () => {
     const { scenario, world } = await makeRunFixture(t.db);
     const row = ledgerRow({

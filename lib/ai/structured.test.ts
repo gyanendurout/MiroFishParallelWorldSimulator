@@ -647,7 +647,16 @@ describe("ledger records", () => {
     });
 
     expect(warned).toEqual([
-      ["llm.ledger_write_failed", { costUsd: 0.000044, model: "claude-haiku-5-5", attempt: 1 }],
+      [
+        "llm.ledger_write_failed",
+        {
+          costUsd: 0.000044,
+          model: "claude-haiku-5-5",
+          attempt: 1,
+          errorMessage: "database unavailable",
+          ref: args().ref,
+        },
+      ],
     ]);
   });
 

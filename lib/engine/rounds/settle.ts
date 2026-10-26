@@ -6,7 +6,7 @@ import { OPINION } from "../constants";
 import { stepResult, type EngineContext, type EngineStep } from "../context";
 import { must } from "../guards";
 import { computeRoundMetrics } from "../metrics/round";
-import { isStopped, narrativeRounds, stepsPlanned, type StopReason } from "../runs/gates";
+import { isStopped, narrativeRounds, stepsPlanned, type DispatchFence, type StopReason } from "../runs/gates";
 import { loadRunScope, type RunScope } from "../runs/scope";
 import { countEngagement, forumHotScores, recountScope } from "./apply";
 import { engagementOf, type EngagementCounts } from "./feed";
@@ -109,9 +109,9 @@ function plannedSteps(scope: RunScope, rounds: readonly RoundRecord[], round: nu
  * `batchStop` is a cost-cap stop returned by this round's batch: the round still settles and completes (current_round = r),
  * the narratives are skipped, and the stop is surfaced again so the job ends the replica `completed_partial` (ENGINE §16.4).
  */
-export const roundSettleStep: EngineStep<{ runId: string; round: number; batchStop?: CapStop | null }, { stop: StopReason | null; narrativesDue: boolean }> = async (ctx, { runId, round, batchStop = null }) => {
+export const roundSettleStep: EngineStep<{ runId: string; round: number; batchStop?: CapStop | null } & DispatchFence, { stop: StopReason | null; narrativesDue: boolean }> = async (ctx, { runId, round, batchStop = null, dispatchCount }) => {
   const scope = await loadRunScope(ctx, runId);
-  if (isStopped(scope.run)) return stepResult({ stop: "cancelled", narrativesDue: false });
+  if (isStopped(scope.run, dispatchCount)) return stepResult({ stop: "cancelled", narrativesDue: false });
   const window = must(scope.windows[round - 1], `Round ${round}`);
   const d = await settleInputs(ctx, scope, round);
   const finals = settleStates(scope, d, round);

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import {
   ErrorInfoSchema,
@@ -49,6 +49,7 @@ export type NewInterviewRecord = Pick<
   | "agentIds"
   | "promptVersion"
   | "seed"
+  | "seedOrdinal"
   | "requestId"
   | "modelIds"
 >;
@@ -199,6 +200,43 @@ export async function appendChatTurns(
     const rows = await tx
       .update(interviews)
       .set({ transcript: [...current.transcript, ...checked] })
+      .where(eq(interviews.id, id))
+      .returning();
+    return toInterview(firstOrThrow(rows, "Interview"));
+  });
+}
+
+/** The next panel seed ordinal of a replica (DATA_MODEL section 4.20): 0 for its first panel. */
+export async function nextPanelOrdinal(db: Database, runId: string): Promise<number> {
+  const [row] = await db
+    .select({ next: sql<number>`coalesce(max(${interviews.seedOrdinal}) + 1, 0)::int` })
+    .from(interviews)
+    .where(and(eq(interviews.runId, runId), eq(interviews.kind, "panel")));
+  return row?.next ?? 0;
+}
+
+/**
+ * Appends one user turn only while the chat has fewer than `maxUserTurns` user turns (the row is
+ * locked, so concurrent messages cannot both pass the cap). Null when the cap is reached.
+ */
+export async function appendUserTurn(
+  db: Database,
+  id: string,
+  turn: ChatTurn,
+  maxUserTurns: number,
+): Promise<InterviewRecord | null> {
+  const checked = parseForWrite(ChatTurnSchema, turn);
+  return db.transaction(async (tx) => {
+    const [current] = await tx
+      .select({ transcript: interviews.transcript })
+      .from(interviews)
+      .where(eq(interviews.id, id))
+      .for("update");
+    if (!current) throw new NotFoundError("Interview");
+    if (current.transcript.filter((t) => t.role === "user").length >= maxUserTurns) return null;
+    const rows = await tx
+      .update(interviews)
+      .set({ transcript: [...current.transcript, checked] })
       .where(eq(interviews.id, id))
       .returning();
     return toInterview(firstOrThrow(rows, "Interview"));

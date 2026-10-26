@@ -1,13 +1,14 @@
 // lib/engine/context.ts
 import { createLlmCallRecorder, type LlmCallSink } from "@/lib/ai/calls";
-import { createAiClient } from "@/lib/ai/structured";
-import type { AiClient, StructuredCallArgs } from "@/lib/ai/types";
+import { createAiClient, type AiWarningSink } from "@/lib/ai/structured";
+import type { AiClient, LlmCallRow, StructuredCallArgs } from "@/lib/ai/types";
 import { getEnv, type Env } from "@/lib/config/env";
-import { STEP_GUARD_LIMIT } from "@/lib/config/limits";
+import { LEDGER_RETRY_DELAY_MS, STEP_GUARD_LIMIT } from "@/lib/config/limits";
 import type { Database } from "@/lib/db/client";
 import { createRepositories, type Repositories } from "@/lib/db/repositories";
 import type { JobLevel } from "@/lib/engine/schemas";
 import { systemClock, type Clock } from "@/lib/utils/clock";
+import { newId } from "@/lib/utils/ids";
 import type { Json } from "@/lib/utils/json";
 import { createLogger, type Logger } from "@/lib/utils/logger";
 
@@ -111,19 +112,31 @@ export function stepResult<S extends Json>(
  * Scenario, report and interview totals are read back with llmCalls.sumByRef. Never call ctx.ai inside a transaction.
  */
 export function ledgerSink(repos: Repositories): LlmCallSink {
+  const write = (rows: readonly (LlmCallRow & { readonly id: string })[]): Promise<void> =>
+    repos.transaction(async (tx) => {
+      const inserted = new Set(await tx.llmCalls.insertOnce(rows));
+      for (const row of rows.filter((r) => inserted.has(r.id))) await chargeCall(tx, row);
+    });
   return {
-    insert: (rows) =>
-      repos.transaction(async (tx) => {
-        await tx.llmCalls.insertMany(rows);
-        for (const row of rows) {
-          if (row.runId !== null) {
-            await tx.runs.addCost(row.runId, { costUsd: row.costUsd, llmCalls: 1 });
-            await tx.runGroups.addRunCost(row.runId, row.costUsd);
-          } else if (row.refType === "world" && row.worldId !== null)
-            await tx.worlds.addCost(row.worldId, row.costUsd);
-        }
-      }),
+    // Retry once (G1 ruling): the ids are assigned before the first try, so a commit reported as failed is not charged twice.
+    insert: async (rows) => {
+      const keyed = rows.map((row) => ({ ...row, id: newId() }));
+      try {
+        await write(keyed);
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, LEDGER_RETRY_DELAY_MS));
+        await write(keyed);
+      }
+    },
   };
+}
+
+/** A call's cost on its owner: run and group, or world (scenario, report and interview totals are read from the ledger). */
+export async function chargeCall(tx: Repositories, row: Pick<LlmCallRow, "runId" | "refType" | "worldId" | "costUsd">): Promise<void> {
+  if (row.runId !== null) {
+    await tx.runs.addCost(row.runId, { costUsd: row.costUsd, llmCalls: 1 });
+    await tx.runGroups.addRunCost(row.runId, row.costUsd);
+  } else if (row.refType === "world" && row.worldId !== null) await tx.worlds.addCost(row.worldId, row.costUsd);
 }
 
 /**
@@ -140,10 +153,13 @@ export function withStepSignal(ai: AiClient, signal: AbortSignal): AiClient {
   };
 }
 
-/** One Phase 1 client per context (Lane A note 1: its limiter and mock cache span the step); warnings go to the engine log. */
-export function engineAiClient(env: Env, repos: Repositories, log: Logger): AiClient {
+/**
+ * One Phase 1 client per context (Lane A note 1: its limiter and mock cache span the step). Warnings go to the engine log,
+ * or to a job step's handler (lib/engine/ledger.ts stepWarningSink: ledger failures become a warn event and a charge).
+ */
+export function engineAiClient(env: Env, repos: Repositories, log: Logger, onWarning?: AiWarningSink): AiClient {
   const onCall = createLlmCallRecorder(ledgerSink(repos), { logPrompts: env.LOG_PROMPTS });
-  return createAiClient({ env, onCall, onWarning: (code, data) => log.warn(code, data) });
+  return createAiClient({ env, onCall, onWarning: onWarning ?? ((code, data) => log.warn(code, data)) });
 }
 
 export function buildEngineContext(options: {
@@ -153,6 +169,8 @@ export function buildEngineContext(options: {
   readonly log?: Logger;
   readonly ai?: AiClient;
   readonly signal?: AbortSignal;
+  /** The AI client's warning handler (a job step's); ignored when `ai` is given. */
+  readonly onWarning?: AiWarningSink;
 }): EngineContext {
   const env = options.env ?? getEnv();
   const repos = createRepositories(options.db);
@@ -160,7 +178,7 @@ export function buildEngineContext(options: {
   const signal = options.signal ?? new AbortController().signal;
   return {
     repos,
-    ai: withStepSignal(options.ai ?? engineAiClient(env, repos, log), signal),
+    ai: withStepSignal(options.ai ?? engineAiClient(env, repos, log, options.onWarning), signal),
     clock: options.clock ?? systemClock,
     log,
     limits: engineLimits(env),

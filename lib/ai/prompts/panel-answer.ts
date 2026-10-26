@@ -28,12 +28,14 @@ export function mockQuestions(questions: readonly PanelQuestion[], plan: PanelPl
 }
 
 function questionLines(q: PanelQuestion, plan: PanelPlan): string[] {
-  const product = q.productLabel ?? "it";
+  // Question text, options, product labels and anchors are user-written: escaped like every other user input (ENGINE §0.5).
+  const product = q.productLabel === undefined ? "it" : escapeUntrusted(q.productLabel);
   const text = escapeUntrusted(q.text);
+  const option = (i: number): string => escapeUntrusted(q.options?.[i] ?? "?");
   if (q.type === "price_gg") return (plan.ggOrder[q.id] ?? q.prices ?? []).map((p) => `[${q.id}@${p}] At $${p}: ${text.replace("$X", `$${p}`)} (${product}; answer in words: definitely not, probably not, maybe, probably, definitely)`);
-  if (isMaxDiff(q)) return (plan.maxdiffSets[q.id] ?? []).map((set, s) => `[${q.id}#${s + 1}] ${text} Options: ${set.map((i) => q.options?.[i] ?? "?").join(", ")}. Name the best and the worst.`);
+  if (isMaxDiff(q)) return (plan.maxdiffSets[q.id] ?? []).map((set, s) => `[${q.id}#${s + 1}] ${text} Options: ${set.map(option).join(", ")}. Name the best and the worst.`);
   if (q.type === "price_psm") return [`[${q.id}] ${text} Give four prices for ${product} — too cheap, a bargain, getting expensive, too expensive — with a one-line reason each.`];
-  const extra = q.type === "scale" && q.scale ? ` (from ${q.scale.min} "${q.scale.anchors[0] ?? ""}" to ${q.scale.max} "${q.scale.anchors.at(-1) ?? ""}")` : q.type === "choice" ? ` Options: ${(q.options ?? []).join(", ")}.` : q.type === "yesno" ? " (yes or no, and why)" : "";
+  const extra = q.type === "scale" && q.scale ? ` (from ${q.scale.min} "${escapeUntrusted(q.scale.anchors[0] ?? "")}" to ${q.scale.max} "${escapeUntrusted(q.scale.anchors.at(-1) ?? "")}")` : q.type === "choice" ? ` Options: ${(q.options ?? []).map((_, i) => option(i)).join(", ")}.` : q.type === "yesno" ? " (yes or no, and why)" : "";
   return [`[${q.id}] ${text}${extra}`];
 }
 

@@ -6,7 +6,7 @@ import { scenarioTemplate } from "@/lib/templates";
 import { TURN } from "../constants";
 import { domainEvent, stepResult, type DomainEvent, type EngineStep } from "../context";
 import { must } from "../guards";
-import { isStopped } from "../runs/gates";
+import { isStopped, type DispatchFence } from "../runs/gates";
 import { loadRunScope, type RunScope } from "../runs/scope";
 import { truncateAtWord } from "../text";
 import { selectActiveAgents } from "./activation";
@@ -123,9 +123,9 @@ function activationFor(scope: RunScope, history: RoundHistory, round: number, wi
 }
 
 /** Step round-RR-events: reset (D11), events, exposures for every agent (§8), activation (§7), provisional states (D12). */
-export const roundEventsStep: EngineStep<{ runId: string; round: number }, { stop: "cancelled" | null; batches: number; active: number }> = async (ctx, { runId, round }) => {
+export const roundEventsStep: EngineStep<{ runId: string; round: number } & DispatchFence, { stop: "cancelled" | null; batches: number; active: number }> = async (ctx, { runId, round, dispatchCount }) => {
   const scope = await loadRunScope(ctx, runId);
-  if (isStopped(scope.run)) return stepResult({ stop: "cancelled", batches: 0, active: 0 });
+  if (isStopped(scope.run, dispatchCount)) return stepResult({ stop: "cancelled", batches: 0, active: 0 });
   const window = must(scope.windows[round - 1], `Round ${round}`);
   await ctx.repos.transaction((tx) => tx.runRounds.reset(runId, round));
   const applied = applyRoundEvents(scope, await ctx.repos.runEvents.listByGroup(scope.group.id), round);

@@ -52,6 +52,8 @@ export const interviews = pgTable(
       .default(sql`'{}'::jsonb`),
     promptVersion: text().notNull(),
     seed: integer().notNull(),
+    /** Panel only: ordinal among the replica's panels, fixed at creation; keys every panel random stream. */
+    seedOrdinal: integer(),
     costUsd: usd(),
     error: jsonb().$type<ErrorInfo>(),
     requestId: uuid(),
@@ -66,6 +68,9 @@ export const interviews = pgTable(
     uniqueIndex("interviews_request_uq")
       .on(t.requestId)
       .where(sql`${t.requestId} is not null`),
+    uniqueIndex("interviews_panel_ordinal_uq")
+      .on(t.runId, t.seedOrdinal)
+      .where(sql`${t.seedOrdinal} is not null`),
     costCheck("interviews", t.costUsd),
   ],
 ).enableRLS();

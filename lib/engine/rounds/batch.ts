@@ -12,7 +12,7 @@ import { callSettings, roundStepPrefix, stepNames } from "../calls";
 import { ACTIVATION, MEMORY } from "../constants";
 import { domainEvent, stepResult, type DomainEvent, type EngineContext, type EngineStep } from "../context";
 import { must } from "../guards";
-import { checkCostGate, isStopped, type StopReason } from "../runs/gates";
+import { checkCostGate, isStopped, type DispatchFence, type StopReason } from "../runs/gates";
 import { loadRunScope, runRef, type RunScope } from "../runs/scope";
 import { truncateWords } from "../text";
 import { chunk } from "./activation";
@@ -115,9 +115,9 @@ async function stopAtCap(ctx: EngineContext, rest: readonly Member[]): Promise<v
 }
 
 /** Step round-RR-batch-BB (ENGINE §9, §11, §12; ARCHITECTURE §7.4): gates → ≤ 20 turns (+ ≤ 5 summaries) → one transaction. */
-export const roundBatchStep: EngineStep<{ runId: string; round: number; batch: number }, BatchSummary> = async (ctx, { runId, round, batch }) => {
+export const roundBatchStep: EngineStep<{ runId: string; round: number; batch: number } & DispatchFence, BatchSummary> = async (ctx, { runId, round, batch, dispatchCount }) => {
   const scope = await loadRunScope(ctx, runId);
-  if (isStopped(scope.run)) return stepResult({ stop: "cancelled", turns: 0, fallbacks: 0, summaries: 0 });
+  if (isStopped(scope.run, dispatchCount)) return stepResult({ stop: "cancelled", turns: 0, fallbacks: 0, summaries: 0 });
   const { batches, members, data } = await loadBatch(ctx, scope, round, batch);
   const gate = await checkCostGate(ctx, scope.run, { turns: members.length, summaries: Math.min(members.filter((m) => summaryDue(data, m)).length, MEMORY.maxRefreshesPerBatch), narratives: 0 });
   if (gate.stop) {

@@ -16,7 +16,9 @@ export { failWorld, finalizeWorldStep } from "./population/world";
 export { agentsBatchStep } from "./agents/build";
 export { seedPostsStep, socialGraphStep, type GraphSummary } from "./social-graph/steps";
 // Runs
-export { scheduleHours } from "./rounds/schedule";
+// The run page expands a schedule into round windows (addendum "UI T4.4 + T4.5": `expandSchedule`).
+export { roundWindows, roundWindows as expandSchedule, scheduleDays, scheduleHours, simLabel, type RoundWindow } from "./rounds/schedule";
+export { stepWarningSink, type WarningReport } from "./ledger";
 export { defaultRunEvents, roundEventsStep, type RunEventDraft, type RunEventDraft as DefaultRunEvent } from "./rounds/events";
 export { roundBatchStep } from "./rounds/batch";
 export { roundSettleStep } from "./rounds/settle";
@@ -26,7 +28,7 @@ export { failRun, finalizeRunStep } from "./runs/finalize";
 export { computeGroupAggregate, recomputeGroupStatus, type GroupTransition } from "./runs/group-status";
 export { cancelRunGroup, resumeRunGroup } from "./runs/control";
 export { estimateRunGroup, estimateRunGroupForSize } from "./runs/estimate";
-export type { StopReason } from "./runs/gates";
+export { isStopped, type DispatchFence, type StopReason } from "./runs/gates";
 // Reports
 export { buildChartTables, type ChartTable, type ChartTables } from "./report/charts";
 export { insertQueuedReport, newReportRow, pendingSections } from "./report/template";
@@ -37,7 +39,7 @@ export { assembleStep, failReport } from "./report/assemble";
 export { renderReportMarkdown } from "./report/markdown";
 // Interviews and examples
 export { estimatePanelCost } from "./interview/panel";
-export { failPanel, panelAggregateStep, panelBatches, panelBatchStep, resolvePanelAgents } from "./interview/panel-steps";
+export { failPanel, nextPanelOrdinal, panelAggregateStep, panelBatches, panelBatchStep, resolvePanelAgents } from "./interview/panel-steps";
 export { answerInterview, CHAT_STEP_ID } from "./interview/chat";
 export { CHAT_ERROR_TEXT } from "@/lib/ai/stream";
 export { exampleDef, exampleRunGroups, exampleSeed, loadExample, loadExamples, type ExampleRunGroupDraft } from "./examples/load";

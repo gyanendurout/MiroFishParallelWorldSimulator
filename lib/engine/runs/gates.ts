@@ -16,10 +16,17 @@ export type StopReason = "cancelled" | "cost_cap" | "group_cost_cap" | "step_bud
 export type CostGate = { readonly stop: "cost_cap" | "group_cost_cap" | null; readonly costSoFarUsd: number; readonly groupCostUsd: number; readonly projectedUsd: number; readonly capUsd: number };
 export type GateWork = { readonly turns: number; readonly summaries: number; readonly narratives: number };
 
-/** Every step's first check (ENGINE §16.5 cancel gate): the optimistic cancel already moved the run out of `running`. */
-export function isStopped(run: Pick<RunRecord, "status" | "cancelRequested">): boolean {
-  return run.cancelRequested || run.status !== "running";
+/**
+ * Every step's first check (ENGINE §16.5 cancel gate): the optimistic cancel already moved the run out of `running`.
+ * The dispatchCount fence (G7 ruling): a job started for an earlier dispatch stops too, so an old execution that is still
+ * running after a cancel and resume never writes into the new dispatch's rounds. Jobs pass the count of their dispatch.
+ */
+export function isStopped(run: Pick<RunRecord, "status" | "cancelRequested" | "dispatchCount">, dispatchCount?: number): boolean {
+  return run.cancelRequested || run.status !== "running" || (dispatchCount !== undefined && run.dispatchCount !== dispatchCount);
 }
+
+/** The step input every run step accepts: the job's dispatch (absent when a test drives the steps without a job). */
+export type DispatchFence = { readonly dispatchCount?: number };
 
 /** ENGINE §16.4: this run's ledger means per purpose (the price-table estimate until 5 calls exist) × the work about to start. */
 async function projectedUsd(ctx: EngineContext, run: RunRecord, work: GateWork): Promise<number> {

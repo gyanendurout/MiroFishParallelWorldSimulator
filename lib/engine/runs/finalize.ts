@@ -5,7 +5,7 @@ import { InvalidStateError } from "@/lib/utils/errors";
 import { isMockMode, stepResult, type EngineContext, type EngineStep } from "../context";
 import { must } from "../guards";
 import { runDigest } from "./digest";
-import type { StopReason } from "./gates";
+import type { DispatchFence, StopReason } from "./gates";
 import { recomputeGroupStatusTx } from "./group-status";
 
 const TERMINAL: ReadonlySet<RunStatus> = new Set(["completed", "completed_partial", "failed", "cancelled"]);
@@ -33,8 +33,9 @@ async function pendingAutoReportId(ctx: EngineContext, run: Pick<RunRecord, "sta
  * in one transaction. Progress is merged before the terminal transition (mergeProgress is a no-op once terminal). The job's
  * follow-up event (D55: the auto-report, then a dispatch request named after `dispatchCount`) goes out after this step.
  */
-export const finalizeRunStep: EngineStep<{ runId: string; stop: StopReason | null }, { status: RunStatus; digest: string | null; reportId: string | null; dispatchCount: number }> = async (ctx, { runId, stop }) => {
+export const finalizeRunStep: EngineStep<{ runId: string; stop: StopReason | null } & DispatchFence, { status: RunStatus; digest: string | null; reportId: string | null; dispatchCount: number }> = async (ctx, { runId, stop, dispatchCount }) => {
   const run = must(await ctx.repos.runs.findById(runId), "Run");
+  if (dispatchCount !== undefined && run.dispatchCount !== dispatchCount) return stepResult({ status: run.status, digest: run.digest, reportId: null, dispatchCount }); // fenced
   if (run.status !== "running" || stop === "cancelled") return stepResult({ status: run.status, digest: run.digest, reportId: await pendingAutoReportId(ctx, run), dispatchCount: run.dispatchCount });
   const now = ctx.clock.now();
   const settled = (await ctx.repos.runRounds.listRange(runId)).filter((r) => r.status === "settled").map((r) => r.round);
@@ -56,8 +57,10 @@ export const finalizeRunStep: EngineStep<{ runId: string; stop: StopReason | nul
  * onFailure of run-simulation (API §6.2): failed with ErrorInfo unless already terminal, then the group status. The driver writes
  * the `error` event (Lane B ruling); the job sends the same follow-ups as after finalize (D55).
  */
-export async function failRun(ctx: EngineContext, input: { readonly runId: string; readonly error: { readonly code: string; readonly message: string } }): Promise<{ readonly reportId: string | null; readonly dispatchCount: number }> {
+export async function failRun(ctx: EngineContext, input: { readonly runId: string; readonly error: { readonly code: string; readonly message: string } } & DispatchFence): Promise<{ readonly reportId: string | null; readonly dispatchCount: number; readonly fenced: boolean }> {
   const run = must(await ctx.repos.runs.findById(input.runId), "Run");
+  // The fence: an old dispatch's failure never fails the replica a newer dispatch is running (its follow-up keeps its own id).
+  if (input.dispatchCount !== undefined && run.dispatchCount !== input.dispatchCount) return { reportId: null, dispatchCount: input.dispatchCount, fenced: true };
   const now = ctx.clock.now();
   const group = await ctx.repos.transaction(async (tx) => {
     const current = must(await tx.runs.findById(run.id), "Run"); // re-read inside the transaction
@@ -71,5 +74,5 @@ export async function failRun(ctx: EngineContext, input: { readonly runId: strin
     }
     return recomputeGroupStatusTx(tx, { runGroupId: run.runGroupId, now, isMock: isMockMode(ctx) });
   });
-  return { reportId: group.reportId, dispatchCount: run.dispatchCount };
+  return { reportId: group.reportId, dispatchCount: run.dispatchCount, fenced: false };
 }

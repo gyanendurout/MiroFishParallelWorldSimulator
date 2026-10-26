@@ -21,6 +21,6 @@ describe("gates (ENGINE §16.3–§16.5)", () => {
   });
 
   it("treats cancelled or non-running runs as stopped", () => {
-    expect([isStopped({ status: "running", cancelRequested: false }), isStopped({ status: "running", cancelRequested: true }), isStopped({ status: "cancelled", cancelRequested: false })]).toEqual([false, true, true]);
+    expect([isStopped({ status: "running", cancelRequested: false, dispatchCount: 1 }), isStopped({ status: "running", cancelRequested: true, dispatchCount: 1 }), isStopped({ status: "cancelled", cancelRequested: false, dispatchCount: 1 })]).toEqual([false, true, true]);
   });
 });

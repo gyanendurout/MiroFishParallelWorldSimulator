@@ -122,15 +122,17 @@ const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
     "listByScenario",
     "listByRunGroup",
     "appendTurns",
+    "appendUserTurn",
+    "nextPanelOrdinal",
     "update",
     "setProgress",
     "transition",
   ],
-  llmCalls: ["insertMany", "sumByRun", "lastOutcomes", "listByRun", "costsByRun", "sumByRef"],
+  llmCalls: ["insertMany", "insertOnce", "sumByRun", "lastOutcomes", "listByRun", "costsByRun", "sumByRef"],
   jobEvents: ["append", "appendStatus", "countStatus", "list", "listByRun"],
   health: ["check"],
 };
-const REGISTRY_METHOD_COUNT = 120;
+const REGISTRY_METHOD_COUNT = 123;
 
 describe("repository registry (ARCHITECTURE.md section 7.3)", () => {
   let t: TestDatabase;

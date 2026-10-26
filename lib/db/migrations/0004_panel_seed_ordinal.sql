@@ -1,0 +1,2 @@
+ALTER TABLE "interviews" ADD COLUMN "seed_ordinal" integer;--> statement-breakpoint
+CREATE UNIQUE INDEX "interviews_panel_ordinal_uq" ON "interviews" USING btree ("run_id","seed_ordinal") WHERE "interviews"."seed_ordinal" is not null;
