@@ -21,7 +21,8 @@ export async function cancelGroupJobs(
   runGroupId: string,
 ): Promise<Awaited<ReturnType<typeof cancelRunGroup>>> {
   const result = await cancelRunGroup(deps.ctx, runGroupId);
-  for (const runId of result.signalRunIds) await deps.driver.requestCancel({ runGroupId, runId });
+  const runs = new Map((await deps.ctx.repos.runs.listByGroup(runGroupId)).map((r) => [r.id, r.dispatchCount]));
+  for (const runId of result.signalRunIds) await deps.driver.requestCancel({ runGroupId, runId, dispatchCount: runs.get(runId) ?? 0 });
   await dispatchQueuedRuns(deps.driver, deps.db ? { db: deps.db } : {});
   return result;
 }

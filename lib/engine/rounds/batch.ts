@@ -12,7 +12,7 @@ import { callSettings, roundStepPrefix, stepNames } from "../calls";
 import { ACTIVATION, MEMORY } from "../constants";
 import { domainEvent, stepResult, type DomainEvent, type EngineContext, type EngineStep } from "../context";
 import { must } from "../guards";
-import { checkCostGate, isStopped, type DispatchFence, type StopReason } from "../runs/gates";
+import { checkCostGate, isStopped, supersededInTx, type DispatchFence, type StopReason } from "../runs/gates";
 import { loadRunScope, runRef, type RunScope } from "../runs/scope";
 import { truncateWords } from "../text";
 import { chunk } from "./activation";
@@ -128,14 +128,17 @@ export const roundBatchStep: EngineStep<{ runId: string; round: number; batch: n
   const summaries = await runSummaries(ctx, data, outcomes, batch);
   const rows = turnRows(data, outcomes, summaries);
   const totals = await ctx.repos.llmCalls.sumByRef({ refType: "run", refId: runId, stepPrefix: roundStepPrefix(round) });
-  await ctx.repos.transaction(async (tx) => {
+  const written = await ctx.repos.transaction(async (tx) => {
+    if (await supersededInTx(tx, runId, dispatchCount)) return false; // a newer dispatch took the run during the calls
     await tx.runRounds.clearTurns(runId, round, members.map((m) => m.agent.id)); // a retry replaces, never adds
     await tx.posts.upsertMany(rows.posts);
     await tx.posts.upsertReactions(rows.reactions);
     await tx.agents.insertFollows(rows.follows);
     await tx.agentStates.upsertMany(rows.states);
     await tx.runRounds.update(runId, round, { completedBatches: batch, llmCalls: totals.calls, costUsd: Number(totals.costUsd.toFixed(6)) });
+    return true;
   });
+  if (!written) return stepResult({ stop: "cancelled", turns: 0, fallbacks: 0, summaries: 0 });
   const run = must(await ctx.repos.runs.findById(runId), "Run");
   const first = members[0]?.agent.index ?? 0;
   return stepResult({ stop: null, turns: outcomes.length, fallbacks: outcomes.filter((o) => o.status === "fallback").length, summaries: summaries.size }, turnEvents(outcomes), {

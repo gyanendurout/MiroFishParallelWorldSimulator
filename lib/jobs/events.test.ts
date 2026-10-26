@@ -16,9 +16,11 @@ describe("job events (API.md section 6.1)", () => {
     expect([
       eventIds.worldBuild(RUN, 2),
       eventIds.runCancel(RUN),
+      eventIds.runCancel(RUN, 2),
+      eventIds.runFollowUp(RUN, 2),
       eventIds.report(RUN, 3),
       eventIds.panel(RUN, 1),
-    ]).toEqual([`world-build:${RUN}:2`, `run-cancel:${RUN}`, `report:${RUN}:3`, `panel:${RUN}:1`]);
+    ]).toEqual([`world-build:${RUN}:2`, `run-cancel:${RUN}`, `run-cancel:${RUN}:2`, `run-followup:${RUN}:2`, `report:${RUN}:3`, `panel:${RUN}:1`]);
   });
 
   it("parses a received payload, keeping its id or defaulting it to empty", () => {

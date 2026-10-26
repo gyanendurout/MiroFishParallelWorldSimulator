@@ -2,6 +2,7 @@
 import { z } from "zod";
 
 import type { AiWarningSink } from "@/lib/ai/structured";
+import { LEDGER_RETRY_DELAY_MS } from "@/lib/config/limits";
 import type { Repositories } from "@/lib/db/repositories";
 import { JOB_REF_TYPES } from "@/lib/engine/schemas";
 import type { Json } from "@/lib/utils/json";
@@ -45,9 +46,13 @@ export function stepWarningSink(input: {
     const parsed = LedgerFailureSchema.safeParse(data);
     if (!parsed.success) return;
     const { ref, ...payload } = parsed.data;
-    const charge = input.repos.transaction((tx) =>
-      chargeCall(tx, { runId: ref.runId ?? null, refType: ref.refType, worldId: ref.worldId ?? null, costUsd: payload.costUsd }),
-    );
+    const write = (): Promise<void> =>
+      input.repos.transaction((tx) => chargeCall(tx, { runId: ref.runId ?? null, refType: ref.refType, worldId: ref.worldId ?? null, costUsd: payload.costUsd }));
+    // The database just failed the ledger twice: the charge gets its own retry before the loss is only logged (review I3).
+    const charge = write().catch(async () => {
+      await new Promise((resolve) => setTimeout(resolve, LEDGER_RETRY_DELAY_MS));
+      await write();
+    });
     return Promise.all([input.report({ code, message: LEDGER_FAILURE_MESSAGE, data: payload }), charge]).then(() => undefined);
   };
 }

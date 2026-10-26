@@ -129,6 +129,7 @@ export const runSimulation: JobDefinition<"run/replica.requested", JobEngine> = 
     const done = await engineStep(job, stepNames.finalize, (ctx) =>
       finalizeRunStep(ctx, { runId, stop, dispatchCount: job.dispatchCount }),
     );
+    if (done.fenced) return { status: "cancelled" }; // a newer dispatch owns the run: no follow-ups (review I1)
     await step.sendEvent(
       "follow-ups",
       followUpEvents({
@@ -147,6 +148,7 @@ export const runSimulation: JobDefinition<"run/replica.requested", JobEngine> = 
       error,
       ...(dispatchCount ? { dispatchCount } : {}),
     });
+    if (failed.fenced) return; // the old dispatch's failure frees no slot and starts no report (review I1)
     await engine
       .driver()
       .enqueue(

@@ -9,7 +9,7 @@ import { callSettings, modelLabel, stepNames } from "../calls";
 import { NARRATIVES } from "../constants";
 import { domainEvent, stepResult, type DomainEvent, type EngineContext, type EngineStep } from "../context";
 import { createRng, streamKey } from "../random";
-import { checkCostGate, isStopped, type DispatchFence } from "../runs/gates";
+import { checkCostGate, isStopped, supersededInTx, type DispatchFence } from "../runs/gates";
 import { loadRunScope, runRef, type RunScope } from "../runs/scope";
 
 export const NARRATIVES_PROMPT_VERSION = PROMPT_VERSION;
@@ -98,11 +98,14 @@ export const roundNarrativesStep: EngineStep<{ runId: string; round: number } & 
     return stepResult({ stop: gate.stop, narratives: 0, risks: 0, skipped: true }, [domainEvent("warn", "cost.cap_reached", "Narratives skipped: cost cap reached", { costSoFarUsd: gate.costSoFarUsd, projectedUsd: gate.projectedUsd, capUsd: gate.capUsd })]);
   }
   const { set, fellBack } = await callNarratives(ctx, scope, round);
-  await ctx.repos.transaction(async (tx) => {
+  const written = await ctx.repos.transaction(async (tx) => {
+    if (await supersededInTx(tx, runId, dispatchCount)) return false; // the fence after the analyst call (review C1)
     // An invalid analyst reply must not wipe the round's existing narratives (the fallback is empty).
     if (!fellBack) await tx.narratives.replaceRound(runId, round, narrativeRows(scope, set, modelLabel(ctx, "analyst")));
     await tx.runs.update(runId, { currentRound: round });
+    return true;
   });
+  if (!written) return stepResult({ stop: "cancelled", narratives: 0, risks: 0, skipped: true });
   const progress = { phase: "narratives", round, totalRounds: scope.run.totalRounds };
   if (fellBack) return stepResult({ stop: null, narratives: 0, risks: 0, skipped: true }, [domainEvent("warn", "narratives.fallback", "The analyst reply was invalid; this round's narratives were left unchanged")], progress);
   return stepResult({ stop: null, narratives: set.narratives.length, risks: set.risks.length, skipped: false }, removedRefsEvents(set), progress);

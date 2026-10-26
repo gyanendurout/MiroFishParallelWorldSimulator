@@ -55,7 +55,8 @@ describe("the dispatch fence through the jobs (G7 ruling)", { timeout: 240_000 }
       null,
     ]);
     const oldSteps = await stepLog(t, "run", ids.runId, "step.started");
-    expect(oldSteps.at(-1)).toBe("round-02-settle"); // its gate returned stop: cancelled; no finalize, no narratives
+    // the in-flight batch writes nothing (the fence inside its transaction) and returns stop: cancelled; no settle, no finalize
+    expect(oldSteps.at(-1)).toBe("round-02-batch-01");
     const fresh = createTestJobs(t);
     await fresh.enqueue(
       jobEvent(

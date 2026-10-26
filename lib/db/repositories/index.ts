@@ -96,6 +96,7 @@ const REGISTRY = {
     insertMany: runs.insertRuns,
     findById: runs.getRun,
     findHeader: runs.getRunHeader,
+    lockForUpdate: runs.lockRun,
     listByGroup: runs.listRuns,
     update: runs.updateRun,
     transition: runs.transitionRun,

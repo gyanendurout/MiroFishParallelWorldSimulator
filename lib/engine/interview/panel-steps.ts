@@ -188,6 +188,8 @@ function analyses(scope: RunScope, ordinal: number, questions: readonly PanelQue
 /** Step aggregate (ENGINE §18.3 step 4–§18.6): per-question stats, PSM, Gabor-Granger and MaxDiff on the first question of each kind (D39). */
 export const panelAggregateStep: EngineStep<{ interviewId: string }, { questions: number; respondents: number }> = async (ctx, { interviewId }) => {
   const interview = must(await ctx.repos.interviews.findById(interviewId), "Interview");
+  // A retried aggregate whose first commit landed (review I2): the results are stored, completed stays completed.
+  if (interview.status === "completed") return stepResult({ questions: interview.panel?.questions.length ?? 0, respondents: new Set(interview.answers.map((r) => r.agentId)).size }, [], { phase: "aggregate", done: 1, total: 1 });
   const panel = must(interview.panel, "Panel definition");
   const scope = await loadRunScope(ctx, must(interview.runId, "Interview run"));
   const records = interview.answers;

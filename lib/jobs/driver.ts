@@ -16,7 +16,12 @@ export interface JobDriver {
   readonly kind: "inngest" | "inline";
   enqueue(events: JobEvent | readonly JobEvent[]): Promise<void>;
   /** Best-effort stop signal; runs.cancel_requested in the database stays the source of truth. */
-  requestCancel(target: { readonly runGroupId: string; readonly runId: string }): Promise<void>;
+  requestCancel(target: {
+    readonly runGroupId: string;
+    readonly runId: string;
+    /** The dispatch being cancelled: part of the event id (API.md section 6.1). */
+    readonly dispatchCount?: number;
+  }): Promise<void>;
 }
 
 /** Consumer side, built by the driver for every execution of a job. */

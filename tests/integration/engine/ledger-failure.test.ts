@@ -44,6 +44,22 @@ describe("stepWarningSink (llm.ledger_write_failed, DATA_MODEL §4.21)", () => {
     expect([(await repos.worlds.findById(world.id))?.costUsd, reports.length]).toEqual([0.25, 2]);
   });
 
+  it("retries the warning's own charge once when the database refuses it (review I3)", async () => {
+    const { scenario, world } = await makeRunFixture(t.db);
+    let calls = 0;
+    const flaky: Repositories = {
+      ...repos,
+      transaction: async (fn) => {
+        calls += 1;
+        if (calls === 1) throw new Error("connection reset");
+        return repos.transaction(fn);
+      },
+    };
+    const sink = stepWarningSink({ repos: flaky, log, report: async () => undefined });
+    await sink("llm.ledger_write_failed", { costUsd: 0.25, model: "m", attempt: 1, errorMessage: "x", ref: { scenarioId: scenario.id, refType: "world", refId: world.id, worldId: world.id } });
+    expect([calls, (await repos.worlds.findById(world.id))?.costUsd]).toEqual([2, 0.25]);
+  });
+
   it("ignores other warnings and a malformed ledger warning (no event, no charge)", async () => {
     const reports: WarningReport[] = [];
     const sink = stepWarningSink({ repos, log, report: async (r) => void reports.push(r) });

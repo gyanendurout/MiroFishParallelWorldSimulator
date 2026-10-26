@@ -62,11 +62,12 @@ export class InngestDriver implements JobDriver {
   async requestCancel(target: {
     readonly runGroupId: string;
     readonly runId: string;
+    readonly dispatchCount?: number;
   }): Promise<void> {
     await this.client.send({
-      id: eventIds.runCancel(target.runId),
+      id: eventIds.runCancel(target.runId, target.dispatchCount),
       name: "run/cancel.requested",
-      data: target,
+      data: { runGroupId: target.runGroupId, runId: target.runId },
     });
   }
 }

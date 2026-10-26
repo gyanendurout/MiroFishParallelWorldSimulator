@@ -143,6 +143,8 @@ describe("run-panel steps (mock; ENGINE §21.2 invariant 9)", () => {
       skipped: 12,
     });
     await panelAggregateStep(t.ctx, { interviewId: interview.id });
+    // a retried aggregate after its commit landed is a no-op, never an invalid completed -> completed (review I2)
+    expect((await panelAggregateStep(t.ctx, { interviewId: interview.id })).summary).toEqual({ questions: 3, respondents: 12 });
     // interviews never write run tables and never count toward the run's cost (plan D54, ENGINE §21.2 invariant 10)
     expect(await runDigest(t.ctx, runIds[0] ?? "")).toEqual(digestBefore);
     const runAfter = await t.ctx.repos.runs.findById(runIds[0] ?? "");

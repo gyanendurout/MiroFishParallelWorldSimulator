@@ -54,6 +54,12 @@ export async function getRun(db: Database, id: string): Promise<RunRecord | null
   return row ?? null;
 }
 
+/** The run row locked for the rest of the transaction (lock order: runs, then run_groups). */
+export async function lockRun(db: Database, id: string): Promise<RunRecord | null> {
+  const [row] = await db.select().from(runs).where(eq(runs.id, id)).for("update");
+  return row ?? null;
+}
+
 export interface RunHeader {
   readonly id: string;
   readonly status: RunStatus;

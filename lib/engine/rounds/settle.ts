@@ -6,7 +6,7 @@ import { OPINION } from "../constants";
 import { stepResult, type EngineContext, type EngineStep } from "../context";
 import { must } from "../guards";
 import { computeRoundMetrics } from "../metrics/round";
-import { isStopped, narrativeRounds, stepsPlanned, type DispatchFence, type StopReason } from "../runs/gates";
+import { isStopped, narrativeRounds, stepsPlanned, supersededInTx, type DispatchFence, type StopReason } from "../runs/gates";
 import { loadRunScope, type RunScope } from "../runs/scope";
 import { countEngagement, forumHotScores, recountScope } from "./apply";
 import { engagementOf, type EngagementCounts } from "./feed";
@@ -119,12 +119,15 @@ export const roundSettleStep: EngineStep<{ runId: string; round: number; batchSt
   const planned = plannedSteps(scope, d.rounds, round);
   const stop: StopReason | null = batchStop ?? (planned > ctx.limits.stepGuardLimit ? "step_budget" : null);
   const narrativesDue = stop === null && narrativeRounds(scope.run.totalRounds, scope.run.config.narrativeEvery).includes(round);
-  await ctx.repos.transaction(async (tx) => {
+  const written = await ctx.repos.transaction(async (tx) => {
+    if (await supersededInTx(tx, runId, dispatchCount)) return false;
     await tx.agentStates.upsertMany(finals);
     await tx.posts.recountCounters(runId, out.ids);
     await tx.posts.setHotScores(runId, out.hot);
     await tx.runRounds.update(runId, round, { status: "settled", metrics: out.metrics, settledAt: ctx.clock.now() });
     if (!narrativesDue) await tx.runs.update(runId, { currentRound: round });
+    return true;
   });
+  if (!written) return stepResult({ stop: "cancelled", narrativesDue: false });
   return stepResult({ stop, narrativesDue }, [], { phase: "settle", round, totalRounds: scope.run.totalRounds, stepsPlanned: planned, simLabel: simLabel(window.endMinute), message: `Round ${round} of ${scope.run.totalRounds} settled` });
 };

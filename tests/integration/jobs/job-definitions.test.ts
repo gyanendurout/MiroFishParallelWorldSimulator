@@ -9,7 +9,7 @@ import { stepResult } from "@/lib/engine/context";
 import type { StepContext } from "@/lib/jobs/driver";
 import { toInngestFunction } from "@/lib/jobs/drivers/inngest";
 import { jobDefinitions } from "@/lib/jobs/functions";
-import { followUpEvents } from "@/lib/jobs/functions/run-simulation";
+import { followUpEvents, runSimulation } from "@/lib/jobs/functions/run-simulation";
 import { startRunGroup } from "@/lib/jobs/functions/start-run-group";
 import { engineStep } from "@/lib/jobs/functions/steps";
 import { runInStep } from "@/lib/jobs/progress";
@@ -169,5 +169,16 @@ describe("job definitions (API §6.2)", () => {
       (await t.ctx.repos.runs.findById(runId))?.costUsd,
       (await t.ctx.repos.runGroups.findById(groupId))?.costUsd,
     ]).toEqual([0.75, 0.75]);
+  });
+
+  it("sends no follow-ups from an old dispatch's onFailure, and fails nothing (review I1)", async () => {
+    const { runId, groupId } = await replicaSetup(t.ctx);
+    await t.ctx.repos.runs.claimDispatchSlots(1);
+    await t.ctx.repos.runs.claimDispatchSlots(1); // still one claim: dispatch 1 is the current one
+    const driver = recordingDriver();
+    const engine = testJobEngine(t, () => driver);
+    const event = { name: "run/replica.requested" as const, id: "x", data: { runGroupId: groupId, runId, resume: false, dispatchCount: 7 } };
+    await runSimulation.onFailure({ event, error: { code: "INTERNAL", message: "old job died" }, engine });
+    expect([driver.sent, (await t.ctx.repos.runs.findById(runId))?.status]).toEqual([[], "queued"]);
   });
 });

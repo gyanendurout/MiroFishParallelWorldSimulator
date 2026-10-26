@@ -1,6 +1,6 @@
 // lib/engine/runs/gates.ts
 import { meanCost, priceFor, projectBatchCost, wouldExceedCap, type TokenPrice } from "@/lib/ai/cost";
-import type { RunRecord } from "@/lib/db/repositories";
+import type { Repositories, RunRecord } from "@/lib/db/repositories";
 import type { LlmPurpose } from "@/lib/engine/schemas";
 
 import type { EngineContext } from "../context";
@@ -23,6 +23,16 @@ export type GateWork = { readonly turns: number; readonly summaries: number; rea
  */
 export function isStopped(run: Pick<RunRecord, "status" | "cancelRequested" | "dispatchCount">, dispatchCount?: number): boolean {
   return run.cancelRequested || run.status !== "running" || (dispatchCount !== undefined && run.dispatchCount !== dispatchCount);
+}
+
+/**
+ * The fence inside a write transaction (review C1): locks the run row and reports whether a newer dispatch owns the run,
+ * so a step whose model calls outlived its dispatch writes nothing. Call it first in the step's write transaction.
+ */
+export async function supersededInTx(tx: Repositories, runId: string, dispatchCount: number | undefined): Promise<boolean> {
+  if (dispatchCount === undefined) return false;
+  const run = await tx.runs.lockForUpdate(runId);
+  return run === null || run.dispatchCount !== dispatchCount;
 }
 
 /** The step input every run step accepts: the job's dispatch (absent when a test drives the steps without a job). */

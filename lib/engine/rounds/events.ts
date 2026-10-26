@@ -6,7 +6,7 @@ import { scenarioTemplate } from "@/lib/templates";
 import { TURN } from "../constants";
 import { domainEvent, stepResult, type DomainEvent, type EngineStep } from "../context";
 import { must } from "../guards";
-import { isStopped, type DispatchFence } from "../runs/gates";
+import { isStopped, supersededInTx, type DispatchFence } from "../runs/gates";
 import { loadRunScope, type RunScope } from "../runs/scope";
 import { truncateAtWord } from "../text";
 import { selectActiveAgents } from "./activation";
@@ -127,7 +127,8 @@ export const roundEventsStep: EngineStep<{ runId: string; round: number } & Disp
   const scope = await loadRunScope(ctx, runId);
   if (isStopped(scope.run, dispatchCount)) return stepResult({ stop: "cancelled", batches: 0, active: 0 });
   const window = must(scope.windows[round - 1], `Round ${round}`);
-  await ctx.repos.transaction((tx) => tx.runRounds.reset(runId, round));
+  const reset = await ctx.repos.transaction(async (tx) => !(await supersededInTx(tx, runId, dispatchCount)) && (await tx.runRounds.reset(runId, round), true));
+  if (!reset) return stepResult({ stop: "cancelled", batches: 0, active: 0 });
   const applied = applyRoundEvents(scope, await ctx.repos.runEvents.listByGroup(scope.group.id), round);
   await ctx.repos.posts.upsertMany(applied.posts);
   const history = await loadRoundHistory(ctx, scope, round);
@@ -137,12 +138,15 @@ export const roundEventsStep: EngineStep<{ runId: string; round: number } & Disp
   const states = scope.agents.map((a, i) => provisionalState(must(history.prevStates.get(a.id), `State of agent ${a.index}`), round, {
     active: selected.has(a.index), exposed: (exposures[i]?.postIds?.length ?? 0) + (exposures[i]?.threadIds?.length ?? 0) > 0,
   }));
-  await ctx.repos.transaction(async (tx) => {
+  const written = await ctx.repos.transaction(async (tx) => {
+    if (await supersededInTx(tx, runId, dispatchCount)) return false;
     await tx.posts.upsertExposures(exposures);
     await tx.agentStates.upsertMany(states);
     await tx.runs.updateState(runId, { worldVars: applied.worldVars });
     await tx.runRounds.update(runId, round, { status: "running", activeCount: selected.size, plannedBatches: activation.batches.length, completedBatches: 0, llmCalls: 0, costUsd: 0, startedAt: ctx.clock.now() });
+    return true;
   });
+  if (!written) return stepResult({ stop: "cancelled", batches: 0, active: 0 });
   return stepResult({ stop: null, batches: activation.batches.length, active: selected.size }, applied.applied, {
     phase: "events", round, totalRounds: scope.run.totalRounds, batch: 0, totalBatches: activation.batches.length, activeAgents: selected.size, simLabel: simLabel(window.startMinute),
     message: `Round ${round} of ${scope.run.totalRounds}`,

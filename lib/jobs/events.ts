@@ -43,7 +43,9 @@ export const eventIds = {
   /** A replica's follow-up dispatch request after finalize or failure (D55): one per dispatch of the replica. */
   runFollowUp: (runId: string, dispatchCount: number) => `run-followup:${runId}:${dispatchCount}`,
   runReplica: (runId: string, dispatchCount: number) => `run-replica:${runId}:${dispatchCount}`,
-  runCancel: (runId: string) => `run-cancel:${runId}`,
+  /** One per dispatch, so a cancel after a resume is not deduplicated away (review M1). */
+  runCancel: (runId: string, dispatchCount?: number) =>
+    dispatchCount === undefined ? `run-cancel:${runId}` : `run-cancel:${runId}:${dispatchCount}`,
   report: (reportId: string, attempt: number) => `report:${reportId}:${attempt}`,
   panel: (interviewId: string, attempt: number) => `panel:${interviewId}:${attempt}`,
 } as const;

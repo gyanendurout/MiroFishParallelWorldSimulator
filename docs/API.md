@@ -477,7 +477,7 @@ Event payload schemas live in `lib/jobs/events.ts` (`eventType()` + Zod in Innge
 | `run/start.requested` | `{ runGroupId: uuid }` | `run-start:<runGroupId>` | `createRunGroup` (R14) | `startRunGroup` |
 | `run/start.requested` (follow-up) | `{ runGroupId: uuid }` | `run-followup:<runId>:<dispatchCount>` | `runSimulation` after `finalize` or in `onFailure` (D55) | `startRunGroup` |
 | `run/replica.requested` | `{ runGroupId: uuid; runId: uuid; resume: boolean; dispatchCount?: int ≥ 1 }` | `run-replica:<runId>:<dispatchCount>` | dispatcher (§6.4; always sets `dispatchCount`) | `runSimulation` (the dispatch fence: every run step and `onFailure` compare it with `runs.dispatch_count`, so a job of an earlier dispatch stops at its next gate after a resume and never fails the newer dispatch; absent → the count `init` read) |
-| `run/cancel.requested` | `{ runGroupId: uuid; runId: uuid }` | `run-cancel:<runId>` | `cancelRunGroup` (R17) | `cancelOn` of `runSimulation` |
+| `run/cancel.requested` | `{ runGroupId: uuid; runId: uuid }` | `run-cancel:<runId>:<dispatchCount>` (one per dispatch, so a cancel after a resume is not deduplicated) | `cancelRunGroup` (R17) | `cancelOn` of `runSimulation` |
 | `report/generate.requested` | `{ reportId: uuid; sectionIds?: string[] }` | `report:<reportId>:<attempt>` | `createReport`, auto-report (DM §8.3), `retryReport` | `generateReport` |
 | `interview/panel.requested` | `{ interviewId: uuid }` | `panel:<interviewId>:<attempt>` | `createPanel`, `retryPanel` | `runPanel` |
 

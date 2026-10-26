@@ -5,7 +5,7 @@ import { InvalidStateError } from "@/lib/utils/errors";
 import { isMockMode, stepResult, type EngineContext, type EngineStep } from "../context";
 import { must } from "../guards";
 import { runDigest } from "./digest";
-import type { DispatchFence, StopReason } from "./gates";
+import { supersededInTx, type DispatchFence, type StopReason } from "./gates";
 import { recomputeGroupStatusTx } from "./group-status";
 
 const TERMINAL: ReadonlySet<RunStatus> = new Set(["completed", "completed_partial", "failed", "cancelled"]);
@@ -33,15 +33,21 @@ async function pendingAutoReportId(ctx: EngineContext, run: Pick<RunRecord, "sta
  * in one transaction. Progress is merged before the terminal transition (mergeProgress is a no-op once terminal). The job's
  * follow-up event (D55: the auto-report, then a dispatch request named after `dispatchCount`) goes out after this step.
  */
-export const finalizeRunStep: EngineStep<{ runId: string; stop: StopReason | null } & DispatchFence, { status: RunStatus; digest: string | null; reportId: string | null; dispatchCount: number }> = async (ctx, { runId, stop, dispatchCount }) => {
+type FinalizeSummary = { status: RunStatus; digest: string | null; reportId: string | null; dispatchCount: number; fenced: boolean };
+
+/** A job of an earlier dispatch: nothing is written, and its job sends no follow-ups (review I1). */
+const fencedResult = (run: RunRecord, dispatchCount: number) => stepResult<FinalizeSummary>({ status: run.status, digest: run.digest, reportId: null, dispatchCount, fenced: true });
+
+export const finalizeRunStep: EngineStep<{ runId: string; stop: StopReason | null } & DispatchFence, FinalizeSummary> = async (ctx, { runId, stop, dispatchCount }) => {
   const run = must(await ctx.repos.runs.findById(runId), "Run");
-  if (dispatchCount !== undefined && run.dispatchCount !== dispatchCount) return stepResult({ status: run.status, digest: run.digest, reportId: null, dispatchCount }); // fenced
-  if (run.status !== "running" || stop === "cancelled") return stepResult({ status: run.status, digest: run.digest, reportId: await pendingAutoReportId(ctx, run), dispatchCount: run.dispatchCount });
+  if (dispatchCount !== undefined && run.dispatchCount !== dispatchCount) return fencedResult(run, dispatchCount);
+  if (run.status !== "running" || stop === "cancelled") return stepResult({ status: run.status, digest: run.digest, reportId: await pendingAutoReportId(ctx, run), dispatchCount: run.dispatchCount, fenced: false });
   const now = ctx.clock.now();
   const settled = (await ctx.repos.runRounds.listRange(runId)).filter((r) => r.status === "settled").map((r) => r.round);
   const status: RunStatus = stop === null ? "completed" : "completed_partial";
   const digest = await runDigest(ctx, runId);
   const group = await ctx.repos.transaction(async (tx) => {
+    if (await supersededInTx(tx, runId, dispatchCount)) return null; // the fence on the locked row (review C1)
     // A cancel that committed after the read above wins: the locked transition refuses completed from cancelled, and nothing is written.
     await guardedTransition(tx, runId, async () => {
       await tx.runs.mergeProgress(runId, { phase: "done", etaSeconds: null, message: status === "completed" ? "Completed" : `Stopped early: ${stop ?? ""}` }, now);
@@ -50,7 +56,8 @@ export const finalizeRunStep: EngineStep<{ runId: string; stop: StopReason | nul
     return recomputeGroupStatusTx(tx, { runGroupId: run.runGroupId, now, isMock: isMockMode(ctx) });
   });
   const final = must(await ctx.repos.runs.findById(runId), "Run"); // the stored outcome, which a concurrent cancel may have decided
-  return stepResult({ status: final.status, digest: final.digest, reportId: group.reportId, dispatchCount: run.dispatchCount });
+  if (group === null) return fencedResult(final, run.dispatchCount);
+  return stepResult({ status: final.status, digest: final.digest, reportId: group.reportId, dispatchCount: run.dispatchCount, fenced: false });
 };
 
 /**
@@ -63,6 +70,7 @@ export async function failRun(ctx: EngineContext, input: { readonly runId: strin
   if (input.dispatchCount !== undefined && run.dispatchCount !== input.dispatchCount) return { reportId: null, dispatchCount: input.dispatchCount, fenced: true };
   const now = ctx.clock.now();
   const group = await ctx.repos.transaction(async (tx) => {
+    if (await supersededInTx(tx, run.id, input.dispatchCount)) return null; // the fence on the locked row (review C1)
     const current = must(await tx.runs.findById(run.id), "Run"); // re-read inside the transaction
     if (!TERMINAL.has(current.status)) {
       await guardedTransition(tx, run.id, async () => {
@@ -74,5 +82,6 @@ export async function failRun(ctx: EngineContext, input: { readonly runId: strin
     }
     return recomputeGroupStatusTx(tx, { runGroupId: run.runGroupId, now, isMock: isMockMode(ctx) });
   });
+  if (group === null) return { reportId: null, dispatchCount: input.dispatchCount ?? run.dispatchCount, fenced: true };
   return { reportId: group.reportId, dispatchCount: run.dispatchCount, fenced: false };
 }
