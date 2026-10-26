@@ -55,14 +55,25 @@ const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
     "addCost",
     "transition",
     "clearPopulation",
+    "lockForUpdate",
   ],
-  agents: ["upsertMany", "listByWorld", "findById", "findByIds", "insertFollows", "listFollows"],
+  agents: [
+    "upsertMany",
+    "listByWorld",
+    "findById",
+    "findByIds",
+    "page",
+    "listActors",
+    "insertFollows",
+    "listFollows",
+  ],
   communities: ["upsertMany", "listByWorld"],
   runGroups: [
     "insert",
     "createWithReplicas",
     "findById",
     "findByRequestId",
+    "countByWorld",
     "listByScenario",
     "update",
     "recomputeStatus",
@@ -129,11 +140,19 @@ const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
     "setProgress",
     "transition",
   ],
-  llmCalls: ["insertMany", "insertOnce", "sumByRun", "lastOutcomes", "listByRun", "costsByRun", "sumByRef"],
+  llmCalls: [
+    "insertMany",
+    "insertOnce",
+    "sumByRun",
+    "lastOutcomes",
+    "listByRun",
+    "costsByRun",
+    "sumByRef",
+  ],
   jobEvents: ["append", "appendStatus", "countStatus", "list", "listByRun"],
   health: ["check"],
 };
-const REGISTRY_METHOD_COUNT = 124;
+const REGISTRY_METHOD_COUNT = 128;
 
 describe("repository registry (ARCHITECTURE.md section 7.3)", () => {
   let t: TestDatabase;

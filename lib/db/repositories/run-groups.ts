@@ -1,4 +1,4 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { asc, count, desc, eq } from "drizzle-orm";
 
 import { CostEstimateSchema } from "@/lib/engine/schemas/cost";
 import { GroupAggregateSchema, type GroupAggregate } from "@/lib/engine/schemas/metrics";
@@ -105,6 +105,14 @@ export async function createRunGroup(
 export async function getRunGroup(db: Database, id: string): Promise<RunGroupRecord | null> {
   const [row] = await db.select().from(runGroups).where(eq(runGroups.id, id));
   return row ? toGroup(row) : null;
+}
+
+export async function countRunGroupsByWorld(db: Database, worldId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(runGroups)
+    .where(eq(runGroups.worldId, worldId));
+  return row?.n ?? 0;
 }
 
 export async function findRunGroupByRequestId(
