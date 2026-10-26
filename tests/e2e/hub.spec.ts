@@ -10,13 +10,17 @@ test.beforeAll(async ({ request }) => {
   await createScenarioWithSeed(request);
 });
 
-test("hub shows the question, keeps the tab in the URL and the pipeline in Overview", async ({ page }) => {
+test("hub shows the question, keeps the tab in the URL and the pipeline in Overview", async ({
+  page,
+}) => {
   test.slow(); // the wizard journey plus a dev-mode compile of the hub
   const id = await createScenarioViaWizard(page);
 
   await expect(page).toHaveURL(new RegExp(`/scenarios/${id}$`));
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(QUESTION);
-  const pipeline = page.getByRole("region", { name: "Pipeline" }).or(page.getByRole("heading", { name: "Pipeline" }));
+  const pipeline = page
+    .getByRole("region", { name: "Pipeline" })
+    .or(page.getByRole("heading", { name: "Pipeline" }));
   await expect(pipeline.first()).toBeVisible();
   await expect(page.getByText("Seeds").first()).toBeVisible();
 
@@ -38,7 +42,10 @@ test("tab links move with the arrow keys", async ({ page, request }) => {
   await expect(page.getByRole("link", { name: "Interviews" })).toBeFocused();
 });
 
-test("a draft with a seed offers Extract knowledge, and the Knowledge tab explains an empty map", async ({ page, request }) => {
+test("a draft with a seed offers Extract knowledge, and the Knowledge tab explains an empty map", async ({
+  page,
+  request,
+}) => {
   const id = await createScenarioWithSeed(request);
   await page.goto(`/scenarios/${id}?tab=knowledge`);
 
@@ -51,8 +58,9 @@ test("extracting moves the scenario out of draft", async ({ page, request }) => 
   await extract(request, id);
   await page.goto(`/scenarios/${id}?tab=knowledge`);
 
-  await expect(page.getByText(/Mapping knowledge|Reading seeds/).first()).toBeVisible();
-  await expect(page.getByText(/Mapping entities/)).toBeVisible();
+  // Since T2.11 the inline extract-knowledge job runs: in mock mode it can finish before the page renders.
+  await expect(page.getByText(/Mapping knowledge|Reading seeds|^Ready$/).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Extract knowledge" })).toHaveCount(0);
 });
 
 test("runs, reports and interviews tabs explain their empty states", async ({ page, request }) => {
