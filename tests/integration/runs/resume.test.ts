@@ -20,7 +20,8 @@ async function uninterruptedDigest(): Promise<string> {
   return digest;
 }
 
-describe("resume and cancel (FR-RUN-14, FR-RUN-15; ENGINE §21.2 invariant 7)", () => {
+// Two full replicas per test (~105 s under load): the 120 s default leaves no headroom (G9 brief).
+describe("resume and cancel (FR-RUN-14, FR-RUN-15; ENGINE §21.2 invariant 7)", { timeout: 240_000 }, () => {
   it("resumes a failed replica after round 2 without recomputing settled rounds and reaches the same digest", async () => {
     const expected = await uninterruptedDigest();
     const t = await createTestEngine();

@@ -32,7 +32,12 @@ export async function dispatchQueuedRuns(
   const events = waiting.map((run) =>
     jobEvent(
       "run/replica.requested",
-      { runGroupId: run.runGroupId, runId: run.id, resume: run.dispatchCount > 1 },
+      {
+        runGroupId: run.runGroupId,
+        runId: run.id,
+        resume: run.dispatchCount > 1,
+        dispatchCount: run.dispatchCount,
+      },
       eventIds.runReplica(run.id, run.dispatchCount),
     ),
   );

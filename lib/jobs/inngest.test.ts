@@ -28,8 +28,8 @@ describe("inngest client", () => {
     expect(CHECKPOINTING).toEqual({ maxRuntime: "150s" });
   });
 
-  it("serves no functions until the engine lands", () => {
-    expect(functions).toEqual([]);
+  it("serves the six job functions (API §6.2)", () => {
+    expect(functions).toHaveLength(6);
   });
 
   it("follows INNGEST_DEV locally", async () => {

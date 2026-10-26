@@ -418,16 +418,21 @@ A step reads its inputs from the DB by id, writes one bulk upsert per table, and
 
 ### 7.4 Job control flow: `run-simulation` (pseudo-code)
 ```text
-run-simulation(event {runGroupId, runId, resume})   # every arrow is one step; loops run over memoized values
-  plan = step "init"                     → assertNotCancelled, status running, resume point → {startRound, rounds}
+run-simulation(event {runGroupId, runId, resume, dispatchCount})   # every arrow is one step; loops run over memoized values
+  plan = step "init"                     → cancel gate + dispatch fence, status running, resume point → {startRound, rounds, dispatchCount}
   for r in plan.startRound .. plan.rounds
     ev = step "round-RR-events"          → events + world variables + activation → {batches B}
     for b in 1 .. ev.batches
       res = step "round-RR-batch-BB"     → gates (cancel, cost, 900-step budget) → ≤ 20 agent turns → upserts → progress
-      if res.stop                        → step "finalize" (completed_partial or cancelled) → return
-    step "round-RR-settle"               → numeric exposure update for all agents → metrics → progress
-    if r % 4 == 0 or r == plan.rounds    → step "round-RR-narratives"
-  step "finalize"                        → completed → recomputeGroupStatus (auto-report per DM §8.3) → dispatch
+      if res.stop == cancelled           → return (cancelled; no finalize)
+      if res.stop == step_budget         → step "finalize" (completed_partial)
+    step "round-RR-settle" (batchStop)   → numeric exposure update for all agents → metrics → progress (a cost-cap stop settles first)
+    if no stop and (r % 4 == 0 or r == plan.rounds) → step "round-RR-narratives"
+  step "finalize"                        → completed → recomputeGroupStatus (auto-report per DM §8.3)
+  sendEvent "follow-ups"                 → auto-report event · run/start.requested → start-run-group "dispatch"
+  onFailure                              → failRun (fenced) → the same follow-ups via driver.enqueue
+# every gate compares runs.dispatch_count with the job's dispatch (the fence); each step runs on its own context:
+# a fresh AI client, signal = AbortSignal.any([timeout(STEP_BUDGET_S), controller]), onWarning = stepWarningSink
 ```
 The other jobs follow API.md §6.2: `extract-knowledge` (`chunk`, `extract-batch-NN` in parallel, `merge-entities`, `finalize`), `build-world` (`population-spec`, `agents-batch-NN` in parallel, `social-graph`, `seed-posts`, `finalize`), `start-run-group` (`dispatch`), `generate-report` (`evidence-pack`, `section-{sectionId}` in parallel, `summary-and-predictions`, `assemble`), `run-panel` (`batch-NN`, `aggregate`).
 

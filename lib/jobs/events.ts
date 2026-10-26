@@ -9,7 +9,13 @@ export const JOB_EVENT_SCHEMAS = {
     reuseSpec: z.boolean(),
   }),
   "run/start.requested": z.object({ runGroupId: z.uuid() }),
-  "run/replica.requested": z.object({ runGroupId: z.uuid(), runId: z.uuid(), resume: z.boolean() }),
+  "run/replica.requested": z.object({
+    runGroupId: z.uuid(),
+    runId: z.uuid(),
+    resume: z.boolean(),
+    /** The dispatch this job serves (the fence, API.md section 6.1); the dispatcher always sets it. */
+    dispatchCount: z.int().min(1).optional(),
+  }),
   "run/cancel.requested": z.object({ runGroupId: z.uuid(), runId: z.uuid() }),
   "report/generate.requested": z.object({
     reportId: z.uuid(),
@@ -34,6 +40,8 @@ export const eventIds = {
   extract: (scenarioId: string, attempt: number) => `extract:${scenarioId}:${attempt}`,
   worldBuild: (worldId: string, attempt: number) => `world-build:${worldId}:${attempt}`,
   runStart: (runGroupId: string) => `run-start:${runGroupId}`,
+  /** A replica's follow-up dispatch request after finalize or failure (D55): one per dispatch of the replica. */
+  runFollowUp: (runId: string, dispatchCount: number) => `run-followup:${runId}:${dispatchCount}`,
   runReplica: (runId: string, dispatchCount: number) => `run-replica:${runId}:${dispatchCount}`,
   runCancel: (runId: string) => `run-cancel:${runId}`,
   report: (reportId: string, attempt: number) => `report:${reportId}:${attempt}`,

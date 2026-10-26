@@ -200,8 +200,10 @@ lib/
 │   ├── dispatch.ts         dispatchQueuedRuns: FIFO slots up to MAX_CONCURRENT_RUNS (API.md §6.4)
 │   ├── progress.ts         ProgressReporter (RunProgress, JobProgress), job_events writer, assertNotCancelled
 │   ├── failure.ts          the driver layer's single `error` job event per failed job and onFailure's { code, message }
+│   ├── control.ts          cancelGroupJobs / resumeGroupJobs: the engine's cancel and resume, then cancel signals and the dispatcher
 │   ├── functions/
-│   │   ├── index.ts        jobDefinitions (driver-neutral) and functions (Inngest adapters for the route)  [S] (empty list)
+│   │   ├── index.ts        jobDefinitions (driver-neutral), createJobEngine, jobRuntime and functions (Inngest adapters for the route)
+│   │   ├── steps.ts        engine steps inside driver steps: JobEngine, engineStep/engineSteps (step deadline, warning sink, events and progress)
 │   │   └── extract-knowledge.ts · build-world.ts · start-run-group.ts · run-simulation.ts · generate-report.ts · run-panel.ts
 │   └── drivers/
 │       ├── inngest.ts      toInngestFunction(definition), InngestDriver
