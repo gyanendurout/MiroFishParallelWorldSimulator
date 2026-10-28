@@ -155,10 +155,10 @@ const REGISTRY_METHODS: Readonly<Record<string, readonly string[]>> = {
     "costsByRun",
     "sumByRef",
   ],
-  jobEvents: ["append", "appendStatus", "countStatus", "list", "listByRun"],
+  jobEvents: ["append", "appendStatus", "countStatus", "list", "listByRun", "latestSeqByGroup"],
   health: ["check"],
 };
-const REGISTRY_METHOD_COUNT = 136;
+const REGISTRY_METHOD_COUNT = 137;
 
 describe("repository registry (ARCHITECTURE.md section 7.3)", () => {
   let t: TestDatabase;

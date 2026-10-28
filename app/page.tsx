@@ -12,6 +12,9 @@ import { getEnv } from "@/lib/config/env";
 import { EXAMPLES, RUN_PRESETS, SCENARIO_TEMPLATES } from "@/lib/templates";
 import { systemClock } from "@/lib/utils/clock";
 
+/** The example action's `after()` pipeline is bounded by this route budget (API.md section 10). */
+export const maxDuration = 300;
+
 const DASHBOARD_LIMIT = 100;
 const EXAMPLE_RUN_GROUPS = 4;
 

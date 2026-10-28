@@ -231,15 +231,28 @@ function assertNotBuilding(world: WorldRecord): void {
   }
 }
 
+/** Checked inside the world's row lock, so a run group created meanwhile cannot slip past (R13). */
+async function assertNoRunGroups(repos: Repositories, world: WorldRecord): Promise<void> {
+  if ((await repos.runGroups.countByWorld(world.id)) > 0) {
+    throw new InvalidStateError(
+      "This world has run groups; edit its spec to create a new version.",
+      "has_run_groups",
+      world.status,
+    );
+  }
+}
+
 /** In-place rebuild (DM section 8.2 ready/failed to queued); the attempt counts every queued transition so far (PD-16). */
 async function rebuildInPlace(
   repos: Repositories,
   worldId: string,
   spec: PopulationSpec | null,
+  rejectRunGroups = false,
 ): Promise<{ readonly row: WorldRecord; readonly attempt: number }> {
   return repos.transaction(async (tx) => {
     const current = await requireRow(tx.worlds.lockForUpdate(worldId), "World");
     assertNotBuilding(current);
+    if (rejectRunGroups) await assertNoRunGroups(tx, current);
     if (spec) await tx.worlds.update(worldId, { spec, specSource: "edited" });
     const row = await tx.worlds.transition(worldId, "queued", { error: null, progress: null });
     const attempt = await tx.jobEvents.countStatus({
@@ -282,8 +295,9 @@ async function rebuildAndEnqueue(
   repos: Repositories,
   worldId: string,
   spec: PopulationSpec | null,
+  rejectRunGroups = false,
 ): Promise<WorldRecord> {
-  const { row, attempt } = await rebuildInPlace(repos, worldId, spec);
+  const { row, attempt } = await rebuildInPlace(repos, worldId, spec, rejectRunGroups);
   await enqueueOrFail(buildEvent(row, attempt), () => markWorldFailed(repos, row));
   return row;
 }
@@ -312,12 +326,5 @@ export async function rebuildWorld(worldId: string): Promise<{ readonly world: W
   const repos = await getRepositories();
   const world = await requireRow(repos.worlds.findById(worldId), "World");
   assertNotBuilding(world);
-  if ((await repos.runGroups.countByWorld(worldId)) > 0) {
-    throw new InvalidStateError(
-      "This world has run groups; edit its spec to create a new version.",
-      "has_run_groups",
-      world.status,
-    );
-  }
-  return { world: toWorldDto(await rebuildAndEnqueue(repos, worldId, null)) };
+  return { world: toWorldDto(await rebuildAndEnqueue(repos, worldId, null, true)) };
 }

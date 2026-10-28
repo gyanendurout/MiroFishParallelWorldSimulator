@@ -50,7 +50,26 @@ async function loadGroups(
       unfinished.status,
     );
   }
+  await assertUsableReplica(repos, groups);
   return groups;
+}
+
+/** R22: a `completed_partial` group needs at least one completed replica to report on. */
+async function assertUsableReplica(
+  repos: Repositories,
+  groups: readonly RunGroupRecord[],
+): Promise<void> {
+  for (const group of groups) {
+    if (group.status !== "completed_partial") continue;
+    const runs = await repos.runs.listByGroup(group.id);
+    if (!runs.some((run) => run.status === "completed")) {
+      throw new InvalidStateError(
+        "The run group has no completed replica to report on.",
+        "no_usable_replica",
+        group.status,
+      );
+    }
+  }
 }
 
 /** API.md R22 guards; the estimate cap applies ARCHITECTURE section 10.7 (PD-27). */
@@ -143,7 +162,11 @@ function retryTargets(
   if (unknown) {
     throw new ValidationError(`Unknown section "${unknown}".`, { reason: "unknown_section" });
   }
-  return sectionIds ?? report.sections.filter((s) => s.status === "failed").map((s) => s.id);
+  const targets = sectionIds ?? report.sections.filter((s) => s.status === "failed").map((s) => s.id);
+  if (targets.length === 0) {
+    throw new InvalidStateError("Nothing to retry: no section failed.", "nothing_to_retry", report.status);
+  }
+  return targets;
 }
 
 /**

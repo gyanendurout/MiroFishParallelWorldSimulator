@@ -7,8 +7,10 @@ export const UTF8_BOM = String.fromCharCode(0xfeff);
 const FORMULA_START = /^[=+\-@\t\r]/;
 const SIGNED_NUMBER = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)%?$/;
 
-const neutralise = (text: string): string =>
-  FORMULA_START.test(text) && !SIGNED_NUMBER.test(text) ? `'${text}` : text;
+const neutralise = (text: string): string => {
+  const lead = text.replace(/^ +/, "");
+  return FORMULA_START.test(lead) && !SIGNED_NUMBER.test(lead) ? `'${text}` : text;
+};
 
 /** One RFC 4180 cell; text a spreadsheet would run as a formula gets a leading apostrophe, numbers stay raw. */
 export function csvCell(value: CsvCell): string {

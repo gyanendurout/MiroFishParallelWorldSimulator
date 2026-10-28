@@ -23,6 +23,7 @@ import { toInterviewSummaryDto, type InterviewSummaryDto } from "@/lib/engine/sc
 import { enqueueFailure, enqueueOrFail } from "@/lib/jobs/enqueue";
 import { eventIds } from "@/lib/jobs/events";
 import {
+  ConflictError,
   InvalidStateError,
   LimitExceededError,
   NotFoundError,
@@ -145,23 +146,25 @@ function engineSelection(selection: PanelSelectionInput): PanelSelection {
   }
 }
 
-/** Keeps, per segment, the first `quota` agents the engine drew (the same seeded shuffle, so a smaller quota is a prefix). */
-async function trimToQuota(
-  repos: Repositories,
-  agentIds: readonly string[],
+/** Keeps, per segment, the first `quota` agents in the engine's draw order (the same seeded shuffle, so a smaller quota is a prefix). */
+export async function trimToQuota(
+  repos: Pick<Repositories, "agents">,
+  drawn: readonly string[],
   perSegment: Readonly<Record<string, number>>,
 ): Promise<string[]> {
+  const byId = new Map((await repos.agents.findByIds(drawn)).map((agent) => [agent.id, agent]));
   const taken = new Map<string, number>();
-  const agents = await repos.agents.findByIds(agentIds);
-  return agents
-    .filter((agent) => {
-      const segment = agent.segmentId ?? "none";
-      const used = taken.get(segment) ?? 0;
-      if (used >= (perSegment[segment] ?? 0)) return false;
-      taken.set(segment, used + 1);
-      return true;
-    })
-    .map((agent) => agent.id);
+  const kept: string[] = [];
+  for (const id of drawn) {
+    const agent = byId.get(id);
+    if (!agent) continue;
+    const segment = agent.segmentId ?? "none";
+    const used = taken.get(segment) ?? 0;
+    if (used >= (perSegment[segment] ?? 0)) continue;
+    taken.set(segment, used + 1);
+    kept.push(id);
+  }
+  return kept;
 }
 
 type PanelPlan = {
@@ -277,7 +280,15 @@ async function insertPanel(repos: Repositories, input: CreatePanelBody): Promise
         return row;
       });
     } catch (error) {
-      if (!isOrdinalConflict(error) || attempt >= ORDINAL_RETRIES) throw error;
+      if (!isOrdinalConflict(error)) throw error;
+      if (attempt >= ORDINAL_RETRIES) {
+        throw new ConflictError(
+          "Several panels were started at once. Please try again in a moment.",
+          "panel_ordinal_busy",
+          undefined,
+          { cause: error },
+        );
+      }
     }
   }
 }

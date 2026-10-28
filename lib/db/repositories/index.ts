@@ -196,6 +196,7 @@ const REGISTRY = {
     countStatus: jobEvents.countStatusChanges,
     list: jobEvents.listJobEvents,
     listByRun: jobEvents.listJobEventsByRun,
+    latestSeqByGroup: jobEvents.latestGroupJobSeq,
   },
   health: {
     check: health.checkDatabase,

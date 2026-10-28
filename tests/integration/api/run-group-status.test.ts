@@ -59,6 +59,35 @@ describe("GET /api/run-groups/:id (R16)", () => {
     ).toBe(304);
   });
 
+  it("answers 200 with the old ETag once a report is added or a job event is appended", async () => {
+    const { runGroupId, scenarioId } = await finishedRunGroup();
+    const first = await call(GET, "", { params: { id: runGroupId } });
+    const stale = { "if-none-match": first.headers.get("etag") ?? "" };
+    const repos = await getRepositories();
+    await repos.reports.insert({
+      scenarioId,
+      runGroupId,
+      template: "market_pulse",
+      title: "Second",
+      isMock: true,
+      promptVersion: "report-section@1",
+      seed: 1001,
+    });
+    const afterReport = await call(GET, "", { params: { id: runGroupId }, headers: stale });
+    expect(afterReport.status).toBe(200);
+    const current = { "if-none-match": afterReport.headers.get("etag") ?? "" };
+    await repos.jobEvents.append({
+      scenarioId,
+      refType: "run_group",
+      refId: runGroupId,
+      level: "info",
+      code: "test.note",
+      message: "note",
+    });
+    const afterEvent = await call(GET, "", { params: { id: runGroupId }, headers: current });
+    expect(afterEvent.status).toBe(200);
+  });
+
   it("shows a queued group without an aggregate and 404s unknown ids", async () => {
     const { id } = await queuedGroup();
     expect(dataOf<RunGroupStatusDto>(await call(GET, "", { params: { id } }))).toMatchObject({
