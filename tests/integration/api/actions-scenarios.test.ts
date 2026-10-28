@@ -141,12 +141,12 @@ describe("example actions (addendum G13, FR-EX-01…05)", () => {
 
   it("advances an example one stage at a time while jobs are held; a live provider needs confirmation", async () => {
     const enqueue = holdJobs();
-    const first = await advanceExample(FIRST, {}, { waitMs: 0 });
+    const first = await advanceExample(FIRST, {}, { waitMs: 0, graceMs: 0 });
     expect(first.stage).toBe("extracting");
     expect(enqueue).toHaveBeenCalledTimes(1);
     const repos = await getRepositories();
     await repos.scenarios.update(first.scenarioId, { status: "ready" });
-    expect(await advanceExample(FIRST, {}, { waitMs: 0 })).toEqual({
+    expect(await advanceExample(FIRST, {}, { waitMs: 0, graceMs: 0 })).toEqual({
       scenarioId: first.scenarioId,
       stage: "building_world",
     });
@@ -158,7 +158,7 @@ describe("example actions (addendum G13, FR-EX-01…05)", () => {
     });
   });
 
-  it("tries an example end to end: extraction, a quick world and one quick run group per variant", async () => {
+  it("tries an example end to end: extraction, a quick world and the baseline variant as a quick run group", async () => {
     // Extraction and the world build run for real; the run-start events are held so the suite does not simulate four groups.
     const driver = getJobDriver();
     const send = driver.enqueue.bind(driver);
@@ -174,7 +174,8 @@ describe("example actions (addendum G13, FR-EX-01…05)", () => {
     const world = (await repos.worlds.listByScenario(scenarioId))[0];
     expect(world).toMatchObject({ status: "ready", targetSize: 40 });
     const groups = await repos.runGroups.listByScenario(scenarioId);
-    expect(groups).toHaveLength(EXAMPLES[0]?.variants.length ?? -1);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.label).toBe(EXAMPLES[0]?.variants[0]?.label);
     expect(groups.every((group) => group.config.preset === "quick" && group.replicas === 1)).toBe(
       true,
     );
