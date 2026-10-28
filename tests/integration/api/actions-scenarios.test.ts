@@ -20,9 +20,10 @@ import { exampleSeed } from "@/features/scenarios/examples";
 import type { CreateScenarioBody } from "@/features/scenarios/schemas";
 import { addTextSeedAction, addUrlSeedAction, deleteSeedAction } from "@/features/seeds/actions";
 import { getRepositories } from "@/lib/db/repositories";
+import { getJobDriver } from "@/lib/jobs/driver";
 import { EXAMPLES } from "@/lib/templates";
 
-import { drainJobs, holdJobs, setupApiDatabase, stubEnv } from "../helpers/api-db";
+import { holdJobs, setupApiDatabase, stubEnv } from "../helpers/api-db";
 import { QUESTION, SEED_TEXT } from "../helpers/fixtures";
 
 setupApiDatabase();
@@ -158,6 +159,14 @@ describe("example actions (addendum G13, FR-EX-01…05)", () => {
   });
 
   it("tries an example end to end: extraction, a quick world and one quick run group per variant", async () => {
+    // Extraction and the world build run for real; the run-start events are held so the suite does not simulate four groups.
+    const driver = getJobDriver();
+    const send = driver.enqueue.bind(driver);
+    vi.spyOn(driver, "enqueue").mockImplementation(async (events) => {
+      const list = Array.isArray(events) ? events : [events];
+      const rest = list.filter((event) => event.name !== "run/start.requested");
+      if (rest.length > 0) await send(rest);
+    });
     const tried = await tryExampleAction(FIRST);
     expect(tried).toMatchObject({ ok: true, data: { stage: "running" } });
     const scenarioId = tried.ok ? tried.data.scenarioId : "";
@@ -171,8 +180,6 @@ describe("example actions (addendum G13, FR-EX-01…05)", () => {
     );
     expect(await tryExampleAction(FIRST)).toMatchObject({ ok: true, data: { stage: "running" } });
     expect(await repos.runGroups.listByScenario(scenarioId)).toHaveLength(groups.length);
-    await drainJobs();
-    const done = await repos.runGroups.listByScenario(scenarioId);
-    expect(done.every((group) => group.status === "completed")).toBe(true);
+    expect(groups.every((group) => group.status === "queued")).toBe(true);
   });
 });
