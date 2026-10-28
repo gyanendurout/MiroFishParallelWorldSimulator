@@ -9,9 +9,8 @@ import { SegmentedControl } from "@/components/shared/segmented-control";
 import { StatusPill, pillForPanelStatus } from "@/components/shared/status-pill";
 import { downloadCsv } from "@/components/shared/table-export";
 import { Button } from "@/components/ui/button";
-import { formatUsd } from "@/lib/utils/format";
 
-import type { PanelAnswerRecord, PanelInterviewDto, PickerAgentDto, SegmentInfoDto } from "../contract-stub";
+import type { PanelAnswerRecord, PanelInterviewDto, PickerAgentDto, SegmentInfoDto } from "../page-data";
 import {
   RESPONSE_COLUMNS,
   responseRows,
@@ -65,8 +64,9 @@ export function PanelResults({ panel, segments, agents, testedPrice, onEdit }: P
   const { answers, loading, load } = useAnswers(panel);
   const scopeName = useId();
   const results = panel.results;
-  const questions = panel.panel.questions;
-  const source = `Panel · Replica ${panel.replicaIndex + 1} · ${panel.title}`;
+  const questions = panel.panel?.questions ?? [];
+  const replica = (panel.panel?.replicaIndex ?? 0) + 1;
+  const source = `Panel · Replica ${replica} · ${panel.title}`;
   const rowsOf = (records: readonly PanelAnswerRecord[]) =>
     responseRows(records, questions, segments, (index) => agents.find((agent) => agent.index === index)?.name ?? `Agent ${index + 1}`);
   const exportResponses = async () => {
@@ -87,8 +87,7 @@ export function PanelResults({ panel, segments, agents, testedPrice, onEdit }: P
           <EvidenceBadge compact />
         </div>
         <p className="readout text-sm text-muted-foreground">
-          n = {panel.progress.total} · Replica {panel.replicaIndex + 1}
-          {panel.estimateUsd === undefined ? "" : ` · ≈ ${formatUsd(panel.estimateUsd)}`}
+          n = {panel.progress.total} · Replica {replica}
         </p>
         <p className="max-w-[60ch] text-sm text-ink-2">{METHOD_NOTE}</p>
         <div className="flex flex-wrap items-center gap-2">

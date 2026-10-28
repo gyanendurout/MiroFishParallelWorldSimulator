@@ -8,7 +8,8 @@ import { usePolledResource } from "@/components/shared/use-polled-resource";
 import { cn } from "@/lib/utils";
 import type { ApiResult } from "@/lib/utils/api";
 
-import type { ReportPageData, ReportViewDto } from "../contract-stub";
+import type { ReportPageData, ReportViewDto } from "../page-data";
+import { toChartSources } from "../chart-data";
 import { bylineOf, reportOutline } from "../report-model";
 import { dekOf, figureStarts, isFinished, isWritten, primaryMetricOf, segmentSlotsOf } from "../report-view-model";
 import { AuditAccordion } from "./audit-accordion";
@@ -21,7 +22,6 @@ import { ReportSectionView, type SectionContext } from "./report-section";
 import { ReportToc } from "./report-toc";
 import { useRailPreference } from "./use-rail-preference";
 
-const FIXTURE_PREFIX = "fx-";
 const FALLBACK_COST = 0;
 
 export type RetryReport = (reportId: string, sectionIds?: readonly string[]) => Promise<ApiResult<{ report: { id: string } }>>;
@@ -31,12 +31,13 @@ type ReportViewProps = Readonly<{ initial: ReportPageData; focus: string | null;
 export function ReportView({ initial, focus, retry }: ReportViewProps) {
   const router = useRouter();
   const { data: live } = usePolledResource<ReportViewDto>({
-    url: initial.report.id.startsWith(FIXTURE_PREFIX) ? null : `/api/reports/${initial.report.id}`,
-    fallbackData: { report: initial.report, series: initial.series },
+    url: `/api/reports/${initial.report.id}`,
+    fallbackData: { report: initial.report, series: initial.series, citedPosts: initial.citedPosts, segments: initial.segments },
     isTerminal: (data) => isFinished(data.report.status),
     versionOf: (data) => `${data.report.status}:${data.report.sections.map((section) => `${section.status}${section.attempts}`).join(",")}`,
   });
-  const { report, series: sources } = live;
+  const { report, citedPosts, segments } = live;
+  const sources = useMemo(() => toChartSources(live.series), [live.series]);
   const startedFinished = useRef(isFinished(initial.report.status));
   useEffect(() => {
     if (isFinished(report.status) && !startedFinished.current) {
@@ -48,7 +49,7 @@ export function ReportView({ initial, focus, retry }: ReportViewProps) {
   const outline = useMemo(() => reportOutline(report.template, report.sections), [report.template, report.sections]);
   const comparison = initial.groups.length >= 2;
   const written = isWritten(report.status);
-  const primaryMetric = primaryMetricOf({ ...initial, report, series: sources });
+  const primaryMetric = primaryMetricOf({ ...initial, report, series: live.series });
   const letters = initial.groups.map((group) => group.letter);
   const effectiveFocus = focus && letters.includes(focus) ? focus : (report.verdict?.evaluatedLetter ?? letters[1] ?? null);
   const baseline = initial.groups[0];
@@ -64,7 +65,8 @@ export function ReportView({ initial, focus, retry }: ReportViewProps) {
     outline,
     sources,
     focus: comparison ? effectiveFocus : null,
-    segmentSlots: segmentSlotsOf(sources),
+    segmentSlots: segmentSlotsOf(segments, sources),
+    postReplicas: new Map(citedPosts.flatMap((post) => (post.replicaIndex === null ? [] : [[post.id, post.replicaIndex] as const]))),
     replicas: report.audit?.evidence.replicas ?? 0,
     agents: initial.agents,
     marginNotes: !railOpen,

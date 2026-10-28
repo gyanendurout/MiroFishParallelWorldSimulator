@@ -10,11 +10,12 @@ type QuoteCardProps = Readonly<{
   quote: string | null;
   postId: string;
   groupId: string;
+  replica?: number;
   variant?: "inline" | "pull";
 }>;
 
 /** A verbatim simulated post. A quote without text shows "Post unavailable" (UI §5.6); never an invented author or segment (G2). */
-export function QuoteCard({ quote, postId, groupId, variant = "inline" }: QuoteCardProps) {
+export function QuoteCard({ quote, postId, groupId, replica, variant = "inline" }: QuoteCardProps) {
   return (
     <figure
       className={cn(
@@ -37,7 +38,7 @@ export function QuoteCard({ quote, postId, groupId, variant = "inline" }: QuoteC
       )}
       <p className="readout flex items-center gap-3 text-xs text-muted-foreground">
         <span>post {shortId(postId)}</span>
-        <Link href={postHref(groupId, postId)} className="text-signal-ink underline underline-offset-2">
+        <Link href={postHref(groupId, postId, replica)} className="text-signal-ink underline underline-offset-2">
           View post →
         </Link>
       </p>

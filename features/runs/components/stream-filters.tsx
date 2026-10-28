@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
-import type { RunSegmentRef } from "../contract-stub";
+import type { RunSegmentRef } from "../page-data";
 import { hasActiveFilters, NO_FILTERS, type StreamFilters } from "../feed-model";
 
 type StreamFiltersProps = Readonly<{

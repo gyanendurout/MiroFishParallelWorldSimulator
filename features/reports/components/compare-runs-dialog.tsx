@@ -15,11 +15,12 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import type { ReportTemplate } from "@/lib/engine/schemas/enums";
 import type { ApiResult } from "@/lib/utils/api";
 
 export type CompareGroup = Readonly<{ id: string; letter: string; label: string }>;
-export type ReportTemplateOption = Readonly<{ id: string; label: string }>;
-export type CreateReportInput = Readonly<{ runGroupIds: readonly string[]; template: string }>;
+export type ReportTemplateOption = Readonly<{ id: ReportTemplate; label: string }>;
+export type CreateReportInput = Readonly<{ runGroupIds: string[]; template: ReportTemplate }>;
 
 const MIN_GROUPS = 2;
 const MAX_GROUPS = 4;
@@ -27,7 +28,7 @@ const MAX_GROUPS = 4;
 type DialogProps = Readonly<{
   groups: readonly CompareGroup[];
   templates: readonly ReportTemplateOption[];
-  defaultTemplate: string;
+  defaultTemplate: ReportTemplate;
   createReport: (input: CreateReportInput) => Promise<ApiResult<{ report: { id: string } }>>;
 }>;
 
@@ -98,7 +99,7 @@ export function CompareRunsDialog({ groups, templates, defaultTemplate, createRe
             </div>
           ))}
         </fieldset>
-        <NativeSelect label="Report template" value={template} onChange={(e) => setTemplate(e.target.value)}>
+        <NativeSelect label="Report template" value={template} onChange={(e) => setTemplate(templates.find((option) => option.id === e.target.value)?.id ?? template)}>
           {templates.map((t) => (
             <option key={t.id} value={t.id}>
               {t.label}

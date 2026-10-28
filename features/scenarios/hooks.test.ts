@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { hubFixture } from "./hub-fixture";
+import { hubSample } from "@/tests/helpers/hub-sample";
 import { hubSignature, isHubSettled } from "./hooks";
 
-const fixture = hubFixture("fx-scn-launch")!;
+const fixture = hubSample("sample-scn-launch")!;
 
 describe("isHubSettled", () => {
   it("is false while a run group runs", () => {

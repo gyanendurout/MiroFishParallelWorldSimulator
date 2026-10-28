@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-import { AppShell } from "@/components/layout/app-shell";
+import { PageShell } from "@/app/_chrome/page-shell";
 import { presetFacts } from "@/components/shared/preset-facts";
 import { getScenarioHub, type ScenarioHubDto } from "@/features/scenarios/queries";
 import { toTemplateCardModels } from "@/features/scenarios/template-model";
@@ -55,7 +55,7 @@ export default async function NewScenarioPage({ searchParams }: PageProps<"/scen
         libraryShares: DEFAULT_LIBRARY_SHARES,
       });
   return (
-    <AppShell trail={[{ label: "Scenarios", href: "/" }, { label: "New scenario" }]}>
+    <PageShell trail={[{ label: "Scenarios", href: "/" }, { label: "New scenario" }]}>
       <h1 className="sr-only">New scenario</h1>
       <WizardClient
         initial={initial}
@@ -71,6 +71,6 @@ export default async function NewScenarioPage({ searchParams }: PageProps<"/scen
         seed={hub?.scenario.seed ?? null}
         initialSeeds={hub?.seeds ?? []}
       />
-    </AppShell>
+    </PageShell>
   );
 }

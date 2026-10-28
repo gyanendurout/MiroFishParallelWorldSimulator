@@ -15,7 +15,7 @@ import { singleSeriesColor } from "@/components/charts/palette";
 import { Switch } from "@/components/ui/switch";
 import { formatPercent } from "@/lib/utils/format";
 
-import type { ReplicaRounds, RunEventDto, SentimentHistRow } from "../contract-stub";
+import type { ReplicaRounds, RunEventDto, SentimentHistRow } from "../page-data";
 import { awarenessTitle, labelForX, xDomainOf } from "../timeline-axes";
 import {
   segmentTrajectories,

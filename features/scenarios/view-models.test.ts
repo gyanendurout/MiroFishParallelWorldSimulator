@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ScenarioSummaryDto } from "@/lib/engine/schemas/dto";
-import { dashboardFixture } from "./fixtures";
+import { dashboardSamples } from "./samples";
 import { dashboardStats, orderDashboard, scenarioPill, toScenarioCardModel } from "./view-models";
 
 const NOW = Date.parse("2026-10-18T14:32:00Z");
@@ -111,10 +111,9 @@ describe("dashboardStats", () => {
   });
 });
 
-describe("dashboardFixture", () => {
-  it("uses fx- ids only (PD-16) and covers running, complete, draft and failed", () => {
-    expect(dashboardFixture.every((s) => s.id.startsWith("fx-"))).toBe(true);
-    expect(dashboardFixture.map((s) => scenarioPill(s).status).sort()).toEqual(
+describe("dashboardSamples", () => {
+  it("covers running, complete, draft and failed", () => {
+    expect(dashboardSamples.map((s) => scenarioPill(s).status).sort()).toEqual(
       ["complete", "draft", "failed", "running"].sort(),
     );
   });

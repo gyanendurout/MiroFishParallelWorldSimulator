@@ -1,7 +1,7 @@
 "use client";
 
 import type { LiftRow } from "../chart-data";
-import type { ReportGroupRef } from "../contract-stub";
+import type { ReportGroupRef } from "../page-data";
 import { METRIC_LABEL } from "../comparison-model";
 import { ComparisonTable } from "./comparison-table";
 import { LiftsFigure } from "./spec-figures";

@@ -2,7 +2,7 @@ import { SegmentBar, type SegmentSlice } from "@/components/charts/segment-bar";
 import { Callout } from "@/components/shared/callout";
 import { formatDate } from "@/lib/utils/format";
 
-import type { WorldPageDto } from "../contract-stub";
+import type { WorldPageData } from "../page-data";
 import { assignColorSlots } from "../view-models";
 import { AgentTable } from "./agent-table";
 import { BuildWorldPanel, type BuildHandlers } from "./build-world-panel";
@@ -26,13 +26,13 @@ type WorldTabProps = Readonly<{
   versions: readonly WorldVersion[];
   /** The world shown (`?world=`), else the newest. */
   selectedId: string | null;
-  /** Segments and agents of the shown world; null while the worlds API is a contract stub. */
-  page: WorldPageDto | null;
+  /** Segments and agents of the shown world; null while the world has no spec or stats yet. */
+  page: WorldPageData | null;
   interviewGroupId: string | null;
   handlers: BuildHandlers;
 }>;
 
-function toSlices(page: WorldPageDto, slots: Readonly<Record<string, number>>): SegmentSlice[] {
+function toSlices(page: WorldPageData, slots: Readonly<Record<string, number>>): SegmentSlice[] {
   return page.segments.map((segment) => ({
     id: segment.id,
     name: segment.name,

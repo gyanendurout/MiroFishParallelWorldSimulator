@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { shortId } from "@/lib/utils/format";
 
-import type { ReportDto } from "../contract-stub";
+import type { ReportDto } from "../page-data";
 import { reportToMarkdown } from "../export-model";
 
 const REVOKE_AFTER_MS = 1_000;

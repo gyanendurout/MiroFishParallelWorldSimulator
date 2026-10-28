@@ -9,11 +9,11 @@ import { ConfirmInline } from "@/components/shared/confirm-dialog";
 import { notify } from "@/components/shared/notify";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
+import type { ReportTemplate } from "@/lib/engine/schemas/enums";
 import type { ApiResult } from "@/lib/utils/api";
-// Contract stub (plan §0.3): switch to "./actions" when Lane B T3.3 lands (T4.7.5 at the latest).
-import { cancelRunGroupAction, resumeRunGroupAction } from "../stub-actions";
+import { cancelRunGroupAction, resumeRunGroupAction } from "../actions";
 
-export type WriteReport = (input: { runGroupIds: readonly string[]; template: string }) => Promise<ApiResult<{ report: { id: string } }>>;
+export type WriteReport = (input: { runGroupIds: string[]; template: ReportTemplate }) => Promise<ApiResult<{ report: { id: string } }>>;
 
 type RunControlsProps = Readonly<{
   groupId: string;
@@ -22,7 +22,7 @@ type RunControlsProps = Readonly<{
   hasUnfinished: boolean;
   usable: boolean;
   reportId: string | null;
-  template: string;
+  template: ReportTemplate;
   /** PD-35: another feature's action arrives as a prop. */
   writeReport: WriteReport;
 }>;

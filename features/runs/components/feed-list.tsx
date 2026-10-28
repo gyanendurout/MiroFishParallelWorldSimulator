@@ -35,6 +35,8 @@ const PREVIOUS_KEYS = new Set(["PageUp", "k", "K"]);
 export function FeedList(props: FeedListProps) {
   const { entries, pendingCount } = props;
   const scroller = useRef<HTMLDivElement>(null);
+  // TanStack Virtual returns unmemoizable functions; this component opts out of the React Compiler by design.
+  // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
     count: entries.length,
     getScrollElement: () => scroller.current,

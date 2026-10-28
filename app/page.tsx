@@ -1,10 +1,9 @@
 import { tryExampleAction } from "@/app/actions/examples";
-import { AppShell } from "@/components/layout/app-shell";
+import { PageShell } from "@/app/_chrome/page-shell";
 import { presetFacts } from "@/components/shared/preset-facts";
 import { Dashboard } from "@/features/scenarios/components/dashboard";
 import { ExampleStrip, type ExampleCard } from "@/features/scenarios/components/example-strip";
 import { loadExamplesAction, resetExampleAction } from "@/features/scenarios/actions";
-import { FIXTURE_NOW } from "@/features/scenarios/fixtures";
 import { listScenarios } from "@/features/scenarios/queries";
 import { ListScenariosQuery } from "@/features/scenarios/schemas";
 import { templateLabel, toTemplateCardModels } from "@/features/scenarios/template-model";
@@ -19,8 +18,8 @@ const EXAMPLE_RUN_GROUPS = 4;
 export default async function DashboardPage() {
   const { items } = await listScenarios(ListScenariosQuery.parse({ limit: DASHBOARD_LIMIT }));
   const env = getEnv();
-  // USE_FIXTURES: a fixed clock keeps fixture screenshots stable (remove in T4.7.5).
-  const now = env.USE_FIXTURES ? FIXTURE_NOW : systemClock.now().getTime();
+
+  const now = systemClock.now().getTime();
   const templates = toTemplateCardModels(SCENARIO_TEMPLATES);
   const standard = presetFacts(RUN_PRESETS).find((preset) => preset.id === "standard");
   const cards: ExampleCard[] = EXAMPLES.map((example) => ({
@@ -32,7 +31,7 @@ export default async function DashboardPage() {
     scenarioId: items.find((item) => item.exampleKey === example.key)?.id ?? null,
   }));
   return (
-    <AppShell trail={[]}>
+    <PageShell trail={[]}>
       <Dashboard
         summaries={items}
         templates={templates}
@@ -49,6 +48,6 @@ export default async function DashboardPage() {
           />
         }
       />
-    </AppShell>
+    </PageShell>
   );
 }

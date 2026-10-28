@@ -3,7 +3,7 @@
 import { cn } from "@/lib/utils";
 import { formatSimLabel } from "@/lib/utils/format";
 
-import type { RunEventDto } from "../contract-stub";
+import type { RunEventDto } from "../page-data";
 import { xForRound, type RoundSlot } from "../view-models";
 
 type EventTimelineProps = Readonly<{

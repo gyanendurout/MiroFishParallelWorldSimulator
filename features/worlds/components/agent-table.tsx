@@ -8,7 +8,7 @@ import { TableExport } from "@/components/shared/table-export";
 import { cn } from "@/lib/utils";
 import { formatCount } from "@/lib/utils/format";
 
-import type { AgentSummaryDto } from "../contract-stub";
+import type { AgentSummaryDto } from "../page-data";
 import { selectAgents, type AgentSort, type AgentSortKey } from "../view-models";
 import { AgentRow, type SegmentLookup } from "./agent-row";
 import { PersonaDrawer } from "./persona-drawer";

@@ -4,19 +4,18 @@ import { useEffect, useState } from "react";
 
 import { usePolledResource, type PolledResource } from "@/components/shared/use-polled-resource";
 
-import type { PanelEstimate, PanelInterviewDto } from "./contract-stub";
-import { isFixtureId } from "./contract-stub";
+import type { PanelEstimate, PanelInterviewDto } from "./page-data";
 import type { CreatePanelBody } from "./panel-model";
-import { createPanelAction } from "./stub-actions";
+import { createPanelAction } from "./actions";
 
 type PanelEnvelope = Readonly<{ interview: PanelInterviewDto }>;
 
 const ESTIMATE_DEBOUNCE_MS = 500;
 
-/** R28 snapshot polling (ETag): stops at completed or failed. Fixture ids never poll (no route behind them). */
+/** R28 snapshot polling (ETag): stops at completed or failed.  */
 export function usePanelStatus(id: string, fallback: PanelInterviewDto): PolledResource<PanelEnvelope> {
   return usePolledResource<PanelEnvelope>({
-    url: isFixtureId(id) ? null : `/api/interviews/${id}`,
+    url: `/api/interviews/${id}`,
     fallbackData: { interview: fallback },
     isTerminal: (data) => ["completed", "failed"].includes(data.interview.status),
     versionOf: (data) => `${data.interview.status}:${data.interview.progress.answered}`,

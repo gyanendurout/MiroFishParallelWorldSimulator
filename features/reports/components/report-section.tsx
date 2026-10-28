@@ -8,7 +8,7 @@ import type { ReportSection as Section } from "@/lib/engine/schemas/report";
 
 import { linkCitations, uncitedQuotes } from "../citations";
 import type { ChartSources } from "../chart-data";
-import type { ReportDto } from "../contract-stub";
+import type { ReportDto } from "../page-data";
 import type { OutlineEntry } from "../report-model";
 import { ChangeOurMind } from "./change-our-mind";
 import { ChartSpecRenderer } from "./chart-spec-renderer";
@@ -27,6 +27,8 @@ const SKELETON_LINES = 4;
 export type SectionContext = Readonly<{
   report: ReportDto;
   groupId: string;
+  /** Replica of each cited post (R23 `citedPosts`), so a source link opens the right replica. */
+  postReplicas: ReadonlyMap<string, number>;
   outline: readonly OutlineEntry[];
   sources: ChartSources;
   focus: string | null;
@@ -82,7 +84,7 @@ function OkBody({ section, ctx }: { readonly section: Section; readonly ctx: Sec
     <>
       {section.verdict ? <VerdictBanner verdict={section.verdict} reportId={ctx.report.id} changeAnchor="s-verdict-pivot" /> : null}
       {ctx.lead?.sectionId === section.id ? ctx.lead.node : null}
-      <ReportMarkdown markdown={markdown} notes={notes} groupId={ctx.groupId} />
+      <ReportMarkdown markdown={markdown} notes={notes} groupId={ctx.groupId} replicas={ctx.postReplicas} />
       <Extras section={section} ctx={ctx} />
       {section.charts.slice(0, MAX_CHARTS).map((spec, index) => (
         <div key={spec.id} className="my-8">
@@ -91,10 +93,10 @@ function OkBody({ section, ctx }: { readonly section: Section; readonly ctx: Sec
       ))}
       {quotes.map((quote, index) => (
         <Fragment key={quote.ref}>
-          <QuoteCard quote={quote.quote} postId={quote.postId} groupId={ctx.groupId} variant={index === 0 ? "pull" : "inline"} />
+          <QuoteCard quote={quote.quote} postId={quote.postId} groupId={ctx.groupId} replica={ctx.postReplicas.get(quote.postId)} variant={index === 0 ? "pull" : "inline"} />
         </Fragment>
       ))}
-      <Sidenotes notes={notes} groupId={ctx.groupId} asMargin={ctx.marginNotes} />
+      <Sidenotes notes={notes} groupId={ctx.groupId} asMargin={ctx.marginNotes} replicas={ctx.postReplicas} />
     </>
   );
 }

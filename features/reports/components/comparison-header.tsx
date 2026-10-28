@@ -4,7 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { cn } from "@/lib/utils";
 
-import type { ReportGroupRef } from "../contract-stub";
+import type { ReportGroupRef } from "../page-data";
 
 type ComparisonHeaderProps = Readonly<{ groups: readonly ReportGroupRef[]; focus: string | null; agents: number; days: number }>;
 

@@ -8,7 +8,7 @@ import { PSM_LINES, PsmChart } from "@/components/charts/psm-chart";
 import { TableExport } from "@/components/shared/table-export";
 import { formatPercent, formatPrice } from "@/lib/utils/format";
 
-import type { GgResult, PanelQuestion, PsmResult as PsmResultDto } from "../contract-stub";
+import type { GgResult, PanelQuestion, PsmResult as PsmResultDto } from "../page-data";
 import { acceptableRange, PSM_POINT_COLUMNS, psmPointRows, psmSubtitle } from "../results-model";
 
 const PSM_HEIGHT = 320;

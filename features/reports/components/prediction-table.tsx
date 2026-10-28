@@ -8,7 +8,7 @@ import { TableExport } from "@/components/shared/table-export";
 import type { TableColumn, TableRow } from "@/components/shared/table-format";
 import { shortId } from "@/lib/utils/format";
 
-import type { ReportDto } from "../contract-stub";
+import type { ReportDto } from "../page-data";
 import { predictionRow } from "../report-model";
 
 const COLUMNS: readonly TableColumn[] = [

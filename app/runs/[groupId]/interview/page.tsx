@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { AppShell } from "@/components/layout/app-shell";
+import { PageShell } from "@/app/_chrome/page-shell";
 import { InterviewShell } from "@/features/interviews/components/interview-shell";
 import { parseParams } from "@/features/interviews/url-state";
 
@@ -16,9 +16,9 @@ export default async function InterviewPage({ params, searchParams }: Props) {
   const query = await searchParams;
   const workspace = await loadWorkspace(groupId);
   const state = parseParams(query, workspace.replicas.length);
-  const interview = loadInterview(state.tab === "chat" ? state.interview : state.panel);
+  const interview = await loadInterview(state.tab === "chat" ? state.interview : state.panel, groupId);
   return (
-    <AppShell
+    <PageShell
       width="wide"
       trail={[
         { label: "Scenarios", href: "/" },
@@ -28,6 +28,6 @@ export default async function InterviewPage({ params, searchParams }: Props) {
       ]}
     >
       <InterviewShell workspace={workspace} params={state} interview={interview} />
-    </AppShell>
+    </PageShell>
   );
 }

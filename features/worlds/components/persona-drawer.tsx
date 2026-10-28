@@ -11,7 +11,7 @@ import { buttonVariants } from "@/components/ui/button-variants";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { formatPercent, formatSentiment } from "@/lib/utils/format";
 
-import type { AgentSummaryDto } from "../contract-stub";
+import type { AgentSummaryDto } from "../page-data";
 import { OceanBars } from "./ocean-bars";
 import type { SegmentLookup } from "./agent-row";
 

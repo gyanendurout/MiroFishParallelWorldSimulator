@@ -2,6 +2,8 @@ import type { ValueUnit } from "@/components/charts/axis";
 import type { DistributionRow } from "@/components/charts/bars-model";
 import type { LiftClass } from "@/components/charts/lift-model";
 
+import type { ChartSourcesDto } from "./chart-sources";
+
 type SeriesPoint = Readonly<{ round: number; simDay: number; median: number | null; p10: number | null; p90: number | null; n: number }>;
 export type SeriesEntry = Readonly<{ metric: string; letter: string; segmentId?: string; points: readonly SeriesPoint[] }>;
 export type PsmLike = Readonly<{
@@ -33,7 +35,7 @@ export type LiftRow = Readonly<{
 }>;
 
 /**
- * Contract stub for the R23 `series` payload (API.md R23 "every chart renders without another request"): beside the
+ * The R23 `series` payload (API.md R23 "every chart renders without another request"): beside the
  * metric series it carries the derived tables EN §17.9 names (`lift:`, `hist:`, `sov:`, `psm:`, `gg:`), keyed by the
  * full series key. Lane B serves it (T3.3); the page never makes another request for chart data.
  */
@@ -45,6 +47,14 @@ export type ChartSources = Readonly<{
   psm: Readonly<Record<string, PsmLike>>;
   gg: Readonly<Record<string, GgLike>>;
 }>;
+
+/** The R23 payload as the chart code reads it: a lift row without a median says nothing and is dropped. */
+export function toChartSources(dto: ChartSourcesDto): ChartSources {
+  return {
+    ...dto,
+    lifts: dto.lifts.flatMap((lift) => (lift.median === null ? [] : [{ ...lift, median: lift.median }])),
+  };
+}
 
 export type LevelRow = Readonly<{ id: string; label: string; median: number | null; p10: number | null; p90: number | null; n: number }>;
 export type ResolvedChart =

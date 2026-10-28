@@ -40,7 +40,7 @@ function EventRow({ event, index, problem, onPatch, onRemove }: RowProps) {
   return (
     <li className="flex flex-col gap-2 rounded-md border border-border bg-card p-3">
       <div className="flex flex-wrap items-end gap-2">
-        <NativeSelect label="Kind" value={event.authorKind} onChange={(e) => onPatch({ authorKind: e.target.value })}>
+        <NativeSelect label="Kind" value={event.authorKind} onChange={(e) => onPatch({ authorKind: AUTHOR_KINDS.find(([value]) => value === e.target.value)?.[0] ?? event.authorKind })}>
           {AUTHOR_KINDS.map(([value, label]) => (
             <option key={value} value={value}>
               {label}

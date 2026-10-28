@@ -2,7 +2,7 @@ import { presetFacts } from "@/components/shared/preset-facts";
 import { ScenarioCard } from "@/features/scenarios/components/scenario-card";
 import { ScenarioCardMenu } from "@/features/scenarios/components/scenario-card-menu";
 import { TemplateGallery } from "@/features/scenarios/components/template-gallery";
-import { dashboardFixture, FIXTURE_NOW } from "@/features/scenarios/fixtures";
+import { dashboardSamples, SAMPLE_NOW } from "@/features/scenarios/samples";
 import {
   templateLabel,
   toTemplateCardModels,
@@ -25,12 +25,12 @@ function ScenarioCardsSpecimen({
 }: {
   readonly templates: readonly TemplateCardModel[];
 }) {
-  const { featured, others } = orderDashboard(dashboardFixture);
+  const { featured, others } = orderDashboard(dashboardSamples);
   const cards = [featured, ...others].flatMap((summary) =>
     summary
       ? [
           toScenarioCardModel(summary, {
-            now: FIXTURE_NOW,
+            now: SAMPLE_NOW,
             templateLabel: templateLabel(templates, summary.template),
           }),
         ]

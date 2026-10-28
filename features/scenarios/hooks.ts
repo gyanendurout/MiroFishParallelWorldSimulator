@@ -32,9 +32,8 @@ export function hubSignature(hub: ScenarioHubDto): string {
 
 /** Polls R3 while extraction, a world build, a run or a report is in progress (API §1.4). */
 export function useScenarioHub(id: string, fallbackData: ScenarioHubDto) {
-  const startsFixture = id.startsWith("fx-");
   return usePolledResource({
-    url: startsFixture ? null : `/api/scenarios/${id}`,
+    url: `/api/scenarios/${id}`,
     fallbackData,
     isTerminal: isHubSettled,
     versionOf: hubSignature,

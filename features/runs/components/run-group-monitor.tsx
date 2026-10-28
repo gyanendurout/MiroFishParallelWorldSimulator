@@ -8,7 +8,7 @@ import { ErrorState } from "@/components/shared/error-state";
 import type { ReplicaDot } from "@/components/shared/replica-switcher";
 import { ObservatoryWindow } from "@/components/shared/observatory-window";
 
-import type { RunPageData, RunEventDto } from "../contract-stub";
+import type { RunPageData, RunEventDto } from "../page-data";
 import { NO_FILTERS, type StreamFilters } from "../feed-model";
 import { useRunGroupStatus, useRunLog } from "../hooks";
 import { formatValue } from "@/components/charts/axis";
@@ -89,7 +89,7 @@ export function RunGroupMonitor({ data, writeReport }: RunGroupMonitorProps) {
       hasUnfinished={runs.some((run) => run.status === "failed" || run.status === "cancelled")}
       usable={usable && terminal}
       reportId={status.reports[0]?.id ?? null}
-      template="launch_pricing_memo"
+      template={data.scenario.reportTemplate}
       writeReport={writeReport}
     />
   );
@@ -109,7 +109,7 @@ export function RunGroupMonitor({ data, writeReport }: RunGroupMonitorProps) {
           roundLabel={roundLabel}
           etaSeconds={etaSeconds}
           costUsd={runGroup.costUsd}
-          capUsd={runGroup.maxGroupCostUsd}
+          capUsd={runGroup.config.maxGroupCostUsd}
           lanes={lanes}
           events={events}
           controls={controls}
@@ -118,9 +118,9 @@ export function RunGroupMonitor({ data, writeReport }: RunGroupMonitorProps) {
     >
       <p className="sr-only" aria-live="polite">{announcement}</p>
       <div className="flex flex-col gap-stack p-gutter md:p-6">
-        {runGroup.partialReason && runGroup.stoppedAfter ? (
+        {runGroup.partialReason && roundLabel ? (
           <Callout variant="risk" title="Stopped early">
-            Stopped after {runGroup.stoppedAfter}: cost cap reached. Results so far are kept.
+            Stopped after {roundLabel}: cost cap reached. Results so far are kept.
           </Callout>
         ) : null}
         {runGroup.status === "failed" ? (

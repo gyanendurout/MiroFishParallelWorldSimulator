@@ -8,7 +8,7 @@ import { shortId } from "@/lib/utils/format";
 import type { LiftRow } from "../chart-data";
 import { comparisonRows, primaryRanking, variantLetters } from "../comparison-model";
 import { liftsTable } from "../export-model";
-import type { ReportGroupRef } from "../contract-stub";
+import type { ReportGroupRef } from "../page-data";
 
 type ComparisonTableProps = Readonly<{
   lifts: readonly LiftRow[];

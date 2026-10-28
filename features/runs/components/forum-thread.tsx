@@ -2,7 +2,7 @@
 
 import { useMediaQuery } from "@/components/shared/use-media-query";
 
-import type { PostDto } from "../contract-stub";
+import type { PostDto } from "../page-data";
 import { trimDepth, type ThreadNode } from "../feed-model";
 import { AuthorLine, FeedPostBody, ForumPostBody, type SegmentLookup } from "./post-card";
 import { SentimentMeter } from "./sentiment-meter";

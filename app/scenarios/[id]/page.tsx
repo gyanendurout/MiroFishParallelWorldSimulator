@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { AppShell } from "@/components/layout/app-shell";
+import { PageShell } from "@/app/_chrome/page-shell";
 import { tabFromParam } from "@/features/scenarios/hub-tabs-model";
 import { toTemplateCardModels, templateLabel } from "@/features/scenarios/template-model";
 import { SCENARIO_TEMPLATES } from "@/lib/templates";
@@ -31,10 +31,10 @@ export default async function ScenarioHubPage({ params, searchParams }: Props) {
   const tab = tabFromParam(query.tab);
   const label = templateLabel(toTemplateCardModels(SCENARIO_TEMPLATES), hub.scenario.template);
   return (
-    <AppShell trail={[{ label: "Scenarios", href: "/" }, { label: hub.scenario.title }]}>
+    <PageShell trail={[{ label: "Scenarios", href: "/" }, { label: hub.scenario.title }]}>
       <HubLive hub={hub} templateLabel={label} tab={tab}>
         <HubPanel tab={tab} hub={hub} worldParam={one(query.world)} />
       </HubLive>
-    </AppShell>
+    </PageShell>
   );
 }

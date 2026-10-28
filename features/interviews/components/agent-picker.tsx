@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { formatSentiment } from "@/lib/utils/format";
 
 import { pickAgents, type PickerFilters } from "../chat-model";
-import type { PickerAgentDto, SegmentInfoDto } from "../contract-stub";
+import type { PickerAgentDto, SegmentInfoDto } from "../page-data";
 
 const VIRTUALIZE_ABOVE = 100;
 const ROW_HEIGHT = 60;

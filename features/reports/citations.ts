@@ -38,7 +38,7 @@ export function uncitedQuotes<E extends EvidenceLike>(bodyMd: string, evidence: 
   return evidence.filter((entry) => entry.quote !== null && !cited.has(entry.ref)).slice(0, max);
 }
 
-/** G2: R23 has no post → run mapping; report quotes come from replica 0 (EN §17.1), so links open the baseline group there. */
-export function postHref(groupId: string, postId: string): string {
-  return `/runs/${groupId}?replica=0&post=${postId}`;
+/** Links open the post in its own replica (R23 `citedPosts`); a post not listed there falls back to replica 0 (EN §17.1). */
+export function postHref(groupId: string, postId: string, replica = 0): string {
+  return `/runs/${groupId}?replica=${replica}&post=${postId}`;
 }

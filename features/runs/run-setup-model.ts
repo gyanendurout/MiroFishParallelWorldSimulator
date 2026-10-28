@@ -1,4 +1,13 @@
+import type { z } from "zod";
+
 import { formatRoundLabel, formatSimLabel } from "@/lib/utils/format";
+
+import type { CreateRunGroupBody as CreateRunGroupWire, RunGroupDraft } from "./schemas";
+
+/** The R14/R15 wire shapes as the client builds them (before the server applies defaults). */
+export type RunDraftInput = z.input<typeof RunGroupDraft>;
+export type CreateRunGroupBody = z.input<typeof CreateRunGroupWire>;
+type DraftConfig = NonNullable<RunDraftInput["config"]>;
 
 const FIRST_ROUND_MINUTE = 540; // Day 1 09:00 (ENGINE §6.1)
 const MINUTES_PER_DAY = 1440;
@@ -13,20 +22,8 @@ export type ScheduleRow = Readonly<{
   label: string;
 }>;
 export type EventVariables = Readonly<Record<string, string | number | boolean>>;
-export type RunEventForm = Readonly<{
-  day: number;
-  time: string;
-  title: string;
-  content: string;
-  authorKind: string;
-  authorLabel?: string;
-  platform: "feed" | "forum";
-  communitySlug?: string;
-  variables?: EventVariables;
-}>;
-export type ScheduleForm =
-  | Readonly<{ kind: "preset"; preset: string; rounds?: number }>
-  | Readonly<{ kind: "custom"; hours: readonly number[] }>;
+export type RunEventForm = Readonly<NonNullable<RunDraftInput["events"]>[number]>;
+export type ScheduleForm = NonNullable<DraftConfig["schedule"]>;
 export type RunPresetId = "quick" | "standard" | "thorough" | "custom";
 export type RunSetupForm = Readonly<{
   requestId: string;
@@ -92,11 +89,11 @@ export function replicaNote(replicas: number): string | null {
 }
 
 /** API.md R14 body (without the server-resolved defaults). */
-export function toCreateRunGroupBody(form: RunSetupForm) {
+export function toCreateRunGroupBody(form: RunSetupForm): CreateRunGroupBody {
   return {
     requestId: form.requestId,
     worldId: form.worldId,
-    variant: { label: form.label.trim(), description: "", variables: form.variables },
+    variant: { label: form.label.trim(), description: "", variables: { ...form.variables } },
     config: {
       schedule: form.schedule,
       replicas: form.replicas,
@@ -104,13 +101,12 @@ export function toCreateRunGroupBody(form: RunSetupForm) {
       maxCostUsd: form.maxCostUsd,
       ...(form.preset === "custom" ? {} : { preset: form.preset }),
     },
-    events: form.events,
+    events: [...form.events],
     ...(form.paired ? { baseSeed: form.baseSeed } : {}),
     autoReport: form.autoReport,
     ...(form.clonedFromId ? { clonedFromId: form.clonedFromId } : {}),
   };
 }
-export type CreateRunGroupBody = ReturnType<typeof toCreateRunGroupBody>;
 
 /** Why Start run is disabled, in words; null when it can start. */
 export function startBlocker(
@@ -127,22 +123,27 @@ export function startBlocker(
 }
 
 /** A variant draft (R14 body of the source group) as an editable form: label cleared, pairing kept (FR-EVT-05). */
-export function formFromDraft(draft: CreateRunGroupBody, requestId: string, fallbackSeed: number): RunSetupForm {
-  const { config } = draft;
+export function formFromDraft(
+  draft: RunDraftInput,
+  requestId: string,
+  fallbackSeed: number,
+  fallback: Pick<RunSetupForm, "schedule" | "replicas" | "maxActivePerRound" | "maxCostUsd">,
+): RunSetupForm {
+  const config = draft.config ?? {};
   return {
     requestId,
     worldId: draft.worldId,
     label: "",
-    variables: draft.variant.variables,
+    variables: draft.variant.variables ?? {},
     preset: config.preset ?? "custom",
-    schedule: config.schedule,
-    replicas: config.replicas,
-    maxActivePerRound: config.maxActivePerRound,
-    maxCostUsd: config.maxCostUsd,
-    events: draft.events,
+    schedule: config.schedule ?? fallback.schedule,
+    replicas: config.replicas ?? fallback.replicas,
+    maxActivePerRound: config.maxActivePerRound ?? fallback.maxActivePerRound,
+    maxCostUsd: config.maxCostUsd ?? fallback.maxCostUsd,
+    events: draft.events ?? [],
     baseSeed: draft.baseSeed ?? fallbackSeed,
     paired: draft.baseSeed !== undefined,
-    autoReport: draft.autoReport,
+    autoReport: draft.autoReport ?? true,
     clonedFromId: draft.clonedFromId,
   };
 }

@@ -109,7 +109,7 @@ describe("toCreateRunGroupBody", () => {
 describe("formFromDraft (Create variant, FR-EVT-05)", () => {
   it("round-trips a body into a form with an empty label and the pairing kept", () => {
     const body = toCreateRunGroupBody({ ...BASE, clonedFromId: "g0" });
-    const form = formFromDraft(body, "r2", 5);
+    const form = formFromDraft(body, "r2", 5, BASE);
 
     expect(form).toMatchObject({ label: "", requestId: "r2", paired: true, baseSeed: 1000, clonedFromId: "g0", preset: "standard", variables: { price: 219 } });
   });
@@ -117,12 +117,12 @@ describe("formFromDraft (Create variant, FR-EVT-05)", () => {
   it("reads an unpaired draft as unpaired and falls back to the scenario seed", () => {
     const body = toCreateRunGroupBody({ ...BASE, paired: false });
 
-    expect(formFromDraft(body, "r2", 5)).toMatchObject({ paired: false, baseSeed: 5 });
+    expect(formFromDraft(body, "r2", 5, BASE)).toMatchObject({ paired: false, baseSeed: 5 });
   });
 });
 
 describe("startBlocker", () => {
-  const event = { day: 1, time: "12:00", title: "Launch", content: "Post", authorKind: "brand", platform: "feed" as const };
+  const event = { day: 1, time: "12:00", title: "Launch", content: "Post", authorKind: "brand" as const, platform: "feed" as const };
 
   it("names the first thing in the way", () => {
     expect(startBlocker({ label: " ", events: [] }, [], false)).toBe("Give the run a label.");
@@ -139,7 +139,7 @@ describe("startBlocker", () => {
 describe("hoursOf", () => {
   it("reads custom hours directly and preset hours from the table, cut to `rounds`", () => {
     expect(hoursOf({ kind: "custom", hours: [6, 6] }, {})).toEqual([6, 6]);
-    expect(hoursOf({ kind: "preset", preset: "p", rounds: 2 }, { p: [1, 2, 3] })).toEqual([1, 2]);
-    expect(hoursOf({ kind: "preset", preset: "missing" }, {})).toEqual([]);
+    expect(hoursOf({ kind: "preset", preset: "uniform-12h", rounds: 2 }, { "uniform-12h": [1, 2, 3] })).toEqual([1, 2]);
+    expect(hoursOf({ kind: "preset", preset: "launch-week" }, {})).toEqual([]);
   });
 });

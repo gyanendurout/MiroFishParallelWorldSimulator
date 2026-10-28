@@ -6,12 +6,12 @@ import {
 } from "@/features/runs/components/run-setup-sheet";
 import type { RunEventForm } from "@/features/runs/run-setup-model";
 import type { ScenarioHubDto } from "@/features/scenarios/queries";
-// Contract stub (plan §0.3): switch to "@/features/runs/actions" when Lane B T3.3 lands (T4.7.5 at the latest).
 import {
   createRunGroupAction,
   draftVariantAction,
   estimateRunGroupAction,
-} from "@/features/runs/stub-actions";
+} from "@/features/runs/actions";
+import { getEnv } from "@/lib/config/env";
 import { ROUND_SCHEDULES, RUN_PRESETS, scenarioTemplate } from "@/lib/templates";
 
 const ACTIONS: RunSetupActions = {
@@ -53,6 +53,7 @@ export function RunSetupPanel({ hub, world }: PanelProps) {
       scenarioId={hub.scenario.id}
       world={{ id: world.id, size: world.targetSize }}
       baseSeed={hub.scenario.seed}
+      groupCapUsd={getEnv().MAX_RUN_GROUP_COST_USD}
       presets={presetFacts(RUN_PRESETS)}
       plans={plansOf()}
       schedules={Object.values(ROUND_SCHEDULES).map((s) => ({ id: s.id, label: s.label, hours: s.hours }))}

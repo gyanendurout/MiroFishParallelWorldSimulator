@@ -5,7 +5,7 @@ import { TableExport } from "@/components/shared/table-export";
 import type { TableColumn } from "@/components/shared/table-format";
 import { shortId } from "@/lib/utils/format";
 
-import type { ReportDto } from "../contract-stub";
+import type { ReportDto } from "../page-data";
 import { riskMeter } from "../report-model";
 
 type Risk = NonNullable<ReportDto["sections"][number]["risks"]>[number];

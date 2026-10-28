@@ -9,7 +9,7 @@ import { usePrefersReducedMotion } from "@/components/shared/use-media-query";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 
-import type { PostDto, RunEventDto, RunSegmentRef } from "../contract-stub";
+import type { PostDto, RunEventDto, RunSegmentRef } from "../page-data";
 import { buildThreads, filterPosts, hasActiveFilters, NO_FILTERS, type StreamFilters } from "../feed-model";
 import { useLivePosts } from "../hooks";
 import { FeedList, type FeedEntry } from "./feed-list";

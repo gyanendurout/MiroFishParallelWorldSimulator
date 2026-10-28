@@ -5,12 +5,11 @@ import { useEffect, useMemo, useState } from "react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 
-import type { PostDto } from "../contract-stub";
+import type { PostDto } from "../page-data";
 import { buildThreads } from "../feed-model";
 import { ForumThread } from "./forum-thread";
 import type { SegmentLookup } from "./post-card";
 
-const FIXTURE_PREFIX = "fx-";
 const UNLIMITED_DEPTH = 99;
 
 type ThreadSheetProps = Readonly<{
@@ -30,7 +29,7 @@ export function ThreadSheet({ runId, postId, localPosts, segments, onClose }: Th
   const local = useMemo(() => localPosts.filter((post) => post.id === rootId || post.rootPostId === rootId), [localPosts, rootId]);
   const [remote, setRemote] = useState<{ root: string; posts: readonly PostDto[] } | null>(null);
   const [failed, setFailed] = useState(false);
-  const needsFetch = rootId !== null && !runId.startsWith(FIXTURE_PREFIX) && remote?.root !== rootId;
+  const needsFetch = rootId !== null && remote?.root !== rootId;
 
   useEffect(() => {
     if (!needsFetch || rootId === null) return;

@@ -2,7 +2,7 @@ import { AgentAvatar } from "@/components/shared/agent-avatar";
 import { SegmentChip } from "@/components/shared/segment-chip";
 import { formatPercent, formatSentiment } from "@/lib/utils/format";
 
-import type { PickerAgentDto, SegmentInfoDto } from "../contract-stub";
+import type { PickerAgentDto, SegmentInfoDto } from "../page-data";
 
 const TIER_GLYPH: Readonly<Record<PickerAgentDto["influenceTier"], string>> = { nano: "·", micro: "··", macro: "···" };
 

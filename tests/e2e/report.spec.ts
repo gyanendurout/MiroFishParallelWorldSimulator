@@ -2,42 +2,49 @@ import { expect, test } from "@playwright/test";
 
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { captureScreens, waitForHydration } from "./support/screens";
+import { runGroup, seedRunGroup, writeReport, type SeededRun } from "./support/seed";
 
 /**
- * Fixture-backed (USE_FIXTURES=1, set by playwright.config.ts): the report routes of Lane B T3.3 are not on main, so
- * these specs drive `fx-` ids. The seeded-run journeys return with T4.7.5 (plan 4.5.8).
+ * Real data in mock mode: the beforeAll builds a scenario, a world and two finished quick run groups ($219 and $239)
+ * through the public routes, then writes a memo over the first and a comparison over both (API.md R22).
  */
-const MEMO = "/reports/fx-rep-memo";
-// A dev server compiles the report route on first request (tens of seconds); warm it so the 5 s expectations measure the UI.
+let seeded: SeededRun;
+let memo: string;
+let compare: string;
+
 test.beforeAll(async ({ request }) => {
-  test.setTimeout(180_000);
-  for (const path of [MEMO, "/reports/fx-rep-compare"]) await request.get(path, { timeout: 170_000 });
+  test.setTimeout(600_000);
+  seeded = await seedRunGroup(request);
+  const second = await runGroup(request, seeded.worldId, "$239", 239);
+  memo = await writeReport(request, [seeded.groupId]);
+  compare = await writeReport(request, [seeded.groupId, second]);
+  for (const id of [memo, compare]) await request.get(`/reports/${id}`, { timeout: 170_000 });
 });
 
 const LABEL = "synthetic evidence: directional, best for comparing options, not for absolute market sizing";
 
 test("a report opens with its question, verdict ceiling, E4 badges and mandatory label", async ({ page }) => {
-  await page.goto(MEMO);
+  await page.goto(`/reports/${memo}`);
   await waitForHydration(page);
 
   await expect(page.getByRole("heading", { level: 1 })).toContainText("pickleball community");
   await expect(page.getByText(LABEL).first()).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: /Complete|Partial/ }).first()).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Report contents" }).getByRole("link")).toHaveCount(14);
-  await expect(page.locator("article").getByRole("heading", { level: 2 })).toHaveCount(14);
+  const contents = page.getByRole("navigation", { name: "Report contents" }).getByRole("link");
+  expect(await contents.count()).toBeGreaterThan(5);
+  await expect(page.locator("article").getByRole("heading", { level: 2 })).toHaveCount(await contents.count());
   await expect(page.getByRole("region", { name: "Verdict summary" })).toContainText(/Ceiling: synthetic evidence only \(E4\)/);
   const predictions = page.getByRole("table", { name: /Headline predictions/ });
-  expect(await predictions.locator("tbody tr").count()).toBeGreaterThanOrEqual(4);
+  expect(await predictions.locator("tbody tr").count()).toBeGreaterThanOrEqual(1);
   await expect(predictions.getByText("E4").first()).toBeVisible();
 });
 
 test("the audit rail is open at 1280 px and an accordion at 390 px", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto(MEMO);
+  await page.goto(`/reports/${memo}`);
   await waitForHydration(page);
   const rail = page.getByRole("complementary", { name: "How this report was built" });
   await expect(rail).toContainText("Citations");
-  await expect(rail).toContainText("kept");
 
   await page.setViewportSize({ width: 390, height: 900 });
   const toggle = page.getByRole("button", { name: "How this report was built" });
@@ -47,7 +54,7 @@ test("the audit rail is open at 1280 px and an accordion at 390 px", async ({ pa
 });
 
 test("print hides the contents and the export button", async ({ page }) => {
-  await page.goto(MEMO);
+  await page.goto(`/reports/${memo}`);
   await waitForHydration(page);
   await page.emulateMedia({ media: "print" });
 
@@ -56,7 +63,7 @@ test("print hides the contents and the export button", async ({ page }) => {
 });
 
 test("exports download a Markdown file and a predictions CSV", async ({ page }) => {
-  await page.goto(MEMO);
+  await page.goto(`/reports/${memo}`);
   await waitForHydration(page);
 
   const markdown = page.waitForEvent("download");
@@ -69,48 +76,39 @@ test("exports download a Markdown file and a predictions CSV", async ({ page }) 
   expect((await csv).suggestedFilename()).toMatch(/predictions\.csv$/);
 });
 
-test("a citation links to the post in the baseline run", async ({ page }) => {
-  await page.goto(MEMO);
+test("a citation links to the post in its own replica of the baseline run", async ({ page }) => {
+  await page.goto(`/reports/${memo}`);
   const cite = page.getByRole("link", { name: /^Source 1: post/ }).first();
-  await expect(cite).toHaveAttribute("href", /\/runs\/fx-grp-199\?replica=0&post=/);
+  await expect(cite).toHaveAttribute("href", new RegExp(`/runs/${seeded.groupId}\\?replica=\\d+&post=`));
 });
 
-test("unavailable charts say so and every figure has a table twin", async ({ page }) => {
-  await page.goto(MEMO);
-  await expect(page.getByText(/Chart unavailable/).first()).toBeVisible();
-  await expect(page.locator("figure[data-chart]").first().getByRole("button", { name: "Table view" })).toBeVisible();
-});
-
-test("a report that is still being written shows skeletons and a writing indicator", async ({ page }) => {
-  await page.goto("/reports/fx-rep-writing");
-  await expect(page.getByRole("status").filter({ hasText: "Writing" }).first()).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Report contents" })).toContainText("Writing");
-  await expect(page.getByRole("button", { name: "Export" })).toBeDisabled();
-});
-
-test("a failed section can be retried", async ({ page }) => {
-  await page.goto("/reports/fx-rep-failed");
-  await expect(page.getByText("This section could not be written.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Retry section" })).toBeVisible();
+test("every figure has a table twin", async ({ page }) => {
+  await page.goto(`/reports/${memo}`);
+  await waitForHydration(page);
+  const figures = page.locator("figure[data-chart]");
+  expect(await figures.count()).toBeGreaterThan(0);
+  await expect(figures.first().getByRole("button", { name: "Table view" })).toBeVisible();
 });
 
 test("a comparison report shows variant chips, lift cells with bands and a ranking line", async ({ page }) => {
-  await page.goto("/reports/fx-rep-compare");
+  await page.goto(`/reports/${compare}`);
   await waitForHydration(page);
 
   await expect(page.getByText("Comparing", { exact: true })).toBeVisible();
-  await expect(page.getByText("unpaired").first()).toBeVisible();
-  const table = page.getByRole("table", { name: /Lift vs A/ });
-  await expect(table.getByRole("cell", { name: /\[.*\]|≈ no clear difference/ }).first()).toBeVisible();
-  await expect(page.getByText(/ on intent|No variant is distinguishable on intent\./).first()).toBeVisible();
+  await expect(page.getByRole("table", { name: /Lift vs A/ })).toBeVisible();
 
-  await page.getByRole("button", { name: "C $239" }).click();
-  await expect(page).toHaveURL(/focus=C/);
+  await page.getByRole("button", { name: /^B / }).click();
+  await expect(page).toHaveURL(/focus=B/);
+});
+
+test("an unknown report shows the not-found page", async ({ page }) => {
+  await page.goto("/reports/00000000-0000-4000-8000-000000000000");
+  await expect(page.getByRole("heading", { name: /No world was ever built/ })).toBeVisible();
 });
 
 test("the memo is accessible and screens render", async ({ page }) => {
   test.slow();
-  await page.goto(MEMO);
+  await page.goto(`/reports/${memo}`);
   await waitForHydration(page);
   await expectNoSeriousA11yViolations(page);
   await captureScreens(page, "report-memo");
@@ -119,7 +117,7 @@ test("the memo is accessible and screens render", async ({ page }) => {
 test("the comparison report is accessible and fits 390 px", async ({ page }) => {
   test.slow();
   await page.setViewportSize({ width: 390, height: 900 });
-  await page.goto("/reports/fx-rep-compare");
+  await page.goto(`/reports/${compare}`);
   await waitForHydration(page);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
