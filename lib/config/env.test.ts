@@ -389,8 +389,35 @@ describe("deployment guards on Vercel (ARCHITECTURE.md section 9.4)", () => {
       expect.stringMatching(/^JOB_DRIVER: .*AI_PROVIDER=mock/),
     ]);
     expect(
-      parseEnv({ ...onVercel, ANTHROPIC_API_KEY: "a", JOB_DRIVER: "inngest" }).JOB_DRIVER,
+      parseEnv({
+        ...onVercel,
+        ANTHROPIC_API_KEY: "a",
+        JOB_DRIVER: "inngest",
+        INNGEST_EVENT_KEY: "event",
+        INNGEST_SIGNING_KEY: "signing",
+      }).JOB_DRIVER,
     ).toBe("inngest");
+  });
+
+  it("requires both Inngest keys for the Inngest driver on Vercel", () => {
+    const onVercel = {
+      ...VERCEL_PRODUCTION,
+      DATABASE_URL: POOLER_URL,
+      ANTHROPIC_API_KEY: "a",
+      JOB_DRIVER: "inngest",
+    };
+
+    expect(failure(onVercel)?.problems).toEqual([
+      expect.stringMatching(/^INNGEST_EVENT_KEY: .*Vercel/),
+      expect.stringMatching(/^INNGEST_SIGNING_KEY: .*Vercel/),
+    ]);
+    expect(failure({ ...onVercel, INNGEST_EVENT_KEY: "event" })?.problems).toEqual([
+      expect.stringMatching(/^INNGEST_SIGNING_KEY:/),
+    ]);
+  });
+
+  it("does not require the keys off Vercel (local Dev Server)", () => {
+    expect(parseEnv({ JOB_DRIVER: "inngest" }).JOB_DRIVER).toBe("inngest");
   });
 });
 
