@@ -108,6 +108,10 @@ export const API_LIMITS = {
   LOG_PAGE_MAX: 200,
   /** Posts returned by one incremental (`afterSeq`) feed poll. */
   LIVE_POSTS_MAX: 100,
+  /** How long the example pipeline waits for its stages inside one request (`after()` is bounded by the route's `maxDuration`, 300 s). */
+  EXAMPLE_WAIT_MS: 240_000,
+  /** In the single-process inline setup the world build is CPU-bound; a short pause lets the browser reach the hub first. */
+  EXAMPLE_GRACE_MS: 4_000,
 } as const satisfies Readonly<Record<string, number>>;
 
 /** Job progress timing (ARCHITECTURE.md sections 9.3 and 11); fixed, not environment-tunable. */

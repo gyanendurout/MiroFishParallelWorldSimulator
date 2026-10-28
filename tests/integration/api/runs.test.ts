@@ -157,6 +157,11 @@ describe("GET /api/runs/:id/agent-states (G11)", () => {
     );
     expect(baseline.items.length).toBeGreaterThanOrEqual(20);
     errorOf(
+      await call(agentStates, "", { params: { id: runId }, query: { round: "" } }),
+      400,
+      "VALIDATION",
+    );
+    errorOf(
       await call(agentStates, "", { params: { id: runId }, query: { round: "later" } }),
       400,
       "VALIDATION",

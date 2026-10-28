@@ -1,4 +1,4 @@
-import { and, asc, count, eq, gt, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, or, sql } from "drizzle-orm";
 
 import type { JobLevel, JobRefType } from "@/lib/engine/schemas/enums";
 import { InternalError } from "@/lib/utils/errors";
@@ -121,4 +121,22 @@ export async function listJobEventsByRun(
     .where(and(eq(jobEvents.runId, runId), gt(jobEvents.seq, page.afterSeq ?? 0)))
     .orderBy(asc(jobEvents.seq))
     .limit(page.limit);
+}
+
+/** Newest event seq of a run group: its own events plus those of its replicas (0 when none); feeds the R16 ETag. */
+export async function latestGroupJobSeq(
+  db: Database,
+  runGroupId: string,
+  runIds: readonly string[],
+): Promise<number> {
+  const [row] = await db
+    .select({ seq: sql<number>`coalesce(max(${jobEvents.seq}), 0)`.mapWith(Number) })
+    .from(jobEvents)
+    .where(
+      or(
+        and(eq(jobEvents.refType, "run_group"), eq(jobEvents.refId, runGroupId)),
+        runIds.length > 0 ? inArray(jobEvents.runId, [...runIds]) : undefined,
+      ),
+    );
+  return row?.seq ?? 0;
 }

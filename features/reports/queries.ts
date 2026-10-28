@@ -1,6 +1,6 @@
 import "server-only";
 
-import { getRepositories, requireRow, type Repositories } from "@/lib/db/repositories";
+import { getRepositories, requireRow, type ReportRecord, type Repositories } from "@/lib/db/repositories";
 import {
   segmentRefs,
   toPostDto,
@@ -45,6 +45,15 @@ async function citedPostsOf(
   }));
 }
 
+/** Cheap tag from `updatedAt` and the section statuses, so no payload is hashed (chart tables and posts are large). */
+function reportEtag(report: ReportRecord): string {
+  const statuses = report.sections.map((section) => `${section.id}:${section.status}`).join("|");
+  return weakEtag({
+    updatedAt: report.updatedAt,
+    version: payloadVersion({ status: report.status, statuses }),
+  });
+}
+
 /** R23 - sections appear as they finish; all chart tables and cited posts are sent (API.md R23). Also the /reports/[id] loader (T4.5). */
 export async function getReportView(
   reportId: string,
@@ -65,5 +74,5 @@ export async function getReportView(
     citedPosts,
     segments: segmentRefs(world?.spec?.segments ?? []),
   };
-  return { data, etag: weakEtag({ updatedAt: report.updatedAt, version: payloadVersion(data) }) };
+  return { data, etag: reportEtag(report) };
 }
