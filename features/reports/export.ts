@@ -151,83 +151,93 @@ async function panelCsv(
   );
 }
 
+const predictionsCsv = (report: ReportRecord): string =>
+  toCsv(
+    PREDICTIONS,
+    report.predictions.map((p) => [
+      p.metric,
+      p.label,
+      p.letter,
+      p.median,
+      p.p10,
+      p.p90,
+      p.n,
+      p.unit,
+      p.confidence,
+      p.confidenceWord,
+      p.basis,
+      p.evidenceGrade,
+    ]),
+  );
+
+const liftsCsv = (report: ReportRecord): string =>
+  toCsv(
+    LIFTS,
+    packOf(report).lifts.map((l) => [
+      l.metric,
+      l.variant,
+      l.kind,
+      l.median,
+      l.p10,
+      l.p90,
+      l.n,
+      l.classification,
+      l.paired,
+    ]),
+  );
+
+const risksCsv = (report: ReportRecord): string =>
+  toCsv(
+    RISKS,
+    report.sections.flatMap((s) =>
+      (s.risks ?? []).map((r) => [
+        s.id,
+        r.letter,
+        r.title,
+        r.description,
+        r.probability,
+        r.probabilityValue,
+        r.impact,
+        r.proximity,
+        r.proximityDays,
+        r.recoverability,
+        r.leadingIndicator,
+        r.mitigation,
+      ]),
+    ),
+  );
+
+const recommendationsCsv = (report: ReportRecord): string =>
+  toCsv(
+    RECOMMENDATIONS,
+    report.sections.flatMap((s) =>
+      (s.recommendations ?? []).map((r) => [
+        r.rank,
+        r.text,
+        r.expectedEffect,
+        r.confidence,
+        r.basisSectionId,
+      ]),
+    ),
+  );
+
+/** Report-only tables; the panel tables (`panel-summary:<id>`, `panel-responses:<id>`) need the repositories. */
+const REPORT_TABLES: Readonly<Record<string, (report: ReportRecord) => string>> = {
+  predictions: predictionsCsv,
+  segments: (report) => toCsv(SEGMENTS, segmentRows(packOf(report))),
+  lifts: liftsCsv,
+  risks: risksCsv,
+  recommendations: recommendationsCsv,
+};
+
 async function csvTable(repos: Repositories, report: ReportRecord, table: string): Promise<string> {
-  const [name, id] = table.split(":");
-  switch (name) {
-    case "predictions":
-      return toCsv(
-        PREDICTIONS,
-        report.predictions.map((p) => [
-          p.metric,
-          p.label,
-          p.letter,
-          p.median,
-          p.p10,
-          p.p90,
-          p.n,
-          p.unit,
-          p.confidence,
-          p.confidenceWord,
-          p.basis,
-          p.evidenceGrade,
-        ]),
-      );
-    case "segments":
-      return toCsv(SEGMENTS, segmentRows(packOf(report)));
-    case "lifts":
-      return toCsv(
-        LIFTS,
-        packOf(report).lifts.map((l) => [
-          l.metric,
-          l.variant,
-          l.kind,
-          l.median,
-          l.p10,
-          l.p90,
-          l.n,
-          l.classification,
-          l.paired,
-        ]),
-      );
-    case "risks":
-      return toCsv(
-        RISKS,
-        report.sections.flatMap((s) =>
-          (s.risks ?? []).map((r) => [
-            s.id,
-            r.letter,
-            r.title,
-            r.description,
-            r.probability,
-            r.probabilityValue,
-            r.impact,
-            r.proximity,
-            r.proximityDays,
-            r.recoverability,
-            r.leadingIndicator,
-            r.mitigation,
-          ]),
-        ),
-      );
-    case "recommendations":
-      return toCsv(
-        RECOMMENDATIONS,
-        report.sections.flatMap((s) =>
-          (s.recommendations ?? []).map((r) => [
-            r.rank,
-            r.text,
-            r.expectedEffect,
-            r.confidence,
-            r.basisSectionId,
-          ]),
-        ),
-      );
-    case "panel-summary":
-    case "panel-responses":
-      return panelCsv(repos, report, name, id);
-    default:
-      throw new ValidationError("Unknown export table.", { reason: "unknown_table" });
+  const [name = "", id] = table.split(":");
+  if (name === "panel-summary" || name === "panel-responses") {
+    return panelCsv(repos, report, name, id);
   }
+  const build = Object.hasOwn(REPORT_TABLES, name) ? REPORT_TABLES[name] : undefined;
+  if (!build) throw new ValidationError("Unknown export table.", { reason: "unknown_table" });
+  return build(report);
 }
 
 async function cachedMarkdown(

@@ -43,6 +43,19 @@ export type EstimateResult = {
   readonly warnings: readonly string[];
 };
 
+/** MAX_QUEUED_RUNS bounds queued plus running replicas globally (API.md section 1.6): 429 when the new group would pass it. */
+async function assertQueueRoom(tx: Repositories, replicas: number): Promise<void> {
+  const queued = (await tx.runs.countActive()) + replicas;
+  const max = getEnv().MAX_QUEUED_RUNS;
+  if (queued > max) {
+    throw new LimitExceededError(
+      "Too many runs are waiting. Try again when some finish.",
+      { limit: "MAX_QUEUED_RUNS", max, actual: queued },
+      429,
+    );
+  }
+}
+
 async function insertRunGroup(
   repos: Repositories,
   plan: RunGroupPlan,
@@ -59,15 +72,7 @@ async function insertRunGroup(
     );
   }
   return repos.transaction(async (tx) => {
-    const queued = (await tx.runs.countActive()) + plan.config.replicas;
-    const max = getEnv().MAX_QUEUED_RUNS;
-    if (queued > max) {
-      throw new LimitExceededError(
-        "Too many runs are waiting. Try again when some finish.",
-        { limit: "MAX_QUEUED_RUNS", max, actual: queued },
-        429,
-      );
-    }
+    await assertQueueRoom(tx, plan.config.replicas);
     const { group } = await tx.runGroups.createWithReplicas({
       group: {
         scenarioId: plan.scenario.id,
