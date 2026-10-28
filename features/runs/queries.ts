@@ -8,6 +8,7 @@ import {
   requireRow,
   type RunGroupRecord,
   type PostRecord,
+  type ReportRecord,
   type Repositories,
   type RunRecord,
 } from "@/lib/db/repositories";
@@ -50,6 +51,8 @@ const MINUTES_PER_HOUR = 60;
 export type RunGroupSnapshot = {
   readonly group: RunGroupRecord;
   readonly runs: readonly RunRecord[];
+  readonly reports: readonly ReportRecord[];
+  readonly lastEventSeq: number;
 };
 export type RoundWindowDto = {
   readonly round: number;
@@ -71,14 +74,27 @@ export type RunGroupStatusDto = {
 export async function loadRunGroupSnapshot(runGroupId: string): Promise<RunGroupSnapshot> {
   const repos = await getRepositories();
   const group = await requireRow(repos.runGroups.findById(runGroupId), "Run group");
-  return { group, runs: await repos.runs.listByGroup(runGroupId) };
+  const runs = await repos.runs.listByGroup(runGroupId);
+  const [reports, lastEventSeq] = await Promise.all([
+    repos.reports.listByRunGroup(runGroupId),
+    repos.jobEvents.latestSeqByGroup(
+      runGroupId,
+      runs.map((run) => run.id),
+    ),
+  ]);
+  return { group, runs, reports, lastEventSeq };
 }
 
 /** Cheap tag computed before the aggregate, so unchanged polls end at 304 (API.md section 1.4; replaces the 2 s cache, PD-17). */
-export function runGroupEtag({ group, runs }: RunGroupSnapshot): string {
+export function runGroupEtag({ group, runs, reports, lastEventSeq }: RunGroupSnapshot): string {
   return weakEtag({
-    updatedAt: latestDate([group.updatedAt, ...runs.map((run) => run.updatedAt)]),
-    version: runs.reduce((sum, run) => sum + run.progress.version, 0),
+    updatedAt: latestDate([
+      group.updatedAt,
+      ...runs.map((run) => run.updatedAt),
+      ...reports.map((report) => report.updatedAt),
+    ]),
+    version: runs.reduce((sum, run) => sum + run.progress.version, reports.length),
+    lastSeq: lastEventSeq,
   });
 }
 
@@ -93,9 +109,9 @@ async function aggregateOf(group: RunGroupRecord): Promise<GroupAggregate | null
 export async function expandRunGroup(snapshot: RunGroupSnapshot): Promise<RunGroupStatusDto> {
   const repos = await getRepositories();
   const { group } = snapshot;
-  const [events, reports, aggregate, world] = await Promise.all([
+  const reports = snapshot.reports;
+  const [events, aggregate, world] = await Promise.all([
     repos.runEvents.listByGroup(group.id),
-    repos.reports.listByRunGroup(group.id),
     aggregateOf(group),
     repos.worlds.findById(group.worldId),
   ]);

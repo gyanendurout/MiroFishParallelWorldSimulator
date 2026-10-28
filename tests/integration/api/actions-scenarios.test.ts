@@ -183,4 +183,23 @@ describe("example actions (addendum G13, FR-EX-01…05)", () => {
     expect(await repos.runGroups.listByScenario(scenarioId)).toHaveLength(groups.length);
     expect(groups.every((group) => group.status === "queued")).toBe(true);
   });
+
+  it("a double click creates exactly one world and one baseline run group", async () => {
+    const driver = getJobDriver();
+    const send = driver.enqueue.bind(driver);
+    vi.spyOn(driver, "enqueue").mockImplementation(async (events) => {
+      const list = Array.isArray(events) ? events : [events];
+      const rest = list.filter((event) => event.name !== "run/start.requested");
+      if (rest.length > 0) await send(rest);
+    });
+    const [a, b] = await Promise.all([
+      advanceExample(FIRST, {}, { waitMs: 60_000, graceMs: 0 }),
+      advanceExample(FIRST, {}, { waitMs: 60_000, graceMs: 0 }),
+    ]);
+    const scenarioId = a.scenarioId;
+    expect(b.stage).toBe("running");
+    const repos = await getRepositories();
+    expect(await repos.worlds.listByScenario(scenarioId)).toHaveLength(1);
+    expect(await repos.runGroups.listByScenario(scenarioId)).toHaveLength(1);
+  });
 });

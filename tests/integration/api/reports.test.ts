@@ -153,7 +153,35 @@ describe("GET /api/reports/:id (R23)", () => {
   });
 });
 
+describe("R22 usable replica", () => {
+  it("rejects a completed_partial group whose replicas all failed", async () => {
+    const repos = await getRepositories();
+    const { runGroupId, runId } = await finishedRunGroup();
+    await repos.runs.update(runId, { status: "failed" });
+    await repos.runGroups.update(runGroupId, { status: "completed_partial" });
+    const res = await create({ runGroupIds: [runGroupId] });
+    expect(errorOf(res, 409, "CONFLICT").details).toMatchObject({ reason: "no_usable_replica" });
+  });
+});
+
 describe("POST /api/reports/:id/retry (R25)", () => {
+  it("answers nothing_to_retry for a partial report without failed sections", async () => {
+    holdJobs();
+    const repos = await getRepositories();
+    const { report } = dataOf<{ report: ReportSummaryDto }>(
+      await create({ runGroupIds: [fixture.runGroupId] }),
+      201,
+    );
+    const sections = (await repos.reports.findById(report.id))?.sections ?? [];
+    for (const section of sections) {
+      await repos.reports.upsertSection(report.id, { ...section, status: "ok" });
+    }
+    await repos.reports.update(report.id, { status: "partial" });
+    expect(errorOf(await retryReport(report.id), 409, "CONFLICT").details).toMatchObject({
+      reason: "nothing_to_retry",
+    });
+  });
+
   it("retries failed sections of a partial report, then a whole failed report, with numbered event ids", async () => {
     const enqueue = holdJobs();
     const repos = await getRepositories();

@@ -27,7 +27,9 @@ describe("toCsv (RFC 4180, API.md R24)", () => {
       csvCell(-0.25),
       csvCell(true),
       csvCell("\tTab"),
-    ]).toEqual(["'=SUM(A1)", "'@cmd", "'-ok", "-0.25", "-0.25", "true", "'\tTab"]);
+      csvCell(" =1+1"),
+      csvCell(" -3"),
+    ]).toEqual(["'=SUM(A1)", "'@cmd", "'-ok", "-0.25", "-0.25", "true", "'\tTab", "' =1+1", " -3"]);
   });
 
   it("agrees with the browser export guard on the same cells", () => {

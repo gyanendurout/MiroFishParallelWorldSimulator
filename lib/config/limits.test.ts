@@ -69,6 +69,8 @@ describe("API limits (API.md section 1.6)", () => {
       LOG_PAGE_DEFAULT: 100,
       LOG_PAGE_MAX: 200,
       LIVE_POSTS_MAX: 100,
+      EXAMPLE_WAIT_MS: 240_000,
+      EXAMPLE_GRACE_MS: 4_000,
     });
   });
 

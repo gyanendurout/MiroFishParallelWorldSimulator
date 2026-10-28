@@ -197,6 +197,7 @@ export async function resumeRunGroup(
 export async function createExampleRunGroup(
   worldId: string,
   draft: ExampleRunGroupDraft,
+  requestId?: string,
 ): Promise<CreateRunGroupResult> {
   const repos = await getRepositories();
   const actors = await repos.agents.listActors(worldId);
@@ -207,6 +208,7 @@ export async function createExampleRunGroup(
       variant: { label: draft.label, variables: draft.variables },
       config: { preset: "quick" },
       events: exampleEventInputs(draft.events, actors, quick.schedule),
+      requestId,
     }),
   );
 }

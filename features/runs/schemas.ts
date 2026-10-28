@@ -118,7 +118,9 @@ export const PostsQuery = z.object({
 });
 export type PostsQuery = z.infer<typeof PostsQuery>;
 export const AgentStatesQuery = z.object({
-  round: z.union([z.literal("final"), z.coerce.number().int().min(0)]).default("final"),
+  round: z
+    .union([z.literal("final"), z.string().regex(/^\d+$/).transform(Number)])
+    .default("final"),
   cursor: z.string().min(1).max(512).optional(),
   limit: LimitParam,
 });
