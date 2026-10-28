@@ -2,6 +2,7 @@ import { pillForRunStatus, type PillStatus } from "@/components/shared/status-pi
 import { formatRelativeTime, formatUsd } from "@/lib/utils/format";
 
 import type { ScenarioSummaryDto } from "@/lib/engine/schemas/dto";
+import { scenarioHref } from "@/lib/utils/routes";
 
 export type ScenarioCardModel = Readonly<{
   id: string;
@@ -67,7 +68,7 @@ export function toScenarioCardModel(
     href:
       summary.status === "draft"
         ? `/scenarios/new?draft=${summary.id}&step=2`
-        : `/scenarios/${summary.id}`,
+        : scenarioHref(summary.id),
     title: summary.title,
     question: summary.question,
     templateLabel,

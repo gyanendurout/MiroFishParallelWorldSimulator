@@ -6,13 +6,13 @@ import { postHref, type SectionNote } from "../citations";
 
 const QUOTE_PREVIEW = 80;
 
-type SidenotesProps = Readonly<{ notes: readonly SectionNote[]; groupId: string; asMargin: boolean }>;
+type SidenotesProps = Readonly<{ notes: readonly SectionNote[]; groupId: string; asMargin: boolean; replicas?: ReadonlyMap<string, number> }>;
 
 /**
  * From 1280 px with the margin column free: a list hung in the margin. Otherwise the same list prints as footnotes
  * under the section. G2: no author, segment or sim time is available, so a note never invents them.
  */
-export function Sidenotes({ notes, groupId, asMargin }: SidenotesProps) {
+export function Sidenotes({ notes, groupId, asMargin, replicas }: SidenotesProps) {
   if (notes.length === 0) return null;
   return (
     <ol
@@ -29,7 +29,7 @@ export function Sidenotes({ notes, groupId, asMargin }: SidenotesProps) {
             {note.postId ? (
               <>
                 <span className="readout">post {note.short}</span> ·{" "}
-                <Link href={postHref(groupId, note.postId)} className="text-signal-ink underline underline-offset-2">
+                <Link href={postHref(groupId, note.postId, replicas?.get(note.postId))} className="text-signal-ink underline underline-offset-2">
                   View post →
                 </Link>
               </>

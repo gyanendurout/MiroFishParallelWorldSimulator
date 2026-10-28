@@ -3,8 +3,8 @@ import { expect, type APIRequestContext } from "@playwright/test";
 import { QUESTION, SEED_TEXT } from "./flows";
 
 /**
- * Black-box set-up through the public routes (API.md R1, R6, R8, R3). Every call asserts `ok: true` on the envelope.
- * World and run-group set-up (R10, R14) joins here when Lane B T3.3 lands (T4.4 uses `seedRunGroup`).
+ * Black-box set-up through the public routes (API.md R1, R3, R6, R8, R10, R14, R22, R27, R28). Every call asserts
+ * `ok: true` on the envelope. In mock mode a quick world and run group take seconds; `seedRunGroup` chains them.
  */
 type Envelope<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 

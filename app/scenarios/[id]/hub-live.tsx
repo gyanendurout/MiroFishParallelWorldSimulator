@@ -10,8 +10,7 @@ import { HubTabs } from "@/features/scenarios/components/hub-tabs";
 import { hubSignature, useScenarioHub } from "@/features/scenarios/hooks";
 import type { HubTab } from "@/features/scenarios/hub-tabs-model";
 import type { ScenarioHubDto } from "@/features/scenarios/queries";
-// Contract stub (plan §0.3): switch to "@/features/worlds/actions" when Lane B T3.3 lands (T4.7.5 at the latest).
-import { createWorldAction, rebuildWorldAction } from "@/features/worlds/stub-actions";
+import { createWorldAction, rebuildWorldAction } from "@/features/worlds/actions";
 
 const HANDLERS: HubActionHandlers = {
   extract: startExtractionAction,

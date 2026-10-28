@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { EmptyState } from "@/components/shared/empty-state";
 import { StatusPill, pillForReportStatus, type ReportStatusValue } from "@/components/shared/status-pill";
 import { formatDate } from "@/lib/utils/format";
+import { reportHref } from "@/lib/utils/routes";
 
 export type ReportCard = Readonly<{
   id: string;
@@ -32,7 +33,7 @@ export function ReportsTab({ reports, compare }: ReportsTabProps) {
               <li key={report.id} className="relative flex flex-col gap-2 rounded-lg border border-border bg-card p-5 shadow-sheet transition-shadow duration-(--dur-2) hover:shadow-lift">
                 <p className="kicker">{report.templateLabel}</p>
                 <h3 className="font-serif text-display-sm">
-                  <Link href={`/reports/${report.id}`} className="after:absolute after:inset-0">
+                  <Link href={reportHref(report.id)} className="after:absolute after:inset-0">
                     {report.title}
                   </Link>
                 </h3>

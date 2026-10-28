@@ -9,11 +9,12 @@ import { ConfirmInline } from "@/components/shared/confirm-dialog";
 import { notify } from "@/components/shared/notify";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
+import type { ReportTemplate } from "@/lib/engine/schemas/enums";
 import type { ApiResult } from "@/lib/utils/api";
-// Contract stub (plan §0.3): switch to "./actions" when Lane B T3.3 lands (T4.7.5 at the latest).
-import { cancelRunGroupAction, resumeRunGroupAction } from "../stub-actions";
+import { reportHref, scenarioHref } from "@/lib/utils/routes";
+import { cancelRunGroupAction, resumeRunGroupAction } from "../actions";
 
-export type WriteReport = (input: { runGroupIds: readonly string[]; template: string }) => Promise<ApiResult<{ report: { id: string } }>>;
+export type WriteReport = (input: { runGroupIds: string[]; template: ReportTemplate }) => Promise<ApiResult<{ report: { id: string } }>>;
 
 type RunControlsProps = Readonly<{
   groupId: string;
@@ -22,7 +23,7 @@ type RunControlsProps = Readonly<{
   hasUnfinished: boolean;
   usable: boolean;
   reportId: string | null;
-  template: string;
+  template: ReportTemplate;
   /** PD-35: another feature's action arrives as a prop. */
   writeReport: WriteReport;
 }>;
@@ -55,7 +56,7 @@ export function RunControls({ groupId, scenarioId, status, hasUnfinished, usable
     setBusy("report");
     const result = await writeReport({ runGroupIds: [groupId], template });
     setBusy(null);
-    if (result.ok) router.push(`/reports/${result.data.report.id}`);
+    if (result.ok) router.push(reportHref(result.data.report.id));
     else notify.error(result.error.message);
   };
 
@@ -78,7 +79,7 @@ export function RunControls({ groupId, scenarioId, status, hasUnfinished, usable
         </Button>
       ) : null}
       {usable && reportId ? (
-        <Link href={`/reports/${reportId}`} className={buttonVariants({ variant: "primary" })}>
+        <Link href={reportHref(reportId)} className={buttonVariants({ variant: "primary" })}>
           <FileTextIcon aria-hidden />
           Read report
         </Link>
@@ -89,7 +90,7 @@ export function RunControls({ groupId, scenarioId, status, hasUnfinished, usable
         </Button>
       ) : null}
       {usable ? (
-        <Link href={`/scenarios/${scenarioId}?tab=runs&variantOf=${groupId}`} className={buttonVariants({ variant: "secondary" })}>
+        <Link href={scenarioHref(scenarioId, { tab: "runs", variantOf: groupId })} className={buttonVariants({ variant: "secondary" })}>
           <FilePlus2Icon aria-hidden />
           Create variant
         </Link>

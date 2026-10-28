@@ -2,7 +2,7 @@ import type { TableColumn, TableRow } from "@/components/shared/table-format";
 import { toCsv, toMarkdownTable } from "@/components/shared/table-format";
 import { shortId } from "@/lib/utils/format";
 
-import type { ReportDto } from "./contract-stub";
+import type { ReportDto } from "./page-data";
 
 export const MANDATORY_LABEL = "synthetic evidence: directional, best for comparing options, not for absolute market sizing";
 export type ExportTable = "predictions" | "risks" | "recommendations" | "lifts";

@@ -1,7 +1,7 @@
 import { SegmentChip } from "@/components/shared/segment-chip";
 import { formatPercent, formatSentiment } from "@/lib/utils/format";
 
-import type { WorldPageDto } from "../contract-stub";
+import type { WorldPageData } from "../page-data";
 
 const DOTS = [1, 2, 3, 4, 5] as const;
 
@@ -16,7 +16,7 @@ function Dots({ value }: Readonly<{ value: number }>) {
 }
 
 type Props = Readonly<{
-  segments: WorldPageDto["segments"];
+  segments: WorldPageData["segments"];
   slots: Readonly<Record<string, number>>;
 }>;
 

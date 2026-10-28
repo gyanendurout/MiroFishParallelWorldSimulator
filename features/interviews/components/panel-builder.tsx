@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatUsd } from "@/lib/utils/format";
 
-import type { SegmentInfoDto } from "../contract-stub";
+import type { SegmentInfoDto } from "../page-data";
 import { usePanelEstimate } from "../hooks";
 import {
   appendQuestions,
@@ -23,7 +23,7 @@ import {
   type QuestionDraft,
   type QuestionType,
 } from "../panel-model";
-import { createPanelAction } from "../stub-actions";
+import { createPanelAction } from "../actions";
 import { AudienceField } from "./audience-field";
 import { QuestionCard } from "./question-card";
 import { StarterSets } from "./starter-sets";
@@ -67,6 +67,7 @@ export function PanelBuilder({ runGroupId, replicaIndex, started, segments, init
     const result = await createPanelAction(toCreatePanelBody(form, { runGroupId, replicaIndex, requestId: attempt.current.requestId }));
     setSubmitting(false);
     if (result.ok) {
+      if (!("interview" in result.data)) return; // a dry run never reaches here
       notify.success(`Panel started · ≈ ${formatUsd(result.data.estimate.usd)}`);
       onCreated(result.data.interview.id);
       return;

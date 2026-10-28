@@ -27,7 +27,11 @@ describe("uncitedQuotes (PD-21: evidence not cited in the prose, at most 3)", ()
 });
 
 describe("postHref (G2)", () => {
-  it("opens the post in replica 0 of the group, where report quotes come from", () => {
+  it("opens the post in replica 0 of the group by default", () => {
     expect(postHref("g1", POST)).toBe(`/runs/g1?replica=0&post=${POST}`);
+  });
+
+  it("opens the post in the replica R23 reports for it", () => {
+    expect(postHref("g1", POST, 2)).toBe(`/runs/g1?replica=2&post=${POST}`);
   });
 });

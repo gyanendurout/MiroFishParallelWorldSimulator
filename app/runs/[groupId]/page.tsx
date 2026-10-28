@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 
-import { AppShell } from "@/components/layout/app-shell";
+import { PageShell } from "@/app/_chrome/page-shell";
 import { RunGroupMonitor } from "@/features/runs/components/run-group-monitor";
-// Contract stub (plan §0.3): switch to "@/features/reports/actions" when Lane B T3.3 lands (T4.7.5 at the latest).
-import { createReportAction } from "@/features/reports/stub-actions";
+import { createReportAction } from "@/features/reports/actions";
+import { scenarioHref } from "@/lib/utils/routes";
 
 import { loadRunPage, replicaParam } from "./load";
 
@@ -22,15 +22,15 @@ export default async function RunGroupPage({ params, searchParams }: Props) {
   const data = await loadRunPage(groupId, replicaParam(query.replica));
   const { scenario, status } = data;
   return (
-    <AppShell
+    <PageShell
       width="wide"
       trail={[
         { label: "Scenarios", href: "/" },
-        { label: scenario.title, href: `/scenarios/${scenario.id}?tab=runs` },
+        { label: scenario.title, href: scenarioHref(scenario.id, { tab: "runs" }) },
         { label: `Run ${data.letter}` },
       ]}
     >
       <RunGroupMonitor key={status.runGroup.id} data={data} writeReport={createReportAction} />
-    </AppShell>
+    </PageShell>
   );
 }

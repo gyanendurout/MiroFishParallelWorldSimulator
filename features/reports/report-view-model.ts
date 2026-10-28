@@ -1,5 +1,5 @@
 import type { ChartSources } from "./chart-data";
-import type { ReportDto, ReportPageData } from "./contract-stub";
+import type { ReportDto, ReportPageData, SegmentRefDto } from "./page-data";
 import type { OutlineEntry } from "./report-model";
 
 const MAX_CHARTS_PER_SECTION = 2;
@@ -18,10 +18,13 @@ export function figureStarts(report: ReportDto, outline: readonly OutlineEntry[]
   return starts;
 }
 
-/** Segment ids in order of first appearance get colour slots 1…n (R23 has no world colour slots). */
-export function segmentSlotsOf(sources: ChartSources): ReadonlyMap<string, number> {
-  const ids = [...new Set(Object.values(sources.series).flatMap((entry) => (entry.segmentId ? [entry.segmentId] : [])))];
-  return new Map(ids.map((id, index) => [id, index + 1]));
+/** Segment colour slots from the world (R23 `segments`); a segment it does not list takes the next free slot, by first appearance. */
+export function segmentSlotsOf(segments: readonly SegmentRefDto[], sources: ChartSources): ReadonlyMap<string, number> {
+  const slots = new Map(segments.map((segment) => [segment.id, segment.colorSlot]));
+  const extra = [...new Set(Object.values(sources.series).flatMap((entry) => (entry.segmentId ? [entry.segmentId] : [])))].filter((id) => !slots.has(id));
+  let next = Math.max(0, ...slots.values()) + 1;
+  for (const id of extra) slots.set(id, next++);
+  return slots;
 }
 
 /** The dek: the bottom line, else the first sentence of the verdict section's body. */

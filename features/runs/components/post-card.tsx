@@ -8,7 +8,7 @@ import { SegmentChip } from "@/components/shared/segment-chip";
 import { cn } from "@/lib/utils";
 import { formatCompactCount } from "@/lib/utils/format";
 
-import type { PostDto, RunSegmentRef } from "../contract-stub";
+import type { PostDto, RunSegmentRef } from "../page-data";
 import { SentimentMeter } from "./sentiment-meter";
 
 export type SegmentLookup = ReadonlyMap<string, RunSegmentRef>;

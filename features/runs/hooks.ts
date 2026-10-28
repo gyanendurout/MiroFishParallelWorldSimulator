@@ -5,11 +5,10 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { usePolledResource } from "@/components/shared/use-polled-resource";
 import { useIncrementalPoll } from "@/components/shared/use-incremental-poll";
 
-import type { JobEventDto, PostDto, RunGroupStatusDto } from "./contract-stub";
+import type { JobEventDto, PostDto, RunGroupStatusDto } from "./page-data";
 import { appendLog, feedReducer, type FeedState } from "./feed-model";
 import { isTerminalGroup } from "./view-models";
 
-const FIXTURE_PREFIX = "fx-";
 const LIVE_POST_LIMIT = 50;
 const LOG_LIMIT = 200;
 
@@ -23,13 +22,10 @@ async function getData<T>(url: string): Promise<T> {
   return body.data;
 }
 
-/** Fixture ids never reach the API (PD-16), so nothing polls for them. */
-const isLiveId = (id: string): boolean => !id.startsWith(FIXTURE_PREFIX);
-
 /** R16, polled with ETag until the group is terminal. */
 export function useRunGroupStatus(groupId: string, fallback: RunGroupStatusDto) {
   return usePolledResource<RunGroupStatusDto>({
-    url: isLiveId(groupId) ? `/api/run-groups/${groupId}` : null,
+    url: `/api/run-groups/${groupId}`,
     fallbackData: fallback,
     isTerminal: (data) => isTerminalGroup(data.runGroup.status),
     versionOf: (data) => `${data.runGroup.status}:${data.runs.map((run) => `${run.progress.version}:${run.status}`).join(",")}`,
@@ -56,7 +52,7 @@ export function useLivePosts({ runId, initial, nextCursor, active, follow, atTop
     stateRef.current = state;
     options.current = { follow, atTop };
   });
-  const live = active && isLiveId(runId);
+  const live = active;
   const tick = useCallback(async () => {
     const page = await getData<{ items: readonly PostDto[] }>(`/api/runs/${runId}/posts?afterSeq=${stateRef.current.lastSeq}&limit=${LIVE_POST_LIMIT}`);
     if (page.items.length === 0) return "unchanged" as const;
@@ -66,7 +62,7 @@ export function useLivePosts({ runId, initial, nextCursor, active, follow, atTop
   const poll = useIncrementalPoll(tick, live);
   const loadOlder = useCallback(async () => {
     const cursor = stateRef.current.nextCursor;
-    if (!cursor || !isLiveId(runId)) return;
+    if (!cursor) return;
     const page = await getData<{ items: readonly PostDto[]; nextCursor: string | null }>(
       `/api/runs/${runId}/posts?cursor=${encodeURIComponent(cursor)}&order=desc&limit=${LIVE_POST_LIMIT}`,
     );
@@ -90,6 +86,6 @@ export function useRunLog({ runId, initial, active }: RunLogOptions) {
     setLines((current) => appendLog(current, data.logs.items));
     return "changed" as const;
   }, [runId]);
-  const poll = useIncrementalPoll(tick, active && isLiveId(runId));
+  const poll = useIncrementalPoll(tick, active);
   return { lines, ...poll };
 }

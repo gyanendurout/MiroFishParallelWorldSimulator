@@ -1,5 +1,6 @@
 import { pillForRunStatus, type PillStatus } from "@/components/shared/status-pill";
 import { formatDate, formatUsd } from "@/lib/utils/format";
+import { reportHref, scenarioHref } from "@/lib/utils/routes";
 
 import type { ScenarioHubDto } from "./queries";
 
@@ -42,13 +43,13 @@ export function primaryAction(hub: HubState): HubAction | null {
     return {
       label: "Read latest report",
       kind: "link",
-      href: `/reports/${hub.latestReport.id}`,
+      href: reportHref(hub.latestReport.id),
     };
   }
   return {
     label: "Start run",
     kind: "newRun",
-    href: `/scenarios/${hub.scenarioId}?tab=runs&new=1`,
+    href: scenarioHref(hub.scenarioId, { tab: "runs", new: "1" }),
   };
 }
 

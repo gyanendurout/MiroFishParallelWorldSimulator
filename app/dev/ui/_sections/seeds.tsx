@@ -7,7 +7,7 @@ import type { SeedDto } from "@/features/seeds/seed-model";
 import { Specimen } from "./specimen";
 
 const SAMPLE: SeedDto = {
-  id: "fx-seed-1",
+  id: "sample-seed-1",
   kind: "file",
   title: "paddle-spec.pdf",
   filename: "paddle-spec.pdf",
@@ -25,7 +25,7 @@ const SAMPLE: SeedDto = {
 };
 const LINK: SeedDto = {
   ...SAMPLE,
-  id: "fx-seed-2",
+  id: "sample-seed-2",
   kind: "url",
   title: "Paddle review: foam cores in 2026",
   filename: null,
@@ -44,7 +44,7 @@ export function SeedsSection() {
         note="Idle well: Browse is the keyboard path."
         className="block"
       >
-        <SeedDropzone scenarioId="fx-gallery" onAdded={noop} onRejected={noop} onUploading={noop} />
+        <SeedDropzone scenarioId="sample-gallery" onAdded={noop} onRejected={noop} onUploading={noop} />
       </Specimen>
       <Specimen
         name="Dropzone · drag over"
@@ -52,7 +52,7 @@ export function SeedsSection() {
         className="block"
       >
         <SeedDropzone
-          scenarioId="fx-gallery"
+          scenarioId="sample-gallery"
           onAdded={noop}
           onRejected={noop}
           onUploading={noop}
@@ -65,7 +65,7 @@ export function SeedsSection() {
           reading={["press-release.docx"]}
           failures={[
             {
-              id: "fx-fail-1",
+              id: "sample-fail-1",
               name: "tool.exe",
               reason: "Unsupported file type. Use PDF, DOCX, TXT or MD.",
             },

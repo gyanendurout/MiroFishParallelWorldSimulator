@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { resolveChart, type ChartSources } from "./chart-data";
+import type { ChartSourcesDto } from "./chart-sources";
+import { resolveChart, toChartSources, type ChartSources } from "./chart-data";
 
 const point = (round: number, median: number | null, p10: number | null = null, p90: number | null = null) => ({ round, simDay: Math.ceil(round / 2), median, p10, p90, n: 3 });
 const spec = (type: string, keys: readonly string[], xKind = "round") => ({ type, series: keys.map((key) => ({ key, label: key, band: true })), x: { kind: xKind }, y: { unit: "share" as const } });
@@ -44,5 +45,22 @@ describe("resolveChart (PD-31: EN §17.9 specs → render data from the R23 payl
     expect(resolveChart(spec("lift", ["lift:awarenessRate"], "variant"), SOURCES).kind).toBe("unavailable");
     expect(resolveChart(spec("trajectory", ["A:intentMean"], "price"), SOURCES).kind).toBe("unavailable");
     expect(resolveChart(spec("heatmap", ["A:intentMean"]), SOURCES).kind).toBe("unavailable");
+  });
+});
+
+describe("toChartSources (R23 series payload at the boundary)", () => {
+  it("drops lift rows that have no median, keeps the rest unchanged", () => {
+    const dto = {
+      ...SOURCES,
+      lifts: [
+        { metric: "intentMean", variant: "B", kind: "ratio", median: null, p10: null, p90: null, n: 0, classification: "no_clear_difference", paired: true },
+        { metric: "intentMean", variant: "C", kind: "ratio", median: 0.1, p10: 0, p90: 0.2, n: 3, classification: "clear_gain", paired: true },
+      ],
+    } as unknown as ChartSourcesDto;
+
+    const sources = toChartSources(dto);
+
+    expect(sources.lifts.map((lift) => lift.variant)).toEqual(["C"]);
+    expect(sources.series).toBe(dto.series);
   });
 });

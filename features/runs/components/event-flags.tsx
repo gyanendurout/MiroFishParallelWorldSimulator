@@ -1,6 +1,6 @@
 import { formatSimLabel } from "@/lib/utils/format";
 
-import type { RunEventDto } from "../contract-stub";
+import type { RunEventDto } from "../page-data";
 
 /** ◆ fired (round ≤ frontier, signal ink) and ◇ scheduled (muted) world events above the lanes. */
 export function EventFlags({ events, frontier }: { readonly events: readonly RunEventDto[]; readonly frontier: number }) {

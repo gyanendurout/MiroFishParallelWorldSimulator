@@ -5,7 +5,7 @@ import { useId } from "react";
 import { SegmentChip } from "@/components/shared/segment-chip";
 import { Input } from "@/components/ui/input";
 
-import type { SegmentInfoDto } from "../contract-stub";
+import type { SegmentInfoDto } from "../page-data";
 import type { PanelSelection } from "../panel-model";
 
 const MAX_SELECTED = 300;

@@ -6,12 +6,12 @@ import { OverviewTab } from "@/features/scenarios/components/overview-tab";
 import type { ScenarioHubDto } from "@/features/scenarios/queries";
 import { CompareRunsDialog } from "@/features/reports/components/compare-runs-dialog";
 import { ReportsTab } from "@/features/reports/components/reports-tab";
-// Contract stub (plan §0.3): switch to "@/features/reports/actions" when Lane B T3.3 lands (T4.7.5 at the latest).
-import { createReportAction } from "@/features/reports/stub-actions";
+import { createReportAction } from "@/features/reports/actions";
 import { RunsTab } from "@/features/runs/components/runs-tab";
 import { RunSetupPanel } from "./run-setup-panel";
 import { WorldPanel } from "./world-panel";
-import { loadKnowledgeState, loadWorldPage, worldVersionsOf } from "./load";
+import { loadWorldPage } from "@/app/_loaders/world-page";
+import { loadKnowledgeState, worldVersionsOf } from "./load";
 import type { SegmentSlice } from "@/components/charts/segment-bar";
 import { assignColorSlots } from "@/features/worlds/view-models";
 import { REPORT_TEMPLATE_DEFS } from "@/lib/templates";
@@ -24,10 +24,10 @@ type HubPanelProps = Readonly<{
   worldParam: string | undefined;
 }>;
 
-/** The current world's segments for the Overview bar; none until the worlds page exists (contract stub). */
+/** The current world's segments for the Overview bar; none until the world has a spec. */
 async function overviewSegments(hub: ScenarioHubDto): Promise<SegmentSlice[]> {
   const world = currentWorld(hub.worlds);
-  const page = world?.status === "ready" ? await loadWorldPage(world.id) : null;
+  const page = world?.status === "ready" ? await loadWorldPage(world.id, { agents: "none" }) : null;
   if (!page) return [];
   const slots = assignColorSlots(page.segments.map((s) => ({ id: s.id, share: s.share, colorSlot: s.colorSlot })));
   return page.segments.map((s) => ({

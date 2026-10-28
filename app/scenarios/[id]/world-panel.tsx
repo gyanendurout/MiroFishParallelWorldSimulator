@@ -2,10 +2,11 @@ import { currentWorld } from "@/features/scenarios/hub-model";
 import type { ScenarioHubDto } from "@/features/scenarios/queries";
 import type { BuildHandlers } from "@/features/worlds/components/build-world-panel";
 import { WorldTab } from "@/features/worlds/components/world-tab";
-// Contract stub (plan §0.3): switch to "@/features/worlds/actions" when Lane B T3.3 lands (T4.7.5 at the latest).
-import { createWorldAction, rebuildWorldAction } from "@/features/worlds/stub-actions";
+import { createWorldAction, rebuildWorldAction } from "@/features/worlds/actions";
 
-import { loadWorldPage, worldVersionsOf } from "./load";
+import { loadWorldPage } from "@/app/_loaders/world-page";
+
+import { worldVersionsOf } from "./load";
 
 const HANDLERS: BuildHandlers = { build: createWorldAction, rebuild: rebuildWorldAction };
 

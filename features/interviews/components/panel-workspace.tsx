@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { EmptyState } from "@/components/shared/empty-state";
 
-import type { InterviewDto, InterviewWorkspace, PanelQuestion } from "../contract-stub";
+import type { InterviewDto, InterviewWorkspace, PanelQuestion } from "../page-data";
 import { usePanelStatus } from "../hooks";
 import { toDraft, type QuestionDraft } from "../panel-model";
 import { PanelBuilder } from "./panel-builder";
@@ -39,7 +39,7 @@ function OpenPanel({ panel, workspace, onOpen, onEdit }: OpenPanelProps) {
         segments={workspace.segments}
         agents={workspace.agents}
         testedPrice={typeof price === "number" ? price : undefined}
-        onEdit={() => onEdit(toDrafts(current.panel.questions))}
+        onEdit={() => onEdit(toDrafts(current.panel?.questions ?? []))}
       />
     );
   }
@@ -79,7 +79,7 @@ export function PanelWorkspace({ workspace, replicaIndex, started, interview, pa
       replicaIndex={replicaIndex}
       started={started}
       segments={workspace.segments}
-      initialQuestions={draft ?? (panel ? toDrafts(panel.panel.questions) : [])}
+      initialQuestions={draft ?? (panel ? toDrafts(panel.panel?.questions ?? []) : [])}
       onCreated={open}
     />
   );

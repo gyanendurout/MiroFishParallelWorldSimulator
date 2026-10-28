@@ -6,6 +6,9 @@ import { useState } from "react";
 import { notify } from "@/components/shared/notify";
 import { Button } from "@/components/ui/button";
 import type { ApiResult } from "@/lib/utils/api";
+import { scenarioHref } from "@/lib/utils/routes";
+
+import { exampleProgress, type ExampleStage } from "../example-progress";
 
 export type ExampleCard = Readonly<{
   key: string;
@@ -18,7 +21,7 @@ export type ExampleCard = Readonly<{
   scenarioId: string | null;
 }>;
 export type ExampleHandlers = Readonly<{
-  tryExample: (key: string, options: { confirmLiveCost?: boolean }) => Promise<ApiResult<{ scenarioId: string }>>;
+  tryExample: (key: string, options: { confirmLiveCost?: boolean }) => Promise<ApiResult<{ scenarioId: string; stage: ExampleStage }>>;
   loadExamples: () => Promise<ApiResult<{ created: number }>>;
   resetExample: (key: string) => Promise<ApiResult<{ scenarioId: string }>>;
 }>;
@@ -84,7 +87,16 @@ export function ExampleStrip({ examples, isLive, handlers }: StripProps) {
     setBusy(null);
     if (!result.ok) return notify.error(result.error.message);
     notify.success(done);
-    router.push(`/scenarios/${result.data.scenarioId}`);
+    router.push(scenarioHref(result.data.scenarioId));
+  };
+  const tryIt = async (key: string, confirmed: boolean) => {
+    setBusy(key);
+    const result = await handlers.tryExample(key, { confirmLiveCost: confirmed });
+    setBusy(null);
+    if (!result.ok) return notify.error(result.error.message);
+    const progress = exampleProgress(result.data.scenarioId, result.data.stage);
+    notify.success(progress.message);
+    router.push(progress.href);
   };
   const load = async () => {
     setBusy("load");
@@ -111,9 +123,7 @@ export function ExampleStrip({ examples, isLive, handlers }: StripProps) {
             example={example}
             isLive={isLive}
             busy={busy}
-            onTry={(key, confirmed) =>
-              void run(key, () => handlers.tryExample(key, { confirmLiveCost: confirmed }), "Example started.")
-            }
+            onTry={(key, confirmed) => void tryIt(key, confirmed)}
             onReset={(key) => void run(key, () => handlers.resetExample(key), "Example reset.")}
           />
         ))}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { hubFixture } from "./hub-fixture";
+import { hubSample } from "@/tests/helpers/hub-sample";
 import { hubMeta, hubPill, pipeline, primaryAction, type HubState } from "./hub-model";
 
 const hub = (overrides: Partial<HubState>): HubState => ({
@@ -36,7 +36,7 @@ describe("primaryAction (UI §6.3: the primary action follows the pipeline)", ()
 });
 
 describe("hubPill and hubMeta", () => {
-  const fixture = hubFixture("fx-scn-launch")!;
+  const fixture = hubSample("sample-scn-launch")!;
 
   it("reads the newest run group once a world is ready", () => {
     expect(hubPill(fixture).status).toBe("running");

@@ -6,8 +6,8 @@ import { ErrorState } from "@/components/shared/error-state";
 import { notify } from "@/components/shared/notify";
 import { StatusPill, pillForPanelStatus } from "@/components/shared/status-pill";
 
-import type { PanelInterviewDto } from "../contract-stub";
-import { retryPanelAction } from "../stub-actions";
+import type { PanelInterviewDto } from "../page-data";
+import { retryPanelAction } from "../actions";
 
 type PanelProgressProps = Readonly<{
   panel: PanelInterviewDto;

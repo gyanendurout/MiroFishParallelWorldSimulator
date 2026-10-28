@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { formatDate } from "@/lib/utils/format";
+import { scenarioHref } from "@/lib/utils/routes";
 
 export type WorldVersion = Readonly<{
   id: string;
@@ -48,7 +49,7 @@ export function WorldVersionMenu({ scenarioId, versions, currentId, tab }: Props
           .map((v) => (
             <DropdownMenuItem
               key={v.id}
-              onClick={() => router.push(`/scenarios/${scenarioId}?tab=${tab}&world=${v.id}`)}
+              onClick={() => router.push(scenarioHref(scenarioId, { tab, world: v.id }))}
             >
               <span className="flex flex-col">
                 <span>{label(v)}</span>

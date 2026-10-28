@@ -3,7 +3,7 @@ import { SegmentChip } from "@/components/shared/segment-chip";
 import { cn } from "@/lib/utils";
 import { formatPercent, formatSentiment } from "@/lib/utils/format";
 
-import type { AgentSummaryDto } from "../contract-stub";
+import type { AgentSummaryDto } from "../page-data";
 
 export type SegmentLookup = ReadonlyMap<string, Readonly<{ name: string; slot: number }>>;
 

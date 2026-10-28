@@ -8,7 +8,7 @@ import { Callout } from "@/components/shared/callout";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ReplicaSwitcher, type ReplicaDot } from "@/components/shared/replica-switcher";
 
-import type { InterviewDto, InterviewWorkspace } from "../contract-stub";
+import type { InterviewDto, InterviewWorkspace } from "../page-data";
 import { interviewHref, type InterviewParams } from "../url-state";
 import { AgentPicker } from "./agent-picker";
 import { InterviewChat } from "./interview-chat";
@@ -34,7 +34,7 @@ export function InterviewShell({ workspace, params, interview }: InterviewShellP
   const [ignoredId, setIgnoredId] = useState<string | null>(null);
   const go = (next: InterviewParams) => router.replace(interviewHref(workspace.groupId, next), { scroll: false });
   const chatInterview = interview?.kind === "chat" && interview.id !== ignoredId ? interview : null;
-  const agentId = params.agent ?? chatInterview?.agentId ?? null;
+  const agentId = params.agent ?? chatInterview?.agent.id ?? null;
   const agent = workspace.agents.find((candidate) => candidate.id === agentId);
   const started = (workspace.replicas.find((replica) => replica.index === params.replica)?.currentRound ?? 0) > 0;
   return (
@@ -58,9 +58,7 @@ export function InterviewShell({ workspace, params, interview }: InterviewShellP
           Interviews need a replica that has played at least one round. Choose another replica.
         </Callout>
       )}
-      {workspace.unavailable ? (
-        <EmptyState title="Agents aren’t listed for this run yet." body={workspace.unavailable} />
-      ) : params.tab === "chat" ? (
+      {params.tab === "chat" ? (
         <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
           <AgentPicker
             agents={workspace.agents}
@@ -77,8 +75,8 @@ export function InterviewShell({ workspace, params, interview }: InterviewShellP
               started={started}
               agent={agent}
               segment={workspace.segments.find((segment) => segment.id === agent.segmentId)}
-              interviewId={chatInterview && chatInterview.agentId === agent.id ? chatInterview.id : null}
-              transcript={chatInterview && chatInterview.agentId === agent.id ? chatInterview.transcript : []}
+              interviewId={chatInterview && chatInterview.agent.id === agent.id ? chatInterview.id : null}
+              transcript={chatInterview && chatInterview.agent.id === agent.id ? chatInterview.transcript : []}
               variables={workspace.variables}
               backHref={interviewHref(workspace.groupId, { ...params, agent: null, interview: null })}
               onInterview={(id) => go({ ...params, agent: agent.id, interview: id })}

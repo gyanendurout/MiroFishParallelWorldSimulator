@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { ApiResult } from "@/lib/utils/api";
+import { runHref, scenarioHref } from "@/lib/utils/routes";
 
 import {
   eventProblem,
@@ -20,6 +21,7 @@ import {
   startBlocker,
   toCreateRunGroupBody,
   type CreateRunGroupBody,
+  type RunDraftInput,
   type RunEventForm,
   type RunSetupForm,
   type ScheduleForm,
@@ -34,20 +36,21 @@ import { scheduleRows } from "../run-setup-model";
 
 const DEFAULT_ACTIVE = 40;
 const DEFAULT_MAX_COST = 2;
-const GROUP_CAP_USD = 10;
 const CUSTOM = "custom";
 
-export type SchedulePresetOption = Readonly<{ id: string; label: string; hours: readonly number[] }>;
+export type SchedulePresetOption = Readonly<{ id: Extract<ScheduleForm, { kind: "preset" }>["preset"]; label: string; hours: readonly number[] }>;
 export type PresetPlan = Readonly<{ replicas: number; schedule: ScheduleForm }>;
 export type RunSetupActions = Readonly<{
   create: (body: CreateRunGroupBody) => Promise<ApiResult<{ runGroup: { id: string } }>>;
   estimate: EstimateAction;
-  draftVariant: (groupId: string) => Promise<ApiResult<{ draft: CreateRunGroupBody }>>;
+  draftVariant: (groupId: string) => Promise<ApiResult<{ draft: RunDraftInput }>>;
 }>;
 type SheetProps = Readonly<{
   scenarioId: string;
   world: Readonly<{ id: string; size: number }>;
   baseSeed: number;
+  /** `MAX_RUN_GROUP_COST_USD` from the environment (the server decides; the sheet only states it). */
+  groupCapUsd: number;
   presets: readonly PresetFacts[];
   plans: Readonly<Record<PresetId, PresetPlan>>;
   schedules: readonly SchedulePresetOption[];
@@ -78,6 +81,12 @@ function useForm(props: SheetProps) {
   const [form, setForm] = useState<RunSetupForm>(() => initialForm(props, crypto.randomUUID()));
   const patch = (change: Partial<RunSetupForm>) => setForm((current) => ({ ...current, ...change }));
   return { form, patch, setForm };
+}
+
+/** The schedule an option stands for: a listed preset, else the current hours as a custom list. */
+function scheduleOf(id: string, options: readonly SchedulePresetOption[], hours: readonly number[]): ScheduleForm {
+  const preset = options.find((option) => option.id === id);
+  return preset ? { kind: "preset", preset: preset.id } : { kind: "custom", hours: [...hours] };
 }
 
 function presetNote(preset: PresetFacts | undefined, worldSize: number): string | undefined {
@@ -113,18 +122,18 @@ export function RunSetupSheet(props: SheetProps) {
     appliedFor.current = variantOf;
     void draftVariant(variantOf).then((result) => {
       if (!result.ok) return notify.error(result.error.message);
-      setForm(formFromDraft(result.data.draft, crypto.randomUUID(), baseSeed));
+      setForm((current) => formFromDraft(result.data.draft, crypto.randomUUID(), baseSeed, current));
       notify.info("Variant draft loaded. Give it a label.");
     });
   }, [open, variantOf, draftVariant, baseSeed, setForm]);
 
-  const close = () => router.replace(`/scenarios/${props.scenarioId}?tab=runs`, { scroll: false });
+  const close = () => router.replace(scenarioHref(props.scenarioId, { tab: "runs" }), { scroll: false });
   const start = async () => {
     setPending(true);
     const result = await props.actions.create(body);
     setPending(false);
     if (!result.ok) return notify.error(result.error.message);
-    router.push(`/runs/${result.data.runGroup.id}`);
+    router.push(runHref(result.data.runGroup.id));
   };
   const choosePreset = (id: PresetId) => {
     const plan = props.plans[id];
@@ -167,7 +176,7 @@ export function RunSetupSheet(props: SheetProps) {
                 const id = event.target.value;
                 patch({
                   preset: "custom",
-                  schedule: id === CUSTOM ? { kind: "custom", hours } : { kind: "preset", preset: id },
+                  schedule: scheduleOf(id, props.schedules, hours),
                 });
               }}
             >
@@ -184,13 +193,13 @@ export function RunSetupSheet(props: SheetProps) {
               {showEditor ? "Hide schedule editor" : "Edit rounds…"}
             </Button>
             {showEditor ? (
-              <ScheduleEditor hours={hours} onChange={(next) => patch({ preset: "custom", schedule: { kind: "custom", hours: next } })} />
+              <ScheduleEditor hours={hours} onChange={(next) => patch({ preset: "custom", schedule: { kind: "custom", hours: [...next] } })} />
             ) : null}
           </div>
           <ReplicaSlider replicas={form.replicas} onChange={(replicas) => patch({ replicas, preset: "custom" })} estimate={estimate} />
           {overCap ? (
             <p role="alert" className="text-sm text-destructive">
-              Over the ${GROUP_CAP_USD.toFixed(2)} group cap. Lower replicas or rounds.
+              Over the ${props.groupCapUsd.toFixed(2)} group cap. Lower replicas or rounds.
             </p>
           ) : null}
           <EventScheduler events={form.events} hours={hours} onChange={(events) => patch({ events })} />

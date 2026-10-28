@@ -7,7 +7,7 @@ import type { RankedBar } from "@/components/charts/bars-model";
 import type { TableColumn, TableRow } from "@/components/shared/table-format";
 import { formatPercent } from "@/lib/utils/format";
 
-import type { PanelQuestion, PanelResults, SegmentInfoDto } from "../contract-stub";
+import type { PanelQuestion, PanelResults, SegmentInfoDto } from "../page-data";
 import {
   choiceBars,
   npsScore,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ReportDto } from "./contract-stub";
+import type { ReportDto } from "./page-data";
 import { liftsTable, MANDATORY_LABEL, predictionsTable, reportToMarkdown, tableToCsv } from "./export-model";
 
 const POST = "0192f1c4-aaaa-7bbb-8ccc-00000000ab12";

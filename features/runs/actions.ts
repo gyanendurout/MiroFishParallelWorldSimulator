@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import type { z } from "zod";
 
 import { IdParams, parseWith, runAction, type ApiResult } from "@/lib/utils/api";
 
@@ -13,8 +14,9 @@ type Result<F extends (...args: never[]) => Promise<unknown>> = Promise<
 >;
 const idOf = (id: string): string => parseWith(IdParams, { id }).id;
 
+/** Actions take the client-side (pre-default) shapes and parse them with the route schemas. */
 export async function createRunGroupAction(
-  input: CreateRunGroupBody,
+  input: z.input<typeof CreateRunGroupBody>,
 ): Result<typeof createRunGroup> {
   return runAction(async () => {
     const result = await createRunGroup(parseWith(CreateRunGroupBody, input));
@@ -26,7 +28,7 @@ export async function createRunGroupAction(
 
 /** R15 as an action: the world form or the no-world `{ agents, replicas, schedule }` form (addendum G8). */
 export async function estimateRunGroupAction(
-  input: EstimateBody,
+  input: z.input<typeof EstimateBody>,
 ): Result<typeof estimateRunGroupDraft> {
   return runAction(async () => estimateRunGroupDraft(parseWith(EstimateBody, input)));
 }

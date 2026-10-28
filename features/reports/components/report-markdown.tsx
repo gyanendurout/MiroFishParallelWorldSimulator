@@ -3,7 +3,7 @@ import remarkGfm from "remark-gfm";
 
 import { postHref, type SectionNote } from "../citations";
 
-type ReportMarkdownProps = Readonly<{ markdown: string; notes: readonly SectionNote[]; groupId: string }>;
+type ReportMarkdownProps = Readonly<{ markdown: string; notes: readonly SectionNote[]; groupId: string; replicas?: ReadonlyMap<string, number> }>;
 
 const CITE_PREFIX = "#cite-";
 const SAFE_EXTERNAL = /^https?:\/\//i;
@@ -13,7 +13,7 @@ const SAFE_EXTERNAL = /^https?:\/\//i;
  * sidenote numbers that print as `[post ab12]` (globals §10). Only `#cite-…` and http(s) hrefs become links: anything
  * else (`javascript:`, `data:`, relative) renders as plain text, and images never load (alt text only).
  */
-export function ReportMarkdown({ markdown, notes, groupId }: ReportMarkdownProps) {
+export function ReportMarkdown({ markdown, notes, groupId, replicas }: ReportMarkdownProps) {
   const byRef = new Map(notes.map((note) => [note.ref, note]));
   const components: Components = {
     a({ href = "", children }) {
@@ -23,7 +23,7 @@ export function ReportMarkdown({ markdown, notes, groupId }: ReportMarkdownProps
         return (
           <sup>
             <a
-              href={postHref(groupId, note.postId)}
+              href={postHref(groupId, note.postId, replicas?.get(note.postId))}
               data-cite={`post ${note.short}`}
               aria-label={`Source ${note.number}: post ${note.short}`}
               className="readout px-0.5 text-signal-ink no-underline hover:underline"

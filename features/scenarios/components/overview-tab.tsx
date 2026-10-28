@@ -3,6 +3,7 @@ import Link from "next/link";
 import { SegmentBar, type SegmentSlice } from "@/components/charts/segment-bar";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { formatDate } from "@/lib/utils/format";
+import { reportHref } from "@/lib/utils/routes";
 
 import { pipeline, primaryAction, toHubState, type HubState } from "../hub-model";
 import type { ScenarioHubDto } from "../queries";
@@ -45,7 +46,7 @@ function LatestReportCard({ report }: Readonly<{ report: ScenarioHubDto["reports
       <p className="kicker">Latest report · {formatDate(report.createdAt)}</p>
       <p className="font-serif text-display-sm">{report.title}</p>
       <div>
-        <Link href={`/reports/${report.id}`} className={buttonVariants({ variant: "secondary" })}>
+        <Link href={reportHref(report.id)} className={buttonVariants({ variant: "secondary" })}>
           Open report
         </Link>
       </div>

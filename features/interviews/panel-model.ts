@@ -166,6 +166,21 @@ type PanelForm = Readonly<{
 }>;
 type PanelTarget = Readonly<{ runGroupId: string; replicaIndex: number; requestId: string }>;
 
+function toWireSelection(selection: PanelSelection) {
+  return selection.mode === "quota" ? { ...selection, perSegment: { ...selection.perSegment } } : selection;
+}
+
+/** A draft question as the wire shape: arrays copied, since the wire types are mutable. */
+function toWireQuestion(question: QuestionDraft) {
+  const { scale, options, prices, ...rest } = question;
+  return {
+    ...rest,
+    ...(scale ? { scale: { ...scale, anchors: [...scale.anchors] } } : {}),
+    ...(options ? { options: [...options] } : {}),
+    ...(prices ? { prices: [...prices] } : {}),
+  };
+}
+
 /** R27 body; `dryRun` asks for the estimate only (addendum G4). */
 export function toCreatePanelBody(form: PanelForm, target: PanelTarget, dryRun = false) {
   return {
@@ -173,8 +188,8 @@ export function toCreatePanelBody(form: PanelForm, target: PanelTarget, dryRun =
     runGroupId: target.runGroupId,
     replicaIndex: target.replicaIndex,
     title: form.title.trim() || undefined,
-    selection: form.selection,
-    questions: form.questions,
+    selection: toWireSelection(form.selection),
+    questions: form.questions.map(toWireQuestion),
     ...(dryRun ? { dryRun: true as const } : {}),
   };
 }

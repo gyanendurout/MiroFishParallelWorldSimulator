@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import type { z } from "zod";
 
 import { IdParams, parseWith, runAction, type ApiResult } from "@/lib/utils/api";
 
@@ -12,7 +13,7 @@ type Result<F extends (...args: never[]) => Promise<unknown>> = Promise<
 >;
 
 /** Chat uses R26 directly (useChat); panels go through actions (API.md section 7.2). `dryRun: true` returns `{ estimate }` only. */
-export async function createPanelAction(input: CreatePanelBody): Result<typeof createPanel> {
+export async function createPanelAction(input: z.input<typeof CreatePanelBody>): Result<typeof createPanel> {
   return runAction(async () => {
     const result = await createPanel(parseWith(CreatePanelBody, input));
     if ("interview" in result) revalidatePath(`/runs/${result.interview.runGroupId}/interview`);

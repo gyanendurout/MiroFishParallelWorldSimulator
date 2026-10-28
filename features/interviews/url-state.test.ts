@@ -8,7 +8,7 @@ describe("interview URL state (PD-24)", () => {
   });
 
   it("reads tab, replica and ids", () => {
-    expect(parseParams({ tab: "panel", replica: "2", panel: "fx-int-panel" }, 3)).toMatchObject({ tab: "panel", replica: 2, panel: "fx-int-panel" });
+    expect(parseParams({ tab: "panel", replica: "2", panel: "sample-int-panel" }, 3)).toMatchObject({ tab: "panel", replica: 2, panel: "sample-int-panel" });
     expect(parseParams({ agent: ["a1", "a2"] }, 3).agent).toBe("a1");
   });
 

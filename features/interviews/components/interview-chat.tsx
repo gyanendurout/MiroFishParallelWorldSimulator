@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
 
 import { messageText, suggestionsFor } from "../chat-model";
-import type { ChatTurn as ChatTurnDto, PickerAgentDto, SegmentInfoDto } from "../contract-stub";
+import type { ChatTurn as ChatTurnDto, PickerAgentDto, SegmentInfoDto } from "../page-data";
 import { errorKindOf, useInterviewChat } from "../use-interview-chat";
 import { ChatComposer } from "./chat-composer";
 import { ChatHeader } from "./chat-header";

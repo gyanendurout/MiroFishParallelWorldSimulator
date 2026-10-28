@@ -6,9 +6,9 @@
 ## Data flow, entry points, gotchas
 <!-- MANUAL:START (kept by scripts/codemaps.mjs; edit freely) -->
 - **Layers (lint-enforced)**: `app/` routes compose `features/<area>` modules; `components/ui` (Base UI + shadcn primitives) < `components/{layout,charts,shared,hooks}` < `features/*`; components never import features, features never import each other; `app/` reaches the engine only via `@/lib/engine`.
-- **Screens**: dashboard `app/page.tsx`, wizard `app/scenarios/new`, scenario hub `app/scenarios/[id]` (tabs: knowledge, world, run setup, runs), interview page `app/runs/[groupId]/interview`; `/dev/ui` is the component gallery (`ENABLE_DEV_UI=1`).
+- **Screens**: dashboard `app/page.tsx`, wizard `app/scenarios/new`, scenario hub `app/scenarios/[id]` (tabs: overview, knowledge, world, runs, reports, interviews), run page `app/runs/[groupId]`, report `app/reports/[id]`, `/settings`, `/access`, interview page `app/runs/[groupId]/interview`; `/dev/ui` is the component gallery (`ENABLE_DEV_UI=1`).
 - **Design system**: tokens and themes in `app/globals.css` (validated by `pnpm check:tokens`); chart kit in `components/charts` (every chart has a table twin; price/distribution/demand-curve figures); layout shell in `components/layout`. Visual spec: `docs/UI_DESIGN_SYSTEM.md`.
-- **Pending**: `features/*/stub-actions.ts` and `contract-stub.ts` are temporary stand-ins for the T3.3 API until the real routes land (fixtures behind `USE_FIXTURES`, removed in T4.7).
+- **Data**: every page reads the real routes: loaders in `app/**/load.ts` and `app/_loaders/world-page.ts` compose `features/*/queries`; `features/*/page-data.ts` re-exports the DTOs and holds the page compositions; no stubs or fixtures remain. `app/_chrome/page-shell.tsx` adds the masthead spend badge; the root layout adds the env-derived system banners and the Mock marker; `/settings` is read-only and `/access` is the access-code form. E2E specs seed real data through `tests/e2e/support/seed.ts`.
 - **Gotchas**: server pages pass function props through client wrappers; Base UI Switch/Checkbox names need `aria-labelledby`; `cn` comes from `@/lib/utils`; CSV export uses the formula-injection guard; layout reads the `x-nonce` header (pages are dynamic).
 <!-- MANUAL:END -->
 

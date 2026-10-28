@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { EvidenceBadge } from "@/components/shared/evidence-badge";
 import { StatusPill, pillForReportStatus, type ReportStatusValue } from "@/components/shared/status-pill";
 import { buttonVariants } from "@/components/ui/button-variants";
+import { scenarioHref } from "@/lib/utils/routes";
 
 import { MANDATORY_LABEL } from "../export-model";
 
@@ -36,7 +37,7 @@ export function ReportHeader(props: ReportHeaderProps) {
       {props.comparison}
       <div className="flex flex-wrap items-center gap-2" data-print="hide">
         {props.exportMenu}
-        <Link href={`/scenarios/${props.scenarioId}?tab=reports&compare=1`} className={buttonVariants({ variant: "secondary" })}>
+        <Link href={scenarioHref(props.scenarioId, { tab: "reports", compare: "1" })} className={buttonVariants({ variant: "secondary" })}>
           Compare runs
         </Link>
       </div>

@@ -11,7 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { formatLogClock } from "@/lib/utils/format";
 
-import type { JobEventDto } from "../contract-stub";
+import type { JobEventDto } from "../page-data";
 import { phaseLabel } from "../feed-model";
 
 type Level = "all" | JobEventDto["level"];

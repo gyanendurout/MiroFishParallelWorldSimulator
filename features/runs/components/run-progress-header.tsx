@@ -8,7 +8,7 @@ import type { ReplicaLane } from "../view-models";
 import { EventFlags } from "./event-flags";
 import { ReplicaLanes } from "./replica-lanes";
 import { RoundTicker } from "./round-ticker";
-import type { RunEventDto } from "../contract-stub";
+import type { RunEventDto } from "../page-data";
 
 type RunProgressHeaderProps = Readonly<{
   letter: string;

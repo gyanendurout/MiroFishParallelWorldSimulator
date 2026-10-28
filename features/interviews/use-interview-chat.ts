@@ -5,7 +5,6 @@ import { DefaultChatTransport } from "ai";
 import { useEffect, useMemo, useRef } from "react";
 
 import { chatErrorKind, lastUserText, toUiMessages, type ChatErrorKind } from "./chat-model";
-import { isFixtureId } from "./contract-stub";
 
 type ChatTarget = Readonly<{
   runGroupId: string;
@@ -19,9 +18,7 @@ type ChatTarget = Readonly<{
 }>;
 
 const INTERVIEW_HEADER = "x-pws-interview-id";
-const REAL_ROUTE = "/api/interviews";
-/** Contract stub: R26 is not built, so fixture agents stream from the stub route (removed with the fixtures). */
-const FIXTURE_ROUTE = "/api/fixtures/interviews";
+const CHAT_ROUTE = "/api/interviews";
 
 /** A failed request carries only a kind; the page chooses the words (provider details are never shown). */
 export class ChatRequestError extends Error {
@@ -43,7 +40,7 @@ type TransportTarget = Readonly<{ runGroupId: string; replicaIndex: number; agen
 
 function makeTransport({ runGroupId, replicaIndex, agentId }: TransportTarget, live: Live) {
   return new DefaultChatTransport({
-    api: isFixtureId(agentId) ? FIXTURE_ROUTE : REAL_ROUTE,
+    api: CHAT_ROUTE,
     prepareSendMessagesRequest: ({ messages }) => ({
       body: {
         ...(live.current.interviewId ? { interviewId: live.current.interviewId } : {}),
