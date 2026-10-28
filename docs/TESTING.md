@@ -78,7 +78,7 @@ export default defineConfig({
 ### 4.2 Integration setup (`tests/integration/setup.ts`)
 Sets `PGLITE_DIR=memory://`, `JOB_DRIVER=inline`, `NODE_ENV=test`, deletes every provider key (so the mock provider is inferred) and `ACCESS_CODE`, then calls `clearEnvCache()`. Two isolation styles:
 - Engine, repository and pipeline tests build their own context on `createTestDb()` (scaffold: a fresh, isolated in-memory database with the committed migrations) and close it in `afterAll`.
-- Route-handler tests use the process-wide handle from `getDb()` and call `closeDatabase()` in `afterEach`, so the next test gets a fresh in-memory database **(doc decision)**. Vitest isolates test files, so files never share a database.
+- Route-handler tests call `setupApiDatabase()` (`tests/integration/helpers/api-db.ts`) and use the process-wide handle from `getDb()`; it closes the database after each test, so the next test gets a fresh in-memory database **(doc decision)**. Read-only suites that share one expensive pipeline fixture (`readyWorld()`, `finishedRunGroup()`) call `setupApiDatabase("all")` and build the fixture once in `beforeAll` (PD-21); suites that create queued groups with `holdJobs()` must not share a database with a test that expects the inline driver to run, because the dispatcher hands slots to the oldest queued replicas. Vitest isolates test files, so files never share a database.
 
 ### 4.3 Playwright (`playwright.config.ts`)
 ```ts

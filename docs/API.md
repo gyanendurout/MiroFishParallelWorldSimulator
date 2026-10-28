@@ -119,6 +119,7 @@ All routes are App Router route handlers under `app/api/**/route.ts` (Node.js ru
 | R19 | `GET /api/runs/:id` | Replica status, progress, latest metrics, log tail | 200 / 304 | — |
 | R20 | `GET /api/runs/:id/rounds` | Per-round metrics and narratives | 200 | — |
 | R21 | `GET /api/runs/:id/posts` | Post browser / live feed / thread view | 200 | — |
+| R33 ✚ | `GET /api/runs/:id/agent-states?round=final\|<n>` | Per-agent final state of a replica (addendum G11) | 200 | — |
 | R22 | `POST /api/reports` | Write a report (single group or comparison) | 201 | `report/generate.requested` |
 | R23 | `GET /api/reports/:id` | Report with sections, charts' series, audit | 200 / 304 | — |
 | R24 | `GET /api/reports/:id/export?format=md\|csv&table=` | Markdown or CSV download | 200 | — |
@@ -293,10 +294,10 @@ Side effects (one transaction): `run_groups` row (`queued`), R `runs` rows (`que
 ```
 
 ### R15 ✚ `POST /api/run-groups/estimate`
-Body: `CreateRunGroupBody` without `requestId`. Pure computation (EN §16.3), no writes. Response `{ estimate: CostEstimate; warnings: string[] }` (e.g. "replicas below 3 make bands unreliable"). Used by the replica slider (debounced 300 ms).
+Body: `CreateRunGroupBody` without `requestId`, **or** the no-world form `{ agents: int (≥ 20, ≤ MAX_AGENTS), replicas?, schedule?, maxActivePerRound?, reportTemplate? }` for the wizard before a world exists (addendum G8; `estimateRunGroupForSize`, pure math). Pure computation (EN §16.3), no writes. Response `{ estimate: CostEstimate; warnings: string[] }` (e.g. "replicas below 3 make bands unreliable"). An estimate above the group cap is a warning here and a 422 in R14 (PD-26). Used by the replica slider (debounced 300 ms).
 
 ### R16 `GET /api/run-groups/:id`
-Response `{ runGroup: RunGroupDto; runs: RunSummaryDto[]; events: RunEventDto[]; aggregate: GroupAggregate | null; reports: ReportSummaryDto[] }`. `RunSummaryDto = { id, replicaIndex, seed, status, partialReason, currentRound, totalRounds, progress: RunProgress, costUsd }`. For a running group `aggregate` is computed on read from settled rounds of all replicas (EN §15) and cached for 2 s; for a terminal group it is the stored `run_groups.aggregate`. `ETag` supported.
+Response `{ runGroup: RunGroupDto; runs: RunSummaryDto[]; events: RunEventDto[]; aggregate: GroupAggregate | null; reports: ReportSummaryDto[]; rounds: { round; startMinute; hours }[]; segments: { id; name; colorSlot }[] }`. `rounds` is the schedule expanded into round windows (`expandSchedule`); `segments` are the world's segments with colour slots 1–8 by descending share, so colours match across the run and report pages. `RunSummaryDto = { id, replicaIndex, seed, status, partialReason, currentRound, totalRounds, progress: RunProgress, costUsd }`. For a running group `aggregate` is computed on read from settled rounds of all replicas (EN §15; no cache: the ETag is computed first and unchanged polls end at 304, PD-17); for a terminal group it is the stored `run_groups.aggregate`. `ETag` supported.
 
 ### R17 `POST /api/run-groups/:id/cancel`
 Optimistic cancel: in one transaction sets `cancel_requested = true` on every `queued`/`running` run and marks each of them `cancelled` at once (then `recomputeGroupStatus`); emits `run/cancel.requested { runId, runGroupId }` for each dispatched run (event id `run-cancel:<runId>`) so Inngest `cancelOn` stops scheduling further steps. A step already in flight finishes harmlessly and every step also checks the flag at its boundary (§6.2); replicas keep their partial data. Response 200 `{ runGroup: { id, status }, cancelled: number }`. Idempotent.
@@ -317,18 +318,21 @@ Response:
 Response `{ rounds: { round; simStartMinute; simLabel; hours; status; activeCount; llmCalls; costUsd; metrics: RoundMetrics | null }[]; narratives: NarrativeDto[] }`. `segments=0` strips `metrics.bySegment` to shrink the payload.
 
 ### R21 `GET /api/runs/:id/posts?round&platform&segment&community&threadId&afterSeq&cursor&limit&order`
-- Browser mode (default): filters combine with AND; order `seq desc` (or `asc`); cursor pagination; `round=0` returns the world's seed posts.
+- Browser mode (default): filters combine with AND; order `seq desc` (or `asc`); cursor pagination; `round=0` returns the replica's own seed posts (the per-run copies made at run init, DM §4.13).
 - Live mode: `afterSeq=n` returns posts with `seq > n` ascending (≤ 100) — the "↑ 12 new posts" pill.
 - Thread mode: `threadId=<rootPostId>` returns the root followed by every reply in `seq asc`.
 
 ```ts
-PostDto = { id; seq; round; simMinute; simLabel; platform; kind; communitySlug: string | null;
+PostDto = { id; seq; round; simMinute; simLabel; platform; kind; communitySlug: string | null; title?: string;   // forum thread roots only (addendum G12)
   author: { agentId: string; name: string; handle: string; segmentId: string | null; actorRole: string | null; influenceTier: string } | { label: string };
   parentPostId: string | null; rootPostId: string | null; quotedPostId: string | null;
   quoted: { id; seq; handle; excerpt } | null;             // ≤ 140 chars of the quoted/reposted post
   content; sentiment; topics: string[]; mentionsSubject: boolean; brandMentions: string[];
   counts: { likes; replies; reposts; quotes; exposures }; engagement: number; runEventId: string | null }
 ```
+
+### R33 ✚ `GET /api/runs/:id/agent-states?round=final|<n>&cursor&limit`
+Response `Page<{ agentId; segmentId; awareness; sentiment; intent; stanceText }>` ordered by agent index (cursor on `[index, agentId]`). `final` is the replica's newest settled round; a number selects that round (0 = baseline). 400 for any other `round`. Addendum G11.
 
 ### R22 `POST /api/reports`
 ```ts
@@ -342,10 +346,10 @@ CreateReportBody = z.object({
 Guards: all groups in one scenario (`VALIDATION`), each `completed` or `completed_partial` with ≥ 1 usable replica (`CONFLICT`, `reason: "group_not_finished"`); `calibration_review` → `VALIDATION` (`reason: "template_not_available"`, Later); `price_sensitivity` needs a completed PSM or Gabor-Granger panel on the baseline group (`CONFLICT`, `reason: "panel_required"`). Side effects: `reports` row (`queued`, sections pre-created with `status: "pending"` from the template, EN §17.2), emits `report/generate.requested { reportId }` (event id `report:<reportId>:1`). Response 201 `{ report: ReportSummaryDto }` (`{ id, template, status, title, runGroupIds, createdAt }`).
 
 ### R23 `GET /api/reports/:id`
-Response `{ report: ReportDto; series: EvidenceSeries }` where `ReportDto = { id, scenarioId, runGroupIds, template, status, title, verdict, bottomLine, sections: ReportSection[], predictions: Prediction[], audit: ReportAudit | null, isMock, costUsd, error, createdAt, completedAt }` (EN §17) and `series` is the subset of evidence-pack metric series referenced by the sections' `ChartSpec`s, so the client renders every chart without another request. The full evidence pack is not returned. Sections appear as they finish (poll while `generating`).
+Response `{ report: ReportDto; series: ChartSources; citedPosts: CitedPostDto[]; segments: { id; name; colorSlot }[] }` where `ReportDto = { id, scenarioId, runGroupIds, template, status, title, verdict, bottomLine, sections: ReportSection[], predictions: Prediction[], audit: ReportAudit | null, isMock, costUsd, error, createdAt, completedAt }` (EN §17). `series` carries **every** table a `ChartSpec` may reference, built from the evidence pack with the engine's `buildChartTables` (addendum G14), in the shape of `ChartSourcesDto` (`features/reports/chart-sources.ts`): `series` (the pack's metric series by full key), `lifts` (the pack's lift rows), `hist` (`hist:<letter>:<scale>` to per-round five-bin distribution rows), `sov` (`sov:<letter>` to `{ subject, shares }`), `psm` and `gg` (keyed `psm:<panel ref>` and `psm:<panel ref>:<curve>`, `gg:<panel ref>` and `gg:<panel ref>:demand|revenue`), so a report renders with no further request. `citedPosts` holds every post referenced by a section's `evidence` as a `PostDto` plus `runId` and `replicaIndex` (addendum G2); `segments` are the baseline world's segments with colour slots. The full evidence pack and the cached Markdown are not returned. Sections appear as they finish (poll while `generating`).
 
 ### R24 `GET /api/reports/:id/export?format=md|csv&table=<id>`
-200 `text/markdown; charset=utf-8`, `content-disposition: attachment; filename="<question-slug-48>-<report-id-8>.md"`. Body format: EN §17.9. `format=csv&table=<id>` returns `text/csv; charset=utf-8` (RFC 4180, header row, UTF-8 BOM for spreadsheet apps) for `table` ∈ `predictions`, `segments` (segment × variant finals with bands), `lifts`, `risks`, `recommendations`, `panel-summary:<interviewId>`, `panel-responses:<interviewId>` (one row per agent × question with text and mapped value); unknown table → `VALIDATION`. Any other `format` → `VALIDATION`; report `queued`/`generating` → `CONFLICT`. The rendered Markdown is cached in `reports.markdown`.
+200 `text/markdown; charset=utf-8`, `content-disposition: attachment; filename="<question-slug-48>-<report-id-8>.md"`. Body format: EN §17.9. `format=csv&table=<id>` returns `text/csv; charset=utf-8` (RFC 4180, header row, UTF-8 BOM for spreadsheet apps, raw numbers; text cells that start with `= + - @` TAB or CR get a leading apostrophe unless they are signed numbers, the same guard as the browser export in `components/shared/table-format.ts`) for `table` ∈ `predictions`, `segments` (segment × variant finals with bands), `lifts`, `risks`, `recommendations`, `panel-summary:<interviewId>`, `panel-responses:<interviewId>` (one row per agent × question with text and mapped value); unknown table → `VALIDATION`. Any other `format` → `VALIDATION`; report `queued`/`generating` → `CONFLICT`. The rendered Markdown is cached in `reports.markdown`.
 
 ### R25 ✚ `POST /api/reports/:id/retry`
 Body `{ sectionIds?: string[] }`. `partial` report: retries the failed (or listed) sections, keeping finished ones (FR-RPT-13). `failed` report: regenerates from the evidence pack. Emits `report/generate.requested { reportId, sectionIds }` (event id `report:<reportId>:<attempt>`). Response 202 `{ report: ReportSummaryDto }`; `CONFLICT` while `generating`.
@@ -364,7 +368,7 @@ CreatePanelBody = z.object({
   questions: z.array(PanelQuestionSchema).min(1).max(20)   // EN §18.2
 })
 ```
-Agents are resolved deterministically (quota/random draws use the run seed, EN §18.3); named actors are excluded unless listed explicitly. Side effects: `interviews` row (`kind = panel`, `queued`, `agent_ids` resolved), emits `interview/panel.requested { interviewId }` (event id `panel:<interviewId>:1`). Response 201 `{ interview: InterviewSummaryDto; estimate: { calls: number; usd: number } }`.
+`dryRun?: boolean`: with `true` the command validates, resolves the selection and returns `200 { estimate: { calls, usd } }` only, creating nothing (addendum G4; `estimatePanelCost`). Agents are resolved deterministically (quota/random draws use the run seed, EN §18.3; the command takes `nextPanelOrdinal` then calls `resolvePanelAgents({ runId, selection, ordinal })`, stores `seed_ordinal` with the row and retries when two panels race for the same ordinal on `interviews_panel_ordinal_uq`); named actors are excluded unless listed explicitly. The wire `quota.perSegment` map is applied on top of the engine's uniform quota (the first N agents of each segment's seeded draw), and such a panel stores its resolved agents as an `agents` selection. Side effects: `interviews` row (`kind = panel`, `queued`, `agent_ids` resolved), emits `interview/panel.requested { interviewId }` (event id `panel:<interviewId>:1`). Response 201 `{ interview: InterviewSummaryDto; estimate: { calls: number; usd: number } }`.
 
 ### R28 `GET /api/interviews/:id?include=answers`
 Response `{ interview: InterviewDto }`: chat → `{ kind: "chat", agent: AgentSummaryDto, transcript: ChatTurn[], status }`; panel → `{ kind: "panel", panel: PanelDefinition, progress: { answered, total }, results: PanelResults | null, status }` plus `answers` (all `PanelAnswerRecord`s) only when `include=answers` (CSV export, FR-EXP-03).
@@ -389,11 +393,11 @@ ChatTurnBody = z.object({
 })
 ```
 Before streaming (JSON envelope errors): `VALIDATION`; `NOT_FOUND`; `CONFLICT` (`reason: "run_not_started"` when `current_round = 0`, or `interview_mismatch` when `interviewId` belongs to another agent/run); `LIMIT_EXCEEDED` (40 user turns); `UPSTREAM_AI` 503 (`provider_not_configured`).
-Response 200: `content-type: text/event-stream`, headers set by the SDK helper plus `x-pws-interview-id: <uuid>`. The body is the standard UI-message part sequence (`start`, `start-step`, `text-start`, `text-delta`…, `text-end`, `finish-step`, `finish`, then `[DONE]`). Mid-stream provider failure → an `error` part with a generic `errorText` ("The agent could not answer. Try again."); the transcript stores the user turn and an agent turn with `text: ""` and an error marker.
+Response 200: `content-type: text/event-stream`, headers set by the SDK helper plus `x-pws-interview-id: <uuid>` (the id returned by the engine's `answerInterview`). The body is the UI-message part sequence the engine's chat streamer writes (`text-start`, `text-delta`…, `text-end`, then `[DONE]`; no `start`/`finish` envelope parts). The route passes `request.signal` to the engine, so a closed connection aborts the model call; a mid-stream failure is an `error` part with the generic `CHAT_ERROR_TEXT`. Mid-stream provider failure → an `error` part with a generic `errorText` ("The agent could not answer. Try again."); the transcript stores the user turn and an agent turn with `text: ""` and an error marker.
 Side effects: the user turn is appended before the model call; the agent turn (full text) is appended in the stream's `onEnd` callback together with its `llm_calls` row (`purpose = interview_chat`, `step_id = "route:/api/interviews"`). Prompt assembly: EN §18.1. `maxDuration = 300`; `maxOutputTokens = 800`. Interviews (chat and panel) are read-only with respect to the simulation: they read the persona, the final `agent_states` row and memory, and never write `agent_states`, `posts` or other run tables. The UI lives at `/runs/[groupId]/interview`.
 
 ### 4.2 R30 `GET /api/health`
-No access gate, no paid model call, no cache. Checks run in parallel with a 2 s timeout each.
+No access gate, no paid model call, no cache. `?include=spend` adds `spend: { todayUsd, monthUsd, totalUsd }` (UTC day and month, summed from `llm_calls`, addendum G1) for callers with access. Checks run in parallel with a 2 s timeout each.
 ```ts
 HealthReport = {
   status: "ok" | "degraded" | "down";        // worst of the components below
@@ -530,18 +534,20 @@ Implements the same `JobDriver` interface: `enqueue(event)` appends to an in-pro
 | Chat | **Route handler** R26 | SSE streaming through the AI SDK UI message stream |
 | Inngest, health, export, access | **Route handlers** | Called by machines, crawlers or downloads, not forms |
 
+Every action re-checks the access cookie through `runAction` when `ACCESS_CODE` is set (UNAUTHORIZED envelope otherwise), because a server action is a POST endpoint outside the `/api/*` gate.
+
 Both mechanisms call the same **commands** (`features/<area>/commands.ts`, server-only): Zod parse → guards → repository writes → job event → `JobDriver.enqueue`. So the HTTP API stays complete for scripts and tests, and behaviour never diverges. Actions return `ApiResult<T>` (same envelope) and call `revalidatePath()` for the affected route.
 
 ### 7.2 Action list (signatures)
 | Feature module | Actions |
 |---|---|
-| `features/scenarios` | `createScenarioAction(input: CreateScenarioBody): Promise<ApiResult<{ scenario: ScenarioDto }>>` · `updateScenarioAction(id: string, patch: UpdateScenarioBody)` · `deleteScenarioAction(id: string)` · `loadExamplesAction(): Promise<ApiResult<{ scenarioIds: string[]; created: number }>>` (idempotent by `example_key`) · `tryExampleAction(exampleKey: ExampleKey, opts: { confirmLiveCost?: boolean })` (builds the example world and creates its run groups; with a live provider requires `confirmLiveCost`) · `resetExampleAction(exampleKey: ExampleKey)` |
+| `features/scenarios` | `createScenarioAction(input: CreateScenarioBody): Promise<ApiResult<{ scenario: ScenarioDto }>>` · `updateScenarioAction(id: string, patch: UpdateScenarioBody)` · `deleteScenarioAction(id: string)` · `loadExamplesAction(): Promise<ApiResult<{ scenarioIds: string[]; created: number }>>` (idempotent by `example_key`) · `tryExampleAction(exampleKey: ExampleKey, opts: { confirmLiveCost?: boolean })` (composed in `app/actions/examples.ts` + `app/actions/example-pipeline.ts`: loads the example, extracts, builds a `quick` world and creates one `quick` run group per variant via `exampleRunGroups`; each stage is skipped when done, and the result's `stage` (`extracting` \| `building_world` \| `running`) names how far a slow live pipeline got within the 240 s wait, so calling again resumes; with a live provider requires `confirmLiveCost`) · `resetExampleAction(exampleKey: ExampleKey)` |
 | `features/seeds` | `addTextSeedAction(scenarioId: string, input: { text: string; title?: string })` · `addUrlSeedAction(scenarioId: string, input: { url: string })` · `deleteSeedAction(seedId: string)` (files go through R6) |
 | `features/knowledge` | `startExtractionAction(scenarioId: string): Promise<ApiResult<{ alreadyRunning: boolean }>>` |
 | `features/worlds` | `createWorldAction(scenarioId: string, input: CreateWorldBody)` · `updateWorldSpecAction(worldId: string, spec: PopulationSpec)` · `rebuildWorldAction(worldId: string)` |
-| `features/runs` | `createRunGroupAction(input: CreateRunGroupBody)` · `estimateRunGroupAction(input)` · `cancelRunGroupAction(runGroupId: string)` · `resumeRunGroupAction(runGroupId: string)` · `draftVariantAction(runGroupId: string): Promise<ApiResult<{ draft: CreateRunGroupBody }>>` (no write; clones config and events with an empty label, FR-EVT-05) |
+| `features/runs` | `createRunGroupAction(input: CreateRunGroupBody)` · `estimateRunGroupAction(input: CreateRunGroupBody-without-requestId \| { agents, replicas?, schedule? })` · `cancelRunGroupAction(runGroupId: string)` · `resumeRunGroupAction(runGroupId: string)` · `draftVariantAction(runGroupId: string): Promise<ApiResult<{ draft: CreateRunGroupBody }>>` (no write; clones config and events with an empty label, FR-EVT-05) |
 | `features/reports` | `createReportAction(input: CreateReportBody)` · `retryReportAction(reportId: string, sectionIds?: string[])` |
-| `features/interviews` | `createPanelAction(input: CreatePanelBody)` · `retryPanelAction(interviewId: string)` (chat uses R26 directly) |
+| `features/interviews` | `createPanelAction(input: CreatePanelBody)` (`dryRun: true` returns `{ estimate }` only) · `retryPanelAction(interviewId: string)` (chat uses R26 directly) |
 
 ---
 
@@ -567,7 +573,7 @@ Static headers are set for every route in `next.config.ts` `headers()` (`source:
 
 | Header | Value |
 |---|---|
-| `Content-Security-Policy` | `default-src 'self'; script-src 'self' 'unsafe-inline'` (plus `'unsafe-eval'` in development only); `style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'` — fonts are self-hosted by `next/font`, charts render client-side, so no third-party origins are needed. A nonce-based policy via `proxy.ts` is a Later hardening |
+| `Content-Security-Policy` | Set per request by `proxy.ts` on document responses: `default-src 'self'; script-src 'self' 'nonce-…' 'strict-dynamic'` (plus `'unsafe-eval'` in development only); `style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests` (HTTPS requests only, PD-12). The root layout reads `x-nonce`. Fonts are self-hosted by `next/font`; no third-party origins |
 | `X-Content-Type-Options` | `nosniff` |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` |
 | `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), browsing-topics=()` |
@@ -594,3 +600,27 @@ This file is authoritative for the wire format; the classes keep their names and
 | `UpstreamAiError` | `UPSTREAM_AI` · 503 / 502 | `provider_unavailable` / `output_invalid` |
 | `JobEnqueueError` | `INTERNAL` · 503 | `job_enqueue_failed` (the new rows are marked failed; retry the action or Resume) |
 | `InternalError` | `INTERNAL` · 500 | — |
+
+---
+
+## 10. Phase 3 implementation decisions (T3.1–T3.3)
+
+These refine the contract above; the plan numbers are kept for traceability.
+
+| PD | Decision |
+|---|---|
+| 6 | A value below a minimum is 400 (Zod); above a domain cap it is 422 `LIMIT_EXCEEDED` with `details.limit`. Custom schedules over 30 rounds or 48 hours per round are 422 (`MAX_ROUNDS`, `MAX_ROUND_HOURS`) and are checked before the engine's own 400 schedule validation. |
+| 8 | ETag version: `progress.version` where it exists (R16: sum over replicas, R19), else an FNV-1a hash of the payload (R3, R11, R23, R28). |
+| 10 | With the gate on, anonymous callers of R30 see `{ status, access, time }` only. |
+| 16 | Event-id attempts count earlier `<aggregate>.status` job events: `to: queued` for worlds, `reason: "retry"` for reports and panels; the first request is attempt 1. |
+| 17 | R16 has no 2 s aggregate cache (CONVENTIONS forbids module-level caches); the ETag is computed before the aggregate, so unchanged polls end at 304. |
+| 19 | R10 segment-source overrides are written to `scenarios.settings` (the build job reads them). |
+| 20 | Template default events that do not fit the schedule or world are dropped with a warning; user events outside the schedule are 400 `event_outside_schedule`. |
+| 22 | A failed `run/cancel.requested` signal is logged, not fatal: the database flag already stops every step. |
+| 23–24 | CSV filenames `<question-slug-48>-<id-8>-<table-slug>.csv`; text cells starting with `= + - @` TAB CR get a leading apostrophe unless they are signed numbers; numbers are untouched. |
+| 25 | PATCH settings merge top-level keys. |
+| 26 | R15 reports an over-cap estimate as a warning; R14 refuses it (422). |
+| 27 | Reports and panels refuse an estimate above `MAX_REPLICA_COST_USD`. |
+| T3.3-1 | R21 `round=0` and thread mode read the replica's own posts (per-run seed copies exist from run init); a replica that has not initialised yet has none. |
+| T3.3-2 | Report retry (R25): `partial` goes to `generating` at once (the failed or listed sections reset to `pending`), `failed` goes to `queued`, both before the event is sent; the evidence-pack step's own transition is then a no-op. Panel retry (R29) moves `failed` to `queued` before sending. |
+| T3.3-3 | The R26 pre-stream checks (agent, replica, `run_not_started`, `interview_mismatch`, 40-turn cap with `limit: "MAX_CHAT_TURNS"`) run in the command; the engine repeats the cap atomically (`limit: "chat_user_turns"`). |
