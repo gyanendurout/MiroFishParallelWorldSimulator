@@ -1,11 +1,11 @@
-import { and, asc, eq, gt, inArray, isNull, or, type SQL } from "drizzle-orm";
+import { and, asc, eq, gt, ilike, inArray, isNotNull, isNull, or, type SQL } from "drizzle-orm";
 
 import {
   AgentAttributesSchema,
   AgentBaselineSchema,
   PersonaProfileSchema,
 } from "@/lib/engine/schemas/agent";
-import type { ActivityTier } from "@/lib/engine/schemas/enums";
+import { ACTIVITY_TIERS, type ActivityTier, type InfluenceTier } from "@/lib/engine/schemas/enums";
 
 import type { Database } from "../client";
 import { agentFollows, agents, communities } from "../schema";
@@ -92,6 +92,58 @@ export async function listAgents(
 export async function getAgent(db: Database, id: string): Promise<AgentRecord | null> {
   const [row] = await db.select().from(agents).where(eq(agents.id, id));
   return row ?? null;
+}
+
+const escapeLike = (text: string): string => text.replace(/[\\%_]/g, (char) => `\\${char}`);
+
+export interface AgentPageFilter {
+  /** Keyset: index of the last row of the previous page. */
+  readonly afterIndex?: number;
+  readonly limit: number;
+  readonly segment?: string;
+  /** Matches the activity tier or the influence tier. */
+  readonly tier?: string;
+  /** Case-insensitive substring of the name or the handle. */
+  readonly q?: string;
+}
+
+function tierCondition(tier: string | undefined): SQL | undefined {
+  if (tier === undefined) return undefined;
+  return (ACTIVITY_TIERS as readonly string[]).includes(tier)
+    ? eq(agents.activityTier, tier as ActivityTier)
+    : eq(agents.influenceTier, tier as InfluenceTier);
+}
+
+/** R11 agents page: ordered by index (unique per world), `limit + 1` rows so the caller sees whether more exist. */
+export async function pageAgents(
+  db: Database,
+  worldId: string,
+  filter: AgentPageFilter,
+): Promise<AgentRecord[]> {
+  const like = filter.q ? `%${escapeLike(filter.q)}%` : undefined;
+  return db
+    .select()
+    .from(agents)
+    .where(
+      and(
+        eq(agents.worldId, worldId),
+        filter.afterIndex === undefined ? undefined : gt(agents.index, filter.afterIndex),
+        filter.segment ? eq(agents.segmentId, filter.segment) : undefined,
+        tierCondition(filter.tier),
+        like ? or(ilike(agents.name, like), ilike(agents.handle, like)) : undefined,
+      ),
+    )
+    .orderBy(asc(agents.index))
+    .limit(filter.limit + 1);
+}
+
+/** Named actors (actor_role set): the only valid event authors (API.md R14). */
+export async function listActorAgents(db: Database, worldId: string): Promise<AgentRecord[]> {
+  return db
+    .select()
+    .from(agents)
+    .where(and(eq(agents.worldId, worldId), isNotNull(agents.actorRole)))
+    .orderBy(asc(agents.index));
 }
 
 export async function getAgentsByIds(db: Database, ids: readonly string[]): Promise<AgentRecord[]> {

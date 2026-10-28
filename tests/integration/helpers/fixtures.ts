@@ -1,6 +1,8 @@
 // tests/integration/helpers/fixtures.ts — fixtures built through the real routes (mock provider)
 import { POST as extract } from "@/app/api/scenarios/[id]/extract/route";
 import { POST as addSeeds } from "@/app/api/scenarios/[id]/seeds/route";
+import { POST as createRunGroupRoute } from "@/app/api/run-groups/route";
+import { POST as createWorldRoute } from "@/app/api/scenarios/[id]/worlds/route";
 import { POST as createScenarioRoute } from "@/app/api/scenarios/route";
 import { getDb } from "@/lib/db/client";
 import { buildEngineContext } from "@/lib/engine/context";
@@ -12,7 +14,7 @@ import {
 } from "@/lib/engine/knowledge/extract";
 import { fixedClock } from "@/lib/utils/clock";
 
-import { holdJobs } from "./api-db";
+import { drainJobs, holdJobs } from "./api-db";
 import { call, dataOf } from "./route";
 
 export const QUESTION =
@@ -63,4 +65,40 @@ export async function readyScenario(): Promise<string> {
   held.mockRestore();
   await runExtraction(id);
   return id;
+}
+
+/** Ready world plus a 1-replica, 2-round group run to completion (auto-report on, so one report exists). */
+export async function finishedRunGroup(): Promise<{
+  readonly scenarioId: string;
+  readonly worldId: string;
+  readonly runGroupId: string;
+  readonly runId: string;
+}> {
+  const { scenarioId, worldId } = await readyWorld();
+  const created = dataOf<{ runGroup: { id: string }; runs: { id: string }[] }>(
+    await call(createRunGroupRoute, "/api/run-groups", { json: { worldId, ...TINY_RUN } }),
+    201,
+  );
+  await drainJobs();
+  return { scenarioId, worldId, runGroupId: created.runGroup.id, runId: created.runs[0]?.id ?? "" };
+}
+
+export const TINY_RUN = {
+  variant: { label: "$219", variables: { price: 219 } },
+  config: { schedule: { kind: "custom", hours: [12, 12] }, replicas: 1, maxActivePerRound: 5 },
+  events: [],
+} as const;
+
+/** Ready scenario plus a world of 20 agents (seed 7) built by the mock provider through the build job. */
+export async function readyWorld(
+  json: Record<string, unknown> = {},
+): Promise<{ readonly scenarioId: string; readonly worldId: string }> {
+  const scenarioId = await readyScenario();
+  const res = await call(createWorldRoute, "", {
+    params: { id: scenarioId },
+    json: { size: 20, seed: 7, ...json },
+  });
+  const worldId = dataOf<{ world: { id: string } }>(res, 201).world.id;
+  await drainJobs();
+  return { scenarioId, worldId };
 }

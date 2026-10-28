@@ -213,3 +213,14 @@ export function healthFailure(report: HealthReport): HealthFailure | null {
   }
   return null;
 }
+
+export type SpendSummary = {
+  readonly todayUsd: number;
+  readonly monthUsd: number;
+  readonly totalUsd: number;
+};
+
+/** Addendum G1: the masthead cost badge, summed from the ledger (`llm_calls`). */
+export async function getSpendSummary(now: Date = new Date()): Promise<SpendSummary> {
+  return (await getRepositories()).llmCalls.spendSummary(now);
+}

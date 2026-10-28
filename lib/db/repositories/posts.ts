@@ -21,6 +21,7 @@ import { newId } from "@/lib/utils/ids";
 
 import type { Database } from "../client";
 import { exposures, postKind, posts, reactions, runs } from "../schema";
+import { getAgentsByIds, type AgentRecord } from "./agents";
 import { chunk, excludedSet } from "./helpers";
 
 export type PostRecord = typeof posts.$inferSelect;
@@ -351,4 +352,67 @@ export async function setHotScores(
     update posts p set hot_score = s.hot_score
     from jsonb_to_recordset(${pairs}::jsonb) as s(id uuid, hot_score float8)
     where p.id = s.id and p.run_id = ${runId}`);
+}
+
+export interface PostAuthorRef {
+  readonly id: string;
+  readonly name: string;
+  readonly handle: string;
+  readonly segmentId: string | null;
+  readonly actorRole: AgentRecord["actorRole"];
+  readonly influenceTier: AgentRecord["influenceTier"];
+}
+/** A post with its author and the post it quotes or reposts (API R21). */
+export type PostView = PostRecord & {
+  readonly author: PostAuthorRef | null;
+  readonly quoted: {
+    readonly id: string;
+    readonly seq: number;
+    readonly content: string;
+    readonly handle: string | null;
+  } | null;
+};
+
+const uniqueIds = (ids: readonly (string | null)[]): string[] => [
+  ...new Set(ids.filter((id): id is string => id !== null)),
+];
+
+/** Adds authors and quoted posts to `rows` in two lookups (no N+1); order is kept. */
+export async function attachPostViews(
+  db: Database,
+  rows: readonly PostRecord[],
+): Promise<PostView[]> {
+  const quotedPosts = await getPostsByIds(db, uniqueIds(rows.map((row) => row.quotedPostId)));
+  const quotedById = new Map(quotedPosts.map((post) => [post.id, post]));
+  const authorIds = uniqueIds([
+    ...rows.map((row) => row.authorAgentId),
+    ...quotedPosts.map((post) => post.authorAgentId),
+  ]);
+  const authors = new Map((await getAgentsByIds(db, authorIds)).map((agent) => [agent.id, agent]));
+  return rows.map((row) => {
+    const author = row.authorAgentId ? authors.get(row.authorAgentId) : undefined;
+    const quote = row.quotedPostId ? quotedById.get(row.quotedPostId) : undefined;
+    const quoteAuthor = quote?.authorAgentId ? authors.get(quote.authorAgentId) : undefined;
+    return {
+      ...row,
+      author: author
+        ? {
+            id: author.id,
+            name: author.name,
+            handle: author.handle,
+            segmentId: author.segmentId,
+            actorRole: author.actorRole,
+            influenceTier: author.influenceTier,
+          }
+        : null,
+      quoted: quote
+        ? {
+            id: quote.id,
+            seq: quote.seq,
+            content: quote.content,
+            handle: quoteAuthor?.handle ?? null,
+          }
+        : null,
+    };
+  });
 }

@@ -18,3 +18,8 @@ export function isDevelopment(): boolean {
 export function vercelEnv(): string | undefined {
   return process.env.VERCEL_ENV?.trim() || undefined;
 }
+
+/** True in the Node.js server runtime (NEXT_RUNTIME is "nodejs" there, "edge" in middleware-like runtimes). */
+export function isNodeRuntime(): boolean {
+  return process.env.NEXT_RUNTIME === "nodejs";
+}

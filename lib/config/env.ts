@@ -193,6 +193,11 @@ function vercelProblems(raw: RawEnv, driver: DatabaseDriver, provider: AiProvide
       "JOB_DRIVER: inline on Vercel requires AI_PROVIDER=mock; use JOB_DRIVER=inngest with a live provider",
     );
   }
+  if (raw.JOB_DRIVER === "inngest") {
+    for (const name of ["INNGEST_EVENT_KEY", "INNGEST_SIGNING_KEY"] as const) {
+      if (!raw[name]) problems.push(`${name}: required with JOB_DRIVER=inngest on Vercel`);
+    }
+  }
   return problems;
 }
 

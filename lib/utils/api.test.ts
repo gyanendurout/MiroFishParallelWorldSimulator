@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { clearEnvCache } from "@/lib/config/env";
+
+import { signAccessToken } from "./access-token";
 import { ok, parseJsonBytes, parseWith, readBodyCapped, runAction, toApiError } from "./api";
 import { ConflictError, NotFoundError, ValidationError } from "./errors";
 
@@ -11,7 +14,20 @@ function captureStderr(): () => Record<string, unknown>[] {
     stderr.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>);
 }
 
-afterEach(() => vi.restoreAllMocks());
+const cookieJar = vi.hoisted(() => ({ value: undefined as string | undefined }));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    get: (name: string) =>
+      name === "pws_access" && cookieJar.value ? { value: cookieJar.value } : undefined,
+  }),
+}));
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  clearEnvCache();
+  cookieJar.value = undefined;
+});
 
 describe("ok", () => {
   it("wraps data in the success envelope", () => {
@@ -91,6 +107,29 @@ describe("runAction", () => {
     expect(stderr()).toEqual([
       expect.objectContaining({ level: "error", msg: "action.error", code: "INTERNAL" }),
     ]);
+  });
+});
+
+describe("runAction access re-check (ARCHITECTURE section 10.5)", () => {
+  const CODE = "a-long-enough-access-code";
+
+  it("runs without a cookie while no ACCESS_CODE is set", async () => {
+    await expect(runAction(async () => 1)).resolves.toEqual({ ok: true, data: 1 });
+  });
+
+  it("answers UNAUTHORIZED without a valid cookie and runs with one", async () => {
+    vi.stubEnv("ACCESS_CODE", CODE);
+    clearEnvCache();
+    const work = vi.fn(async () => 2);
+    await expect(runAction(work)).resolves.toMatchObject({
+      ok: false,
+      error: { code: "UNAUTHORIZED" },
+    });
+    cookieJar.value = "forged";
+    await expect(runAction(work)).resolves.toMatchObject({ ok: false });
+    expect(work).not.toHaveBeenCalled();
+    cookieJar.value = await signAccessToken(CODE);
+    await expect(runAction(work)).resolves.toEqual({ ok: true, data: 2 });
   });
 });
 

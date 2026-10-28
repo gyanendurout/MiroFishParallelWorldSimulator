@@ -76,6 +76,12 @@ export async function getWorld(db: Database, id: string): Promise<WorldRecord | 
   return row ? toWorld(row) : null;
 }
 
+/** The world row locked for the rest of the transaction (R12/R13 serialise with run-group creation). */
+export async function lockWorld(db: Database, id: string): Promise<WorldRecord | null> {
+  const [row] = await db.select().from(worlds).where(eq(worlds.id, id)).for("update");
+  return row ? toWorld(row) : null;
+}
+
 export async function findWorldByRequestId(
   db: Database,
   requestId: string,

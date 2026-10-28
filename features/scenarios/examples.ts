@@ -1,14 +1,18 @@
 import "server-only";
 
 import { getEnv } from "@/lib/config/env";
-import { getRepositories, type ScenarioRecord } from "@/lib/db/repositories";
+import {
+  getRepositories,
+  requireRow,
+  type Repositories,
+  type ScenarioRecord,
+} from "@/lib/db/repositories";
 import { prepareSeed, type PreparedSeed } from "@/lib/engine";
 import type { ExampleScenario, ScenarioSettings } from "@/lib/engine/schemas";
 import { EXAMPLES, exampleByKey, RUN_PRESETS } from "@/lib/templates";
-import { ValidationError } from "@/lib/utils/errors";
+import { InvalidStateError, ValidationError } from "@/lib/utils/errors";
 import { cyrb128 } from "@/lib/utils/rng";
 
-import { deleteScenario } from "./commands";
 import { SCENARIO_SEED_LIMIT } from "./schemas";
 
 /**
@@ -20,8 +24,8 @@ import { SCENARIO_SEED_LIMIT } from "./schemas";
 export type LoadedExample = { readonly scenario: ScenarioRecord; readonly created: boolean };
 export type TryExampleResult = {
   readonly scenarioId: string;
-  /** How far tryExample got; world build and run groups follow once T3.3 lands. */
-  readonly stage: "extracting" | "ready";
+  /** How far the example got: tryExample stops at extracting/ready; the composed action continues to the world and the run groups. */
+  readonly stage: "extracting" | "ready" | "building_world" | "running";
 };
 
 /** A fixed scenario seed per example, so every installation simulates the same example worlds (FR-EX-04). */
@@ -46,24 +50,29 @@ function exampleSettings(def: ExampleScenario): ScenarioSettings {
   };
 }
 
+/** Inside the caller's transaction, so a reset can delete and insert as one unit. */
 async function insertExample(
+  tx: Repositories,
   def: ExampleScenario,
   seeds: readonly PreparedSeed[],
 ): Promise<ScenarioRecord> {
-  return (await getRepositories()).transaction(async (tx) => {
-    const scenario = await tx.scenarios.insert({
-      title: def.title,
-      question: def.question,
-      template: def.template,
-      subjectHint: def.subject.name,
-      seed: exampleSeed(def.key),
-      exampleKey: def.key,
-      settings: exampleSettings(def),
-    });
-    for (const seed of seeds) await tx.seeds.insert({ scenarioId: scenario.id, ...seed });
-    return scenario;
+  const scenario = await tx.scenarios.insert({
+    title: def.title,
+    question: def.question,
+    template: def.template,
+    subjectHint: def.subject.name,
+    seed: exampleSeed(def.key),
+    exampleKey: def.key,
+    settings: exampleSettings(def),
   });
+  for (const seed of seeds) await tx.seeds.insert({ scenarioId: scenario.id, ...seed });
+  return scenario;
 }
+
+const prepareExampleSeeds = (def: ExampleScenario): Promise<PreparedSeed[]> =>
+  Promise.all(
+    def.seeds.map((seed) => prepareSeed({ kind: "text", text: seed.text, title: seed.title })),
+  );
 
 /** FR-EX-05: idempotent by example key; a load that loses the unique-key race returns the winner. */
 export async function loadExample(key: string): Promise<LoadedExample> {
@@ -71,11 +80,12 @@ export async function loadExample(key: string): Promise<LoadedExample> {
   const repos = await getRepositories();
   const existing = await repos.scenarios.findByExampleKey(def.key);
   if (existing) return { scenario: existing, created: false };
-  const seeds = await Promise.all(
-    def.seeds.map((seed) => prepareSeed({ kind: "text", text: seed.text, title: seed.title })),
-  );
+  const seeds = await prepareExampleSeeds(def);
   try {
-    return { scenario: await insertExample(def, seeds), created: true };
+    return {
+      scenario: await repos.transaction((tx) => insertExample(tx, def, seeds)),
+      created: true,
+    };
   } catch (error) {
     const winner = await repos.scenarios.findByExampleKey(def.key);
     if (winner) return { scenario: winner, created: false };
@@ -117,12 +127,29 @@ export async function tryExample(
   return { scenarioId: scenario.id, stage: "extracting" };
 }
 
-/** Reset = delete (R5, with its jobs_active check) followed by a fresh load. */
+/**
+ * Reset = delete (with R5's jobs_active refusal) and a fresh load in ONE transaction: a failure leaves the existing
+ * example untouched, and two resets cannot interleave. The seeds are prepared before the transaction opens.
+ */
 export async function resetExample(key: string): Promise<LoadedExample> {
   const def = exampleDef(key);
-  const existing = await (await getRepositories()).scenarios.findByExampleKey(def.key);
-  if (existing) await deleteScenario(existing.id);
-  return loadExample(def.key);
+  const seeds = await prepareExampleSeeds(def);
+  const repos = await getRepositories();
+  return repos.transaction(async (tx) => {
+    const existing = await tx.scenarios.findByExampleKey(def.key);
+    if (existing) {
+      const locked = await requireRow(tx.scenarios.lockForUpdate(existing.id), "Scenario");
+      if (locked.status === "ingesting" || (await tx.scenarios.activeJobCount(locked.id)) > 0) {
+        throw new InvalidStateError(
+          "Stop the running jobs before deleting this scenario.",
+          "jobs_active",
+          locked.status,
+        );
+      }
+      await tx.scenarios.remove(locked.id);
+    }
+    return { scenario: await insertExample(tx, def, seeds), created: true };
+  });
 }
 
 export async function resetExamples(): Promise<{ readonly scenarioIds: string[] }> {

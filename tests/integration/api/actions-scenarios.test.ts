@@ -5,6 +5,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 import { revalidatePath } from "next/cache";
 
 import { tryExampleAction } from "@/app/actions/examples";
+import { advanceExample } from "@/app/actions/example-pipeline";
 import { startExtractionAction } from "@/features/knowledge/actions";
 import {
   createScenarioAction,
@@ -19,6 +20,7 @@ import { exampleSeed } from "@/features/scenarios/examples";
 import type { CreateScenarioBody } from "@/features/scenarios/schemas";
 import { addTextSeedAction, addUrlSeedAction, deleteSeedAction } from "@/features/seeds/actions";
 import { getRepositories } from "@/lib/db/repositories";
+import { getJobDriver } from "@/lib/jobs/driver";
 import { EXAMPLES } from "@/lib/templates";
 
 import { holdJobs, setupApiDatabase, stubEnv } from "../helpers/api-db";
@@ -137,23 +139,48 @@ describe("example actions (addendum G13, FR-EX-01…05)", () => {
     expect((await repos.scenarios.findByExampleKey(FIRST))?.status).toBe("draft");
   });
 
-  it("tries an example: loads it and starts extraction; a live provider needs confirmation", async () => {
+  it("advances an example one stage at a time while jobs are held; a live provider needs confirmation", async () => {
     const enqueue = holdJobs();
-    const tried = await tryExampleAction(FIRST);
-    expect(tried).toMatchObject({ ok: true, data: { stage: "extracting" } });
+    const first = await advanceExample(FIRST, {}, { waitMs: 0, graceMs: 0 });
+    expect(first.stage).toBe("extracting");
     expect(enqueue).toHaveBeenCalledTimes(1);
-    const id = tried.ok ? tried.data.scenarioId : "";
-    await (await getRepositories()).scenarios.update(id, { status: "ready" });
-    expect(await tryExampleAction(FIRST)).toEqual({
-      ok: true,
-      data: { scenarioId: id, stage: "ready" },
+    const repos = await getRepositories();
+    await repos.scenarios.update(first.scenarioId, { status: "ready" });
+    expect(await advanceExample(FIRST, {}, { waitMs: 0, graceMs: 0 })).toEqual({
+      scenarioId: first.scenarioId,
+      stage: "building_world",
     });
+    expect(await repos.worlds.listByScenario(first.scenarioId)).toHaveLength(1);
     stubEnv({ AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: "sk-test-not-real" });
-    const unconfirmed = await tryExampleAction(FIRST);
-    expect(unconfirmed).toMatchObject({
+    expect(await tryExampleAction(FIRST)).toMatchObject({
       ok: false,
       error: { details: { reason: "live_cost_unconfirmed" } },
     });
-    expect(await tryExampleAction(FIRST, { confirmLiveCost: true })).toMatchObject({ ok: true });
+  });
+
+  it("tries an example end to end: extraction, a quick world and the baseline variant as a quick run group", async () => {
+    // Extraction and the world build run for real; the run-start events are held so the suite does not simulate four groups.
+    const driver = getJobDriver();
+    const send = driver.enqueue.bind(driver);
+    vi.spyOn(driver, "enqueue").mockImplementation(async (events) => {
+      const list = Array.isArray(events) ? events : [events];
+      const rest = list.filter((event) => event.name !== "run/start.requested");
+      if (rest.length > 0) await send(rest);
+    });
+    const tried = await tryExampleAction(FIRST);
+    expect(tried).toMatchObject({ ok: true, data: { stage: "running" } });
+    const scenarioId = tried.ok ? tried.data.scenarioId : "";
+    const repos = await getRepositories();
+    const world = (await repos.worlds.listByScenario(scenarioId))[0];
+    expect(world).toMatchObject({ status: "ready", targetSize: 40 });
+    const groups = await repos.runGroups.listByScenario(scenarioId);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.label).toBe(EXAMPLES[0]?.variants[0]?.label);
+    expect(groups.every((group) => group.config.preset === "quick" && group.replicas === 1)).toBe(
+      true,
+    );
+    expect(await tryExampleAction(FIRST)).toMatchObject({ ok: true, data: { stage: "running" } });
+    expect(await repos.runGroups.listByScenario(scenarioId)).toHaveLength(groups.length);
+    expect(groups.every((group) => group.status === "queued")).toBe(true);
   });
 });
