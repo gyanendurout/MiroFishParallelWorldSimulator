@@ -950,32 +950,17 @@ Never: dual y-axes (two measures → two charts, or index both to 100 at Day 1),
 - Texture fallback (opt-in "Patterns in charts", `forced-colors`, print): one line texture at 45° for negative bins and 135° for positive (the angle carries the sign), rotation steps for categorical stacks, strokes in `CanvasText` under forced colors. Reduced motion: no draw-in; data is visible immediately.
 
 ### 7.5 `ChartSpec` → component mapping
-```ts
-// lib/report/chart-spec.ts: declared by the report writer, validated with Zod, rendered client-side
-type ChartSpec = {
-  id: string;                    // anchor: #fig-<id>
-  kind: "trajectory" | "distribution" | "shareOfVoice" | "segmentShares"
-      | "priceSensitivity" | "heatmap" | "variantDots" | "statRow";
-  title: string;                 // the finding, sentence case
-  subtitle?: string;             // what is plotted + units
-  source: { runIds: string[]; metric: MetricKey; by?: "segment" | "variant" | "platform"; days?: [number, number] };
-  emphasis?: string[];           // series drawn in signal; all others viz-other
-  annotations?: { day: number; label: string; kind: "event" | "note" }[];
-  size?: "inline" | "wide" | "full";
-  caption?: string;              // takeaway or limitation
-};
-```
+The `ChartSpec` shape and its names are canonical in ENGINE §17.9 (`lib/engine/schemas/chart-spec.ts`): `type` is one of `trajectory | distribution | share_of_voice | segment_bars | lift | psm | demand`, with `title`, `caption`, `series` (keys of the evidence pack or derived tables), `x`, `y` and `base`. The UI renders that schema and declares nothing of its own.
 
-| `kind` | Component (`components/charts/`) | Form | Color job |
+| `type` | Component (`components/charts/`) | Form | Color job |
 |---|---|---|---|
-| `trajectory` | `TrajectoryChart` | line(s) over days | single · categorical (`by: segment`) · emphasis (`by: variant`) |
+| `trajectory` | `TrajectoryChart` | median line(s) plus p10-p90 band over rounds | single · categorical (segments) · emphasis (variants) |
 | `distribution` | `DistributionChart` | diverging stacked bars | diverging |
-| `shareOfVoice` | `ShareOfVoiceChart` | horizontal bars | emphasis (subject) |
-| `segmentShares` | `SegmentBar` | 100% stacked bar | categorical |
-| `priceSensitivity` | `PriceSensitivityChart` | 4 cumulative lines + markers + band | ink, signal markers, world band |
-| `heatmap` | `SentimentHeatmap` | segment × day cells | diverging (`oklab`) |
-| `variantDots` | `VariantDotPlot` | dot plot per metric | emphasis |
-| `statRow` | `MetricTile` × n | stat tiles | delta tokens |
+| `share_of_voice` | `ShareOfVoiceChart` | horizontal bars | emphasis (subject) |
+| `segment_bars` | `LiftChart` in level mode | one row per segment, median dot plus band, no zero line | categorical |
+| `lift` | `LiftChart` | forest plot with zero line | emphasis |
+| `psm` | `PsmChart` | cumulative curves, crossing markers, acceptable range | ink, signal markers |
+| `demand` | `DemandCurveChart` | Gabor-Granger demand curve, revenue peak | ink, signal marker |
 
 `ChartSpecRenderer` rejects unknown kinds or metrics not present in the evidence pack: the figure then shows "Chart unavailable" plus a table of whatever data exists. It never guesses a chart.
 
@@ -1080,7 +1065,7 @@ Dependency rule: `features/*` may import `components/*` and `components/ui/*`; `
 - `segmentColor(slot)` returns `var(--viz-cat-N)` for the stored `colorSlot` N. Canvas surfaces use `useChartColors(ref)` and re-resolve on theme change.
 
 ### 10.3 Adding a chart
-1. Pick the form from §7.1 (check first whether it is a stat tile). 2. Add a `kind` to `ChartSpec` and its Zod schema. 3. Build it in `components/charts/` inside `ChartFigure` (title, subtitle, legend, source, table view, summary). 4. Colors only from §3.3 by job; a new categorical palette must pass the validator in both modes and be added to §3.4. 5. Tooltip and keyboard per §7.3 and §9.3. 6. Tests: visual snapshots in all four scopes, table view equals the data, keyboard path, reduced motion, empty and error states. 7. Add the row to the §7.5 mapping.
+1. Pick the form from §7.1 (check first whether it is a stat tile). 2. Add a `type` to `ChartSpec` (ENGINE §17.9) and its Zod schema. 3. Build it in `components/charts/` inside `ChartFigure` (title, subtitle, legend, source, table view, summary). 4. Colors only from §3.3 by job; a new categorical palette must pass the validator in both modes and be added to §3.4. 5. Tooltip and keyboard per §7.3 and §9.3. 6. Tests: visual snapshots in all four scopes, table view equals the data, keyboard path, reduced motion, empty and error states. 7. Add the row to the §7.5 mapping.
 
 ### 10.4 Token check (`pnpm check:tokens`)
 `scripts/check-tokens.mjs` parses the four scopes of `app/globals.css`, converts every `oklch()` to sRGB (fails if out of gamut), asserts every §3.4 pair against its threshold, and runs the dataviz validator on `--viz-cat-*` (light and dark, all four chart surfaces, adjacent plus first-three all-pairs). Runs in CI; any token edit must pass it.
@@ -1356,7 +1341,7 @@ Recorded before the Phase 4 UI code (CONVENTIONS §17, docs-first). Source: `doc
 | G4 | No panel cost estimate before start (FR-INT-03); R27 returns it only after creation | the builder states the size ("80 agents × 6 questions = 480 answers"); the cost appears after creation (R27 `estimate.usd`) in the results header; the command still refuses above `MAX_REPLICA_COST_USD` (ARCHITECTURE §10.7) | closed (T3.3; R27 `dryRun` feeds the builder estimate) | Lane B |
 | G5 | `complianceConditions` is `{ text, open }`: no "unverified" status, source seed or as-of date (UI §11.4) | `open` → "Open · Gating"; not open → "Met"; source column "—" | open | Lane A |
 | G6 | J1 asks for "advanced: random seed" but R1/R4 accept no `seed` | wizard shows the scenario seed read-only ("Change it per run as the base seed") | open | Lane B |
-| G7 | ChartSpec differs: UI §7.5 (`kind`, `priceSensitivity`, `gaborGranger`, `heatmap`, `statRow`) vs EN §17.9 (`type`: trajectory, distribution, share_of_voice, segment_bars, lift, psm, demand) | the renderer follows the Zod schema Lane A ships (EN §17.9); mapping in PD-04 | open | Lane A |
+| G7 | ChartSpec differs: UI §7.5 (`kind`, `priceSensitivity`, `gaborGranger`, `heatmap`, `statRow`) vs EN §17.9 (`type`: trajectory, distribution, share_of_voice, segment_bars, lift, psm, demand) | the renderer follows the Zod schema Lane A ships (EN §17.9); mapping in PD-04 and §7.5 | resolved (§7.5 rewritten) | Lane D |
 | G8 | R15 needs a `worldId`; the wizard has no world yet | wizard summary shows the chosen preset's typical cost band (UI §11.1 table); the New run sheet shows the computed estimate | open | Lane B |
 | G9 | `ScenarioSummaryDto` has no run counts, world status or progress for the dashboard card meta (UI §6.1) | cards show template, status, last run group and cost (PD-26) | open | Lane B |
 | G10 | The knowledge graph marks no subject entity (UI §6.3 centres the product) | the highest-salience `product` node is the subject; none → no centring | open | Lane A |

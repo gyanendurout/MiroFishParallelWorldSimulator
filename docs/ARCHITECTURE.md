@@ -409,10 +409,14 @@ export interface EngineContext {
   readonly ai: AiClient;               // role-based calls; records llm_calls through an injected callback
   readonly clock: { now(): Date };     // injected so tests and mock runs are deterministic
   readonly log: Logger;
-  readonly limits: Limits;             // lib/config/limits.ts plus env caps
+  readonly limits: EngineLimits;       // lib/config/limits.ts plus env caps (incl. feedHalfLifeHours, stepGuardLimit)
+  readonly env: Env;                   // models, temperatures and LOG_PROMPTS are read from it
+  readonly signal: AbortSignal;        // the step deadline; every structured call passes it (ENGINE §0.2)
 }
+/** What every engine step returns: `summary` is the only part that crosses the step boundary. */
+export type StepResult<S extends Json = Json> = { summary: S; events: readonly DomainEvent[]; progress: { [key: string]: Json } | null };
 /** Every engine step has this shape; both drivers call it the same way. */
-export type EngineStep<I, O extends Json> = (ctx: EngineContext, input: I) => Promise<O>;
+export type EngineStep<I, S extends Json = Json> = (ctx: EngineContext, input: I) => Promise<StepResult<S>>;
 ```
 A step reads its inputs from the DB by id, writes one bulk upsert per table, and returns a small summary. Randomness comes only from `lib/engine/random.ts`, as xoshiro128** streams keyed by `(seed, purpose, round, agent)` rather than one stream shared across steps (ENGINE §1), so retries and resumes reproduce the same draws. Expected failures (cost cap, step budget, guardrail violation, invalid output after repair, cancellation seen at the gate) are returned as `Result`; infrastructure failures throw `AppError` with a `retryable` flag (`CONVENTIONS.md` §4). Steps know nothing about drivers, HTTP or Next.js.
 
@@ -482,7 +486,7 @@ Timing invariant **(doc decision)**: `maxRuntime` is "the maximum amount of time
 
 ### 7.8 Status machines, group status, dispatch
 - Statuses (DM §3, §8): scenario `draft → ingesting → ready | failed` (**Retry** re-emits extraction); world `queued → building → ready | failed`; replica `queued → running → completed | completed_partial | failed | cancelled`, with Resume moving `failed | cancelled → queued`; report `queued → generating → ready | partial | failed` (finished sections survive); interview chat `active`, panel `queued → running → completed | failed`.
-- Group status is never set directly: `recomputeGroupStatus(groupId)` derives it inside the transaction that changes any replica, after locking the group row (`select … for update`), so two replicas finishing together cannot both miss the final transition. When the group becomes terminal (`completed` or `completed_partial`) and auto-report is on, the same transaction inserts the report row and the event is emitted exactly once (DM §8.3).
+- Group status is never set directly: `recomputeGroupStatus(groupId)` derives it inside the transaction that changes any replica, after locking the group row (`select … for update`), so two replicas finishing together cannot both miss the final transition. Lock order is always the run row first, then the group row (`lib/db/repositories/runs.ts`); the cancel command follows it. When the group becomes terminal (`completed` or `completed_partial`) and auto-report is on, the same transaction inserts the report row and the event is emitted exactly once (DM §8.3).
 - Dispatch (API.md §6.4): `dispatchQueuedRuns` in `lib/jobs/dispatch.ts` hands free slots (`MAX_CONCURRENT_RUNS` minus running or dispatched replicas) to queued replicas in FIFO order (`for update skip locked`, `dispatched_at`), then enqueues `run/replica.requested` for each. It runs in the `dispatch` step of `start-run-group`, after every terminal replica transition and on resume, so "at most N running, the rest show queued" holds under both drivers (FR-REP-03). `MAX_QUEUED_RUNS` (28) caps queued plus running replicas globally (429, API.md §1.6).
 
 ## 8. Layering, import boundaries and rendering rules
@@ -660,7 +664,7 @@ Secrets live only in env (Vercel "Sensitive" variables in production); `.env.exa
 | Provider rate limit (429/529) | `llm.backoff` warnings, latency up | adaptive concurrency per step (start 4, double after 10 s without a 429, halve on 429/529 at most once per 10 s), up to 3 retries per call honouring `retry-after` with jittered exponential backoff (no wait over 30 s or past the call budget), 60 s per-try timeout (ENGINE §16.5); then `UpstreamAiError` `provider_unavailable` (503, retryable; `details.retryAfterMs` can drive a `RetryAfterError` for the step). Provider failures never take the repair or fallback path | lower `AI_CONCURRENCY`, check the provider tier |
 | Provider outage (5xx, timeouts) | step errors | retry per call, then per step (`provider_unavailable`, retryable); replica `failed` after exhaustion. A rejected request (any other 4xx) is `provider_error` (502, not retryable): the step fails without retries | Resume when the provider recovers; fix the key, model id or request for a `provider_error` |
 | Pooler exhaustion | "max client connections" errors (`UPSTREAM_DB`) | DB errors are retryable in jobs; one bulk write per table per step keeps connections low | lower `POSTGRES_POOL_MAX` in `lib/db/client.ts`, or raise the Supabase compute size |
-| Malformed LLM output | `llm.schema_repair` / `llm.fallback` warnings | one repair attempt (`llm_calls.status = repaired`); agent turns then fall back to `none` (`fallback`, numeric update still applies); analyst and writer outputs fail the step (`UpstreamAiError` `output_invalid`, 502, not retryable) | inspect `llm_calls` (and prompts with `LOG_PROMPTS=true`); fix the prompt or schema, then Resume |
+| Malformed LLM output | `llm.schema_repair` / `llm.fallback` warnings | one repair attempt (`llm_calls.status = repaired`); agent turns then fall back to `none` (`fallback`, numeric update still applies); purposes without a fallback (analyst and writer calls) fail the step (`UpstreamAiError` `output_invalid`, 502, not retryable) | inspect `llm_calls` (and prompts with `LOG_PROMPTS=true`); fix the prompt or schema, then Resume |
 | Cancelled run | status `cancelled` | no new steps; an in-flight step finishes harmlessly | Resume continues after the last settled round |
 | Inngest unreachable at enqueue | `inngest.send` throws inside a command | the route returns 503 `INTERNAL` (`reason: "job_enqueue_failed"`, API.md §1.2); the command also marks the new aggregate `failed` with `ErrorInfo` **(doc decision)** | retry the action, or Resume |
 | Inngest cannot reach the app | replicas stay `queued` with `dispatched_at` set | none | re-sync the app in Inngest, check the Deployment Protection bypass and the keys |
