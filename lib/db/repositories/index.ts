@@ -185,6 +185,7 @@ const REGISTRY = {
     insertOnce: llmCalls.insertLlmCallsOnce,
     sumByRun: llmCalls.sumRunCost,
     lastOutcomes: llmCalls.lastCallOutcomes,
+    spendSummary: llmCalls.spendSummary,
     listByRun: runData.listRunLlmCalls,
     costsByRun: runData.listRunCallCosts,
     sumByRef: runData.sumLedger,

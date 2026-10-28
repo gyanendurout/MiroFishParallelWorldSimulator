@@ -228,4 +228,33 @@ describe("GET /api/health (R30)", () => {
     expect(JSON.stringify(lines)).toContain("JOB_DRIVER");
     expect(JSON.stringify(lines)).not.toContain("celery");
   });
+
+  it("adds the ledger spend summary only on request (addendum G1)", async () => {
+    const day = new Date();
+    const earlier = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() - 2, 3, 12));
+    await seedLlmCalls([["ok", earlier.toISOString()]]);
+    await (await getDb()).execute(sql`update llm_calls set cost_usd = 2.5`);
+    await seedLlmCalls([["ok", day.toISOString()]]);
+    await (await getDb()).execute(sql`update llm_calls set cost_usd = 0.25 where cost_usd = 0`);
+
+    const plain = dataOf<Record<string, unknown>>(await health());
+    expect(plain).not.toHaveProperty("spend");
+    const withSpend = dataOf<HealthReport & { spend: Record<string, number> }>(
+      await call(GET, "/api/health", { query: { include: "spend" } }),
+    );
+    expect(withSpend.spend).toEqual({ todayUsd: 0.25, monthUsd: 0.25, totalUsd: 2.75 });
+  });
+
+  it("keeps the spend from callers without access when the gate is on", async () => {
+    stubEnv({ ACCESS_CODE: CODE });
+    const res = dataOf<Record<string, unknown>>(
+      await call(GET, "/api/health", { query: { include: "spend" } }),
+    );
+    expect(res).not.toHaveProperty("spend");
+    const cookie = `pws_access=${await signAccessToken(CODE)}`;
+    const authed = dataOf<Record<string, unknown>>(
+      await call(GET, "/api/health", { query: { include: "spend" }, headers: { cookie } }),
+    );
+    expect(authed["spend"]).toEqual({ todayUsd: 0, monthUsd: 0, totalUsd: 0 });
+  });
 });

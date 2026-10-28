@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, max, sql } from "drizzle-orm";
+import { and, count, eq, gte, inArray, max, sql } from "drizzle-orm";
 
 import type { Database } from "../client";
 import { llmCalls } from "../schema";
@@ -67,4 +67,33 @@ export async function lastCallOutcomes(
     .from(llmCalls)
     .where(and(real, eq(llmCalls.status, "failed")));
   return { lastSuccessAt: ok?.at ?? null, lastErrorAt: bad?.at ?? null };
+}
+
+export interface SpendSummary {
+  readonly todayUsd: number;
+  readonly monthUsd: number;
+  readonly totalUsd: number;
+}
+
+const startOfUtcDay = (now: Date): Date =>
+  new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+const startOfUtcMonth = (now: Date): Date =>
+  new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+
+/** Ledger spend since the start of today and of this month (UTC) and all time (addendum G1, the masthead cost badge). */
+export async function spendSummary(db: Database, now: Date = new Date()): Promise<SpendSummary> {
+  const since = (from: Date) =>
+    sql<number>`coalesce(sum(${llmCalls.costUsd}) filter (where ${gte(llmCalls.createdAt, from)}), 0)::float8`;
+  const [row] = await db
+    .select({
+      todayUsd: since(startOfUtcDay(now)),
+      monthUsd: since(startOfUtcMonth(now)),
+      totalUsd: sql<number>`coalesce(sum(${llmCalls.costUsd}), 0)::float8`,
+    })
+    .from(llmCalls);
+  return {
+    todayUsd: row?.todayUsd ?? 0,
+    monthUsd: row?.monthUsd ?? 0,
+    totalUsd: row?.totalUsd ?? 0,
+  };
 }
