@@ -40,10 +40,12 @@ import { latestDate, weakEtag } from "@/lib/utils/etag";
 import { formatSimLabel } from "@/lib/utils/format";
 import { decodeCursor, toPage, type Page } from "@/lib/utils/pagination";
 
-import type { AgentStatesQuery, PostsQuery, RoundsQuery, RunQuery } from "./schemas";
+import type { AgentStatesQuery, PostsQuery, RoundsQuery, RunGroupDraft, RunQuery } from "./schemas";
 
 /** A thread holds at most this many posts (root plus replies) in one response. */
 const THREAD_MAX = 500;
+const MINUTES_PER_DAY = 1_440;
+const MINUTES_PER_HOUR = 60;
 
 export type RunGroupSnapshot = {
   readonly group: RunGroupRecord;
@@ -247,4 +249,51 @@ export async function getAgentStates(
       stanceText: row.stanceText,
     }),
   );
+}
+
+export type RunGroupDraftInput = z.input<typeof RunGroupDraft>;
+const pad = (value: number): string => String(value).padStart(2, "0");
+const dayAndTime = (minute: number): { readonly day: number; readonly time: string } => ({
+  day: Math.floor(minute / MINUTES_PER_DAY) + 1,
+  time: `${pad(Math.floor((minute % MINUTES_PER_DAY) / MINUTES_PER_HOUR))}:${pad(minute % MINUTES_PER_HOUR)}`,
+});
+
+/** draftVariantAction (FR-EVT-05): the group's config and events with an empty label; nothing is written. */
+export async function getVariantDraft(
+  runGroupId: string,
+): Promise<{ readonly draft: RunGroupDraftInput }> {
+  const repos = await getRepositories();
+  const group = await requireRow(repos.runGroups.findById(runGroupId), "Run group");
+  const events = await repos.runEvents.listByGroup(runGroupId);
+  const { schedule, replicas, maxActivePerRound, models, maxCostUsd, maxGroupCostUsd } =
+    group.config;
+  return {
+    draft: {
+      worldId: group.worldId,
+      variant: {
+        label: "",
+        description: group.variant.description,
+        variables: group.variant.variables,
+      },
+      config: { schedule, replicas, maxActivePerRound, models, maxCostUsd, maxGroupCostUsd },
+      events: events.map((event) => ({
+        ...dayAndTime(event.simMinute),
+        authorKind: event.authorKind,
+        authorAgentId: event.authorAgentId ?? undefined,
+        authorLabel: event.authorLabel,
+        platform: event.platform,
+        communitySlug: event.communitySlug ?? undefined,
+        title: event.title,
+        content: event.content,
+        aboutSubject: event.aboutSubject,
+        sentiment: event.sentiment,
+        variables: event.variables,
+        reachBoost: event.reachBoost,
+        targetSegments: event.targetSegments,
+      })),
+      baseSeed: group.baseSeed,
+      autoReport: group.autoReport,
+      clonedFromId: group.id,
+    },
+  };
 }

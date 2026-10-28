@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cookies } from "next/headers";
 import { z } from "zod";
 
 import { getEnv } from "@/lib/config/env";
@@ -63,9 +64,21 @@ export function toApiError(error: unknown): { readonly status: number; readonly 
   return { status: appError.status, body: appError.toEnvelope() };
 }
 
-/** Server-action wrapper: the route envelope, never throws to the client (CONVENTIONS.md 4.2). */
+/**
+ * Server actions are POST endpoints of their own: proxy.ts gates pages and /api/*, so each action re-checks the
+ * access cookie when ACCESS_CODE is set (ARCHITECTURE.md section 10.5, defence in depth).
+ */
+async function assertActionAccess(): Promise<void> {
+  const code = getEnv().ACCESS_CODE;
+  if (!code) return;
+  const token = (await cookies()).get(ACCESS_COOKIE)?.value;
+  if (!(await verifyAccessToken(token, code))) throw new UnauthorizedError();
+}
+
+/** Server-action wrapper: access re-check, then the route envelope; never throws to the client (CONVENTIONS.md 4.2). */
 export async function runAction<T>(fn: () => Promise<T>): Promise<ApiResult<T>> {
   try {
+    await assertActionAccess();
     return ok(await fn());
   } catch (error) {
     const { status, body } = toApiError(error);
