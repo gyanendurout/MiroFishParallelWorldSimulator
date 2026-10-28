@@ -68,7 +68,12 @@ export async function appendStatusChange(db: Database, change: StatusChange): Pr
 /** Earlier `<aggregate>.status` transitions to `to`: the attempt part of deterministic event ids (API.md §6.1; PD-16). */
 export async function countStatusChanges(
   db: Database,
-  filter: { readonly refType: JobRefType; readonly refId: string; readonly to: string },
+  filter: {
+    readonly refType: JobRefType;
+    readonly refId: string;
+    readonly to?: string;
+    readonly reason?: string;
+  },
 ): Promise<number> {
   const [row] = await db
     .select({ n: count() })
@@ -78,7 +83,10 @@ export async function countStatusChanges(
         eq(jobEvents.refType, filter.refType),
         eq(jobEvents.refId, filter.refId),
         eq(jobEvents.code, `${filter.refType}.status`),
-        sql`${jobEvents.data} ->> 'to' = ${filter.to}`,
+        filter.to === undefined ? undefined : sql`${jobEvents.data} ->> 'to' = ${filter.to}`,
+        filter.reason === undefined
+          ? undefined
+          : sql`${jobEvents.data} ->> 'reason' = ${filter.reason}`,
       ),
     );
   return row?.n ?? 0;

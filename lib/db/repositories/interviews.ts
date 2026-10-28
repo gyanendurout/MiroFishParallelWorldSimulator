@@ -151,6 +151,29 @@ export async function setInterviewProgress(
   return row ? { ...row, progress: checked } : null;
 }
 
+/** The interview row locked for the rest of the transaction (R29 retry). */
+export async function lockInterview(db: Database, id: string): Promise<InterviewRecord | null> {
+  const [row] = await db.select().from(interviews).where(eq(interviews.id, id)).for("update");
+  return row ? toInterview(row) : null;
+}
+
+/** A completed panel of the group with a PSM or Gabor-Granger result (R22 `price_sensitivity` guard). */
+export async function hasCompletedPricePanel(db: Database, runGroupId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: interviews.id })
+    .from(interviews)
+    .where(
+      and(
+        eq(interviews.runGroupId, runGroupId),
+        eq(interviews.kind, "panel"),
+        eq(interviews.status, "completed"),
+        sql`((${interviews.results} -> 'psm') is not null or (${interviews.results} -> 'gaborGranger') is not null)`,
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
 export async function findInterviewByRequestId(
   db: Database,
   requestId: string,

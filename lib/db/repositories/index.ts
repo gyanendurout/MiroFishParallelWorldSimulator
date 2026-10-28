@@ -169,6 +169,8 @@ const REGISTRY = {
     findById: interviews.getInterview,
     findHeader: interviews.getInterviewHeader,
     findByRequestId: interviews.findInterviewByRequestId,
+    lockForUpdate: interviews.lockInterview,
+    hasCompletedPricePanel: interviews.hasCompletedPricePanel,
     listByScenario: interviews.listInterviewsByScenario,
     listByRunGroup: interviews.listInterviewsByRunGroup,
     appendTurns: interviews.appendChatTurns,
