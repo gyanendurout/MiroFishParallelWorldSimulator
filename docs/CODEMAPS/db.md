@@ -1,6 +1,6 @@
 # Codemap: Database
 
-> Generated 2026-10-24 from 13bd11c by `node scripts/codemaps.mjs`. Do not edit outside the MANUAL block.
+> Generated 2026-10-28 from 1bc6290 by `node scripts/codemaps.mjs`. Do not edit outside the MANUAL block.
 > Roots: `lib/db` - 42 source files (tests omitted).
 
 ## Data flow, entry points, gotchas
@@ -16,27 +16,27 @@
 - `lib/db/client.ts` - Schema, Database, Transaction, DRIZZLE_OPTIONS, DatabaseConfig, +6
 - `lib/db/migration-target.ts` - TRANSACTION_POOLER_PORT, MigrationTarget, MigrationContext, resolveMigrationTarget
 - `lib/db/paths.ts` - MIGRATIONS_FOLDER, onDiskPath
-- `lib/db/repositories/agents.ts` - AgentRecord, NewAgentRecord, FollowRecord, NewFollowRecord, CommunityRecord, +10
+- `lib/db/repositories/agents.ts` - AgentRecord, NewAgentRecord, FollowRecord, NewFollowRecord, CommunityRecord, +13
 - `lib/db/repositories/create-once.ts` - isUniqueViolation, createOnce, requireRow
 - `lib/db/repositories/health.ts` - DatabaseHealth, checkDatabase
 - `lib/db/repositories/helpers.ts` - parseForWrite, parseJson, parseOptional, firstOrThrow, chunk, +3
 - `lib/db/repositories/index.ts` - DbOrTx, Repositories, createRepositories, getRepositories, createOnce, +2
-- `lib/db/repositories/interviews.ts` - InterviewRecord, NewInterviewRecord, InterviewPatch, createInterview, getInterview, +9
-- `lib/db/repositories/job-events.ts` - JobEventRecord, NewJobEventRecord, JOB_EVENT_DATA_MAX_BYTES, appendJobEvent, StatusChange, +4
+- `lib/db/repositories/interviews.ts` - InterviewRecord, NewInterviewRecord, InterviewPatch, createInterview, getInterview, +13
+- `lib/db/repositories/job-events.ts` - JobEventRecord, NewJobEventRecord, JOB_EVENT_DATA_MAX_BYTES, appendJobEvent, StatusChange, +5
 - `lib/db/repositories/knowledge.ts` - EntityRecord, RelationRecord, FactRecord, NewEntityRecord, NewRelationRecord, +7
-- `lib/db/repositories/llm-calls.ts` - LlmCall, NewLlmCall, insertLlmCalls, sumRunCost, lastCallOutcomes
+- `lib/db/repositories/llm-calls.ts` - LlmCall, NewLlmCall, insertLlmCalls, KeyedLlmCall, insertLlmCallsOnce, +4
 - `lib/db/repositories/narratives.ts` - NarrativeRecord, NewNarrativeRecord, replaceNarratives, listNarratives
-- `lib/db/repositories/posts.ts` - PostRecord, NewPostRecord, ReactionRecord, NewReactionRecord, ExposureRecord, +14
-- `lib/db/repositories/reports.ts` - ReportRecord, NewReportRecord, ReportPatch, createReport, getReport, +8
-- `lib/db/repositories/rounds.ts` - RoundRecord, AgentStateRecord, NewAgentStateRecord, RoundPatch, insertPendingRounds, +5
+- `lib/db/repositories/posts.ts` - PostRecord, NewPostRecord, ReactionRecord, NewReactionRecord, ExposureRecord, +17
+- `lib/db/repositories/reports.ts` - ReportRecord, NewReportRecord, ReportPatch, createReport, getReport, +10
+- `lib/db/repositories/rounds.ts` - RoundRecord, AgentStateRecord, NewAgentStateRecord, RoundPatch, insertPendingRounds, +8
 - `lib/db/repositories/run-data.ts` - RoundWindow, listRunReactions, listRunExposures, listRunCallCosts, listRunLlmCalls, +5
-- `lib/db/repositories/run-groups.ts` - RunGroupRow, RunGroupRecord, RunEventRecord, NewRunGroupRecord, NewRunEventRecord, +10
-- `lib/db/repositories/runs.ts` - RunRecord, NewRunRecord, RunTransitionPatch, RunPatch, DispatchClaim, +14
+- `lib/db/repositories/run-groups.ts` - RunGroupRow, RunGroupRecord, RunEventRecord, NewRunGroupRecord, NewRunEventRecord, +11
+- `lib/db/repositories/runs.ts` - RunRecord, NewRunRecord, RunTransitionPatch, RunPatch, DispatchClaim, +15
 - `lib/db/repositories/scenario-stats.ts` - ScenarioSummary, scenarioSummary, scenarioListStats, activeJobCount, scenarioRowCounts
 - `lib/db/repositories/scenarios.ts` - ScenarioRecord, NewScenarioRecord, ScenarioPatch, ScenarioTransitionPatch, createScenario, +9
 - `lib/db/repositories/seed-documents.ts` - SeedRecord, NewSeedRecord, SeedLimits, seedTextStats, insertSeed, +5
 - `lib/db/repositories/staging.ts` - KgChunkExtractionRecord, NewKgChunkExtractionRecord, upsertStaging, listStaging, clearStaging
-- `lib/db/repositories/worlds.ts` - WorldRecord, NewWorldRecord, WorldPatch, createWorld, getWorld, +6
+- `lib/db/repositories/worlds.ts` - WorldRecord, NewWorldRecord, WorldPatch, createWorld, getWorld, +7
 - `lib/db/reset-target.ts` - ResetTarget, resolveResetTarget, describeResetFailure
 - `lib/db/schema/agents.ts` - agents, agentFollows, communities
 - `lib/db/schema/app-meta.ts` - appMeta, AppMeta, NewAppMeta

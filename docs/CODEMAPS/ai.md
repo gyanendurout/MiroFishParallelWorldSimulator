@@ -1,6 +1,6 @@
 # Codemap: AI layer
 
-> Generated 2026-10-24 from 13bd11c by `node scripts/codemaps.mjs`. Do not edit outside the MANUAL block.
+> Generated 2026-10-28 from 1bc6290 by `node scripts/codemaps.mjs`. Do not edit outside the MANUAL block.
 > Roots: `lib/ai` - 32 source files (tests omitted).
 
 ## Data flow, entry points, gotchas

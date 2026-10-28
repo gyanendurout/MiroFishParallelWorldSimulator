@@ -2,7 +2,7 @@
 
 Token-lean architecture maps, one per area. Read the relevant codemap before grepping the tree.
 
-> Generated 2026-10-24 from 13bd11c (tree at the start of the harness work) by `node scripts/codemaps.mjs`.
+> Generated 2026-10-28 from 1bc6290 (all build lanes merged, UI cut-over done) by `node scripts/codemaps.mjs`.
 
 | Area | File | Source roots |
 |---|---|---|

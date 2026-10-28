@@ -1,7 +1,7 @@
 # Codemap: Engine
 
-> Generated 2026-10-24 from 13bd11c by `node scripts/codemaps.mjs`. Do not edit outside the MANUAL block.
-> Roots: `lib/engine` - 100 source files (tests omitted).
+> Generated 2026-10-28 from 1bc6290 by `node scripts/codemaps.mjs`. Do not edit outside the MANUAL block.
+> Roots: `lib/engine` - 103 source files (tests omitted).
 
 ## Data flow, entry points, gotchas
 <!-- MANUAL:START (kept by scripts/codemaps.mjs; edit freely) -->
@@ -20,15 +20,16 @@
 - `lib/engine/agents/sample.ts` - SampledAgent, segmentQuotas, assignSegments, meanDegree, sampleAgent, +4
 - `lib/engine/calls.ts` - pad2, roundStepPrefix, stepNames, callSettings, modelLabel
 - `lib/engine/constants.ts` - ActivityTierName, InfluenceTierName, SAMPLING, GRAPH, TIER_BASE, +23
-- `lib/engine/context.ts` - EngineLimits, engineLimits, EngineContext, DomainEvent, StepResult, +9
+- `lib/engine/context.ts` - EngineLimits, engineLimits, EngineContext, DomainEvent, StepResult, +10
+- `lib/engine/examples/load.ts` - exampleSeed, exampleDef, loadExample, loadExamples, ExampleRunGroupDraft, +1
 - `lib/engine/guards.ts` - must, assertNever
 - `lib/engine/hash.ts` - sha256Hex, canonicalJson
-- `lib/engine/index.ts` - prepareSeed, type PreparedSeed, type SeedSource, buildChartTables, type ChartTable, +2
+- `lib/engine/index.ts` - createEngineContext, estimatePanel, buildEngineContext, isMockMode, type DomainEvent, +81
 - `lib/engine/interview/chat.ts` - CHAT_STEP_ID, answerInterview
 - `lib/engine/interview/context.ts` - InterviewSubject, loadInterviewSubject, interviewBlockC
 - `lib/engine/interview/gabor-granger.ts` - GgResult, GgRespondent, monotoneRatings, ggValue, computeGaborGranger
 - `lib/engine/interview/maxdiff.ts` - MaxDiffResult, MAXDIFF_SET_SIZE, maxdiffDesign, MaxDiffAnswer, scoreMaxDiff
-- `lib/engine/interview/panel-steps.ts` - resolvePanelAgents, panelBatches, panelBatchStep, panelAggregateStep, failPanel
+- `lib/engine/interview/panel-steps.ts` - nextPanelOrdinal, resolvePanelAgents, panelBatches, panelBatchStep, panelAggregateStep, +1
 - `lib/engine/interview/panel.ts` - questionCount, estimatePanelCost, questionStats
 - `lib/engine/interview/psm-curves.ts` - PsmCurvePoint, buildPsmCurves
 - `lib/engine/interview/psm.ts` - PsmResult, PsmRespondent, isOrdered, psmCurves, crossing, +2
@@ -36,6 +37,7 @@
 - `lib/engine/knowledge/merge.ts` - EntityMention, RelationMention, FactMention, Cluster, MergePair, +9
 - `lib/engine/knowledge/normalize.ts` - normalizeName, trigrams, jaccardSets, trigramSimilarity, isTokenSubset, +1
 - `lib/engine/knowledge/salience.ts` - entitySalience, factSalience
+- `lib/engine/ledger.ts` - WarningReport, stepWarningSink
 - `lib/engine/math.ts` - sum, mean, populationSd, quantile, shareOf, +3
 - `lib/engine/metrics/aggregate.ts` - band, scalarValue, ReplicaRounds, finalRound, aggregateGroup
 - `lib/engine/metrics/gini.ts` - gini
@@ -53,14 +55,15 @@
 - `lib/engine/report/citation-units.ts` - QuoteSpan, TextUnit, JoinedUnit, MARKER, RESIDUAL_QUOTE, +4
 - `lib/engine/report/citations.ts` - CitablePost, CitableNarrative, DroppedCitation, ValidatedBody, normalizeQuote, +4
 - `lib/engine/report/evidence.ts` - buildEvidencePack, evidencePackStep
-- `lib/engine/report/markdown.ts` - withPrintedMarkers, renderReportMarkdown
+- `lib/engine/report/markdown.ts` - mdCell, withPrintedMarkers, renderReportMarkdown
 - `lib/engine/report/predictions.ts` - METRIC_LABEL, PredictionPick, predictionConfidence, confidenceWord, buildPredictions
 - `lib/engine/report/progress.ts` - ReportPhase, writerSectionIds, reportProgress
 - `lib/engine/report/section-briefs.ts` - sectionBrief
 - `lib/engine/report/section-inputs.ts` - sectionEvidence, POST_HEAVY_INPUTS
 - `lib/engine/report/sections.ts` - SECTION_PROMPT_VERSION, sectionPlan, refineSection, methodologyBlock, chartBase, +1
-- `lib/engine/report/selection.ts` - selectPackPosts, ReplicaFinal, verdictInputsFor, packHash
-- `lib/engine/report/summary.ts` - SUMMARY_PROMPT_VERSION, toWriterVerdict, cell, renderVerdictMd, renderPredictionsMd, +2
+- `lib/engine/report/selection.ts` - selectPackPosts, allocatePostQuotas, ReplicaFinal, verdictInputsFor, packHash
+- `lib/engine/report/structured-citations.ts` - checkStructuredFields
+- `lib/engine/report/summary.ts` - SUMMARY_PROMPT_VERSION, toWriterVerdict, renderVerdictMd, renderPredictionsMd, hasOpenCompliance, +1
 - `lib/engine/report/template.ts` - REPORT_PIPELINE_VERSION, pendingSections, newReportRow, insertQueuedReport
 - `lib/engine/report/verdict.ts` - VERDICT_ORDER, VerdictCondition, HUMAN_VALIDATION_CONDITION, INSUFFICIENT_EVIDENCE_CONDITION, ruleVerdict, +6
 - `lib/engine/rounds/activation.ts` - ActivationAgent, ActivationDecision, ActivationResult, hoursFactor, activationProbability, +2
@@ -82,7 +85,7 @@
 - `lib/engine/runs/digest.ts` - canonicalRunExport, runDigest
 - `lib/engine/runs/estimate.ts` - TierCounts, tierCountsOf, expectedTierCounts, turnsPerRound, estimateFromTiers, +2
 - `lib/engine/runs/finalize.ts` - finalizeRunStep, failRun
-- `lib/engine/runs/gates.ts` - turnUsd, summaryUsd, narrativesUsd, prefixWriteUsd, StopReason, +6
+- `lib/engine/runs/gates.ts` - turnUsd, summaryUsd, narrativesUsd, prefixWriteUsd, StopReason, +8
 - `lib/engine/runs/group-status.ts` - TERMINAL_STATUSES, USABLE_STATUSES, computeGroupAggregate, GroupTransition, recomputeGroupStatusTx, +1
 - `lib/engine/runs/init.ts` - RUN_PROMPT_VERSIONS, baselineState, initRunStep
 - `lib/engine/runs/scope.ts` - RunScope, loadRunScope, runRef
@@ -91,7 +94,7 @@
 - `lib/engine/schemas/chart-spec.ts` - CHART_X_KINDS, CHART_UNITS, ChartXKind, CHART_COMPATIBLE_X, ChartSpecSchema, +6
 - `lib/engine/schemas/common.ts` - SLUG_PATTERN, SlugSchema, SegmentIdSchema, HandleSchema, IsoDateTimeSchema, +15
 - `lib/engine/schemas/cost.ts` - CostEstimateSchema, CostEstimate
-- `lib/engine/schemas/dto.ts` - ScenarioCounts, LastRunGroup, ScenarioListStats, ScenarioDto, ScenarioSummaryDto, +12
+- `lib/engine/schemas/dto.ts` - ScenarioCounts, LastRunGroup, ScenarioListStats, ScenarioDto, ScenarioSummaryDto, +42
 - `lib/engine/schemas/enums.ts` - SCENARIO_STATUSES, SCENARIO_TEMPLATE_IDS, SEED_KINDS, ENTITY_TYPES, WORLD_STATUSES, +108
 - `lib/engine/schemas/evidence.ts` - LiftSchema, Lift, PackPostSchema, PackPost, VerdictInputsSchema, +3
 - `lib/engine/schemas/index.ts`
