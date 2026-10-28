@@ -2,6 +2,8 @@
 
 > **For Claude (resume instructions):** Read `CLAUDE.md`, then this file, then the tail of `docs/plans/2026-10-18-cross-lane-addendum.md` (binding rulings, newest at the bottom), then `task_plan.md`. Run the "Resume procedure" below before dispatching any work. Execution model: superpowers `subagent-driven-development` — one implementer subagent per task group, then ONE reviewer subagent doing spec-compliance then code-quality in sequence, then a fix cycle by the same implementer, then merge. Lanes with disjoint folders run in parallel; parallel implementers use git worktrees (`isolation: "worktree"`); the engine lane may run directly on `main` when it is the only writer there.
 
+> **Latest (2026-10-28):** Phase 5 security review done (0 critical/high). Low findings L1–L5 fixed and merged (`a806a8a`); CLAUDE.md gained an "Agent safety boundaries" section (`1daaa7e`), AgentShield A 97/100. M1 (`/access` page) is inside the UI cut-over branch (agent af1c363d396ace462, T4.7 + fixture removal) — **still running; merge it next**, then `pnpm check` + `CI=1` e2e, then Phase 7. Worktree agent-acd31ae2bb28c712f holds uncommitted formatting noise — owner decides.
+
 Snapshot taken: 2026-10-19 (pre-restart, all 4 agents stopped at clean commits) · `main` = merge of T1.9 (see `git log -1`); engine lane last at `1fe0e4e` · last full gate on main: 1,048 tests green at `8e6a7ba` (G3 has added more since) · coverage gate 80% on `lib/**` enforced by `pnpm test:coverage` (actual ≈ 97/89/95/98).
 
 ---
