@@ -5,6 +5,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 import { revalidatePath } from "next/cache";
 
 import { tryExampleAction } from "@/app/actions/examples";
+import { advanceExample } from "@/app/actions/example-pipeline";
 import { startExtractionAction } from "@/features/knowledge/actions";
 import {
   createScenarioAction,
@@ -21,7 +22,7 @@ import { addTextSeedAction, addUrlSeedAction, deleteSeedAction } from "@/feature
 import { getRepositories } from "@/lib/db/repositories";
 import { EXAMPLES } from "@/lib/templates";
 
-import { holdJobs, setupApiDatabase, stubEnv } from "../helpers/api-db";
+import { drainJobs, holdJobs, setupApiDatabase, stubEnv } from "../helpers/api-db";
 import { QUESTION, SEED_TEXT } from "../helpers/fixtures";
 
 setupApiDatabase();
@@ -137,23 +138,41 @@ describe("example actions (addendum G13, FR-EX-01…05)", () => {
     expect((await repos.scenarios.findByExampleKey(FIRST))?.status).toBe("draft");
   });
 
-  it("tries an example: loads it and starts extraction; a live provider needs confirmation", async () => {
+  it("advances an example one stage at a time while jobs are held; a live provider needs confirmation", async () => {
     const enqueue = holdJobs();
-    const tried = await tryExampleAction(FIRST);
-    expect(tried).toMatchObject({ ok: true, data: { stage: "extracting" } });
+    const first = await advanceExample(FIRST, {}, { waitMs: 0 });
+    expect(first.stage).toBe("extracting");
     expect(enqueue).toHaveBeenCalledTimes(1);
-    const id = tried.ok ? tried.data.scenarioId : "";
-    await (await getRepositories()).scenarios.update(id, { status: "ready" });
-    expect(await tryExampleAction(FIRST)).toEqual({
-      ok: true,
-      data: { scenarioId: id, stage: "ready" },
+    const repos = await getRepositories();
+    await repos.scenarios.update(first.scenarioId, { status: "ready" });
+    expect(await advanceExample(FIRST, {}, { waitMs: 0 })).toEqual({
+      scenarioId: first.scenarioId,
+      stage: "building_world",
     });
+    expect(await repos.worlds.listByScenario(first.scenarioId)).toHaveLength(1);
     stubEnv({ AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: "sk-test-not-real" });
-    const unconfirmed = await tryExampleAction(FIRST);
-    expect(unconfirmed).toMatchObject({
+    expect(await tryExampleAction(FIRST)).toMatchObject({
       ok: false,
       error: { details: { reason: "live_cost_unconfirmed" } },
     });
-    expect(await tryExampleAction(FIRST, { confirmLiveCost: true })).toMatchObject({ ok: true });
+  });
+
+  it("tries an example end to end: extraction, a quick world and one quick run group per variant", async () => {
+    const tried = await tryExampleAction(FIRST);
+    expect(tried).toMatchObject({ ok: true, data: { stage: "running" } });
+    const scenarioId = tried.ok ? tried.data.scenarioId : "";
+    const repos = await getRepositories();
+    const world = (await repos.worlds.listByScenario(scenarioId))[0];
+    expect(world).toMatchObject({ status: "ready", targetSize: 40 });
+    const groups = await repos.runGroups.listByScenario(scenarioId);
+    expect(groups).toHaveLength(EXAMPLES[0]?.variants.length ?? -1);
+    expect(groups.every((group) => group.config.preset === "quick" && group.replicas === 1)).toBe(
+      true,
+    );
+    expect(await tryExampleAction(FIRST)).toMatchObject({ ok: true, data: { stage: "running" } });
+    expect(await repos.runGroups.listByScenario(scenarioId)).toHaveLength(groups.length);
+    await drainJobs();
+    const done = await repos.runGroups.listByScenario(scenarioId);
+    expect(done.every((group) => group.status === "completed")).toBe(true);
   });
 });

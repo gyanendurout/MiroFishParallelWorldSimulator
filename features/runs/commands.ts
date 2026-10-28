@@ -7,7 +7,8 @@ import {
   type Repositories,
   type RunGroupRecord,
 } from "@/lib/db/repositories";
-import { createEngineContext } from "@/lib/engine";
+import { createEngineContext, type ExampleRunGroupDraft } from "@/lib/engine";
+import { RUN_PRESETS } from "@/lib/templates";
 import type { CostEstimate, RunStatus } from "@/lib/engine/schemas";
 import {
   toRunGroupDto,
@@ -26,7 +27,8 @@ import {
   isAppError,
 } from "@/lib/utils/errors";
 
-import { planRunGroup, planSizeEstimate, type RunGroupPlan } from "./plan";
+import { exampleEventInputs, planRunGroup, planSizeEstimate, type RunGroupPlan } from "./plan";
+import { CreateRunGroupBody as CreateRunGroupBodySchema } from "./schemas";
 import type { CreateRunGroupBody, EstimateBody } from "./schemas";
 
 export type CreateRunGroupResult = {
@@ -181,4 +183,25 @@ export async function resumeRunGroup(
     );
   }
   return { runGroup: { id: runGroupId, status: outcome.status }, resumed: outcome.resumedRunIds };
+}
+
+/**
+ * FR-EX-03: one example variant as a `quick` run group (one replica, 8 half-day rounds) on a built world; events outside
+ * that schedule are left out. Called by the composed `tryExampleAction` (features never import each other).
+ */
+export async function createExampleRunGroup(
+  worldId: string,
+  draft: ExampleRunGroupDraft,
+): Promise<CreateRunGroupResult> {
+  const repos = await getRepositories();
+  const actors = await repos.agents.listActors(worldId);
+  const quick = RUN_PRESETS.quick;
+  return createRunGroup(
+    CreateRunGroupBodySchema.parse({
+      worldId,
+      variant: { label: draft.label, variables: draft.variables },
+      config: { preset: "quick" },
+      events: exampleEventInputs(draft.events, actors, quick.schedule),
+    }),
+  );
 }

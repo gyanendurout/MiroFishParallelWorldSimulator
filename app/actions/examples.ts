@@ -3,9 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { startExtraction } from "@/features/knowledge/commands";
-import { tryExample, type TryExampleResult } from "@/features/scenarios/examples";
+import type { TryExampleResult } from "@/features/scenarios/examples";
 import { parseWith, runAction, type ApiResult } from "@/lib/utils/api";
+
+import { advanceExample } from "./example-pipeline";
 
 /**
  * Addendum G13 `tryExample(id)`, composed here because it spans two features (scenarios and
@@ -22,11 +23,9 @@ export async function tryExampleAction(
 ): Promise<ApiResult<TryExampleResult>> {
   return runAction(async () => {
     const input = parseWith(TryExampleInput, { exampleKey, ...options });
-    const result = await tryExample(
-      input.exampleKey,
-      { confirmLiveCost: input.confirmLiveCost },
-      startExtraction,
-    );
+    const result = await advanceExample(input.exampleKey, {
+      confirmLiveCost: input.confirmLiveCost,
+    });
     revalidatePath("/");
     revalidatePath(`/scenarios/${result.scenarioId}`);
     return result;

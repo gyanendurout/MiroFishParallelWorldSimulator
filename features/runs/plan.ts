@@ -14,6 +14,7 @@ import {
 import {
   createEngineContext,
   defaultRunEvents,
+  type RunEventDraft,
   estimateRunGroup,
   estimateRunGroupForSize,
   roundWindows,
@@ -202,14 +203,11 @@ function resolveEvent(event: RunEventInput, ordinal: number, scope: EventScope):
   };
 }
 
-/** Template defaults (ENGINE section 3.3) that fit this schedule and world; the rest become a warning (PD-20). */
-function usableDefaults(
-  input: RunGroupDraft,
-  template: ScenarioRecord["template"],
-  spec: PopulationSpec,
+/** Event drafts that fit the schedule and world; named-actor drafts need their actor (PD-20). */
+function fitDrafts(
+  drafts: readonly RunEventDraft[],
   scope: EventScope,
 ): { readonly events: readonly RunEventInput[]; readonly dropped: number } {
-  const drafts = defaultRunEvents({ template, spec, variables: input.variant.variables });
   const events = drafts.map(({ authorRole, ...event }) =>
     RunEventInput.parse({
       ...event,
@@ -224,6 +222,27 @@ function usableDefaults(
       (event.authorKind !== "named_actor" || event.authorAgentId !== undefined),
   );
   return { events: usable, dropped: events.length - usable.length };
+}
+
+/** Template defaults (ENGINE section 3.3) that fit this schedule and world; the rest become a warning. */
+function usableDefaults(
+  input: RunGroupDraft,
+  template: ScenarioRecord["template"],
+  spec: PopulationSpec,
+  scope: EventScope,
+): { readonly events: readonly RunEventInput[]; readonly dropped: number } {
+  return fitDrafts(defaultRunEvents({ template, spec, variables: input.variant.variables }), scope);
+}
+
+/** An example variant's events (`exampleRunGroups`) as request events: only those inside the schedule, authors resolved. */
+export function exampleEventInputs(
+  drafts: readonly RunEventDraft[],
+  actors: readonly AgentRecord[],
+  schedule: RunConfig["schedule"],
+): readonly RunEventInput[] {
+  const windows = roundWindows(schedule);
+  return fitDrafts(drafts, { windows, actors, communities: [], lastDay: scheduleDays(windows) })
+    .events;
 }
 
 async function resolveEvents(
