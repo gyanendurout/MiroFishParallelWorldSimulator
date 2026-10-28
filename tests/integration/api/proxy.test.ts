@@ -13,10 +13,26 @@ const request = (path: string, cookie?: string) =>
 const passes = (response: Response) => response.headers.get("x-middleware-next") === "1";
 
 describe("proxy (API.md §8, ARCHITECTURE §10.5–10.6)", () => {
-  it("keeps the documented matcher", () => {
+  it("keeps the documented matcher, anchoring the API exclusions", () => {
     expect(config.matcher).toEqual([
-      "/((?!_next/static|_next/image|favicon.ico|robots.txt|api/inngest|api/health).*)",
+      "/((?!_next/static|_next/image|favicon.ico|robots.txt|api/inngest$|api/health$).*)",
     ]);
+  });
+
+  it("skips the proxy only for exactly /api/inngest and /api/health (Phase 5 L1)", () => {
+    const [matcher] = config.matcher;
+    const regex = new RegExp(`^${matcher}$`);
+    for (const path of ["/api/health", "/api/inngest", "/_next/static/a.js", "/robots.txt"])
+      expect(regex.test(path), path).toBe(false);
+    for (const path of [
+      "/api/healthz",
+      "/api/inngest-x",
+      "/api/health/anything",
+      "/api/inngest/x",
+      "/api/runs",
+      "/scenarios/a",
+    ])
+      expect(regex.test(path), path).toBe(true);
   });
 
   it("passes pages through with a per-request nonce CSP when the gate is off", async () => {

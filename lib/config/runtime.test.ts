@@ -1,8 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { isDevelopment, nodeEnv, vercelEnv } from "./runtime";
+import { isDevelopment, nodeEnv, vercelEnv, vercelProductionHost } from "./runtime";
 
 afterEach(() => vi.unstubAllEnvs());
+
+describe("vercelProductionHost", () => {
+  it("returns the trimmed host, or undefined when unset or blank", () => {
+    vi.stubEnv("VERCEL_PROJECT_PRODUCTION_URL", " pws.example.com ");
+    expect(vercelProductionHost()).toBe("pws.example.com");
+    vi.stubEnv("VERCEL_PROJECT_PRODUCTION_URL", " ");
+    expect(vercelProductionHost()).toBeUndefined();
+  });
+});
 
 describe("nodeEnv", () => {
   it.each(["production", "development", "test"])("returns NODE_ENV=%s", (mode) => {

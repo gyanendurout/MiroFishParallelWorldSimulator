@@ -50,6 +50,7 @@ Every MVP number is grade E4 (synthetic only) and synthetic-only verdicts stop a
 | 10 | Monthly spend view | Budget tracking by scenario and model role | S | Call records (MVP) | FR-COST-09 |
 | 11 | Bulk run export | Offline analysis and archiving | S | Cursor-based export endpoints | FR-EXP-05 |
 | 12 | Worker-thread isolation for seed parsers | A hostile upload or page can no longer stall or exhaust the request's function: pdf.js, JSZip/mammoth and linkedom/Readability run in a `node:worker_threads` Worker with a heap cap (`resourceLimits`) and a wall-clock kill, so the paths the in-thread guards do not measure (PDF filters other than FlateDecode, encrypted streams) are bounded as well | M | Worker threads inside Vercel functions; byte buffers transferred, not copied; the in-thread guards of ARCHITECTURE §10.3 stay as the cheap first line | FR-SEED-01, FR-SEED-02, FR-SEED-04 |
+| 13 | PDF fuzz and resource test pass in CI | Catches new hostile PDF shapes (LZW/RunLength image streams, filter chains, xref tricks) and memory or CPU regressions before release, since those paths reach pdf.js unmeasured until item 12 lands | S | Seeded PDF mutation corpus beside `lib/ingest/parse/hostile.test.ts`; CPU-time and heap assertions; a CI job with a hard timeout | FR-SEED-01, FR-SEED-02 |
 
 ## 4. v1.2 — raise the evidence grade, add people
 | # | Item | Value | Effort | Dependencies | Refs |

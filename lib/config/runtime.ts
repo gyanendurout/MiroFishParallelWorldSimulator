@@ -19,6 +19,11 @@ export function vercelEnv(): string | undefined {
   return process.env.VERCEL_ENV?.trim() || undefined;
 }
 
+/** VERCEL_PROJECT_PRODUCTION_URL: the production host without scheme (e.g. "pws.example.com"); undefined when unset. */
+export function vercelProductionHost(): string | undefined {
+  return process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim() || undefined;
+}
+
 /** True in the Node.js server runtime (NEXT_RUNTIME is "nodejs" there, "edge" in middleware-like runtimes). */
 export function isNodeRuntime(): boolean {
   return process.env.NEXT_RUNTIME === "nodejs";

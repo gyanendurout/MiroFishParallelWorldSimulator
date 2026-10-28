@@ -147,6 +147,11 @@ describe("interview prompts (ENGINE §18.1–§18.3)", () => {
       mock: { agents: [agent], basePrice: 249, valueSeedKey: "k" },
     });
     for (const prompt of [answer.prompt, map.prompt])
-      expect(prompt).not.toMatch(/<\s*\/?\s*untrusted/i);
+      // Operator text is wrapped as a fact; only our own wrappers survive (each tag is a well-formed open or close).
+      expect(prompt.match(/<\s*\/?\s*untrusted/gi)?.length ?? 0).toBe(
+        (prompt.match(/<untrusted kind="fact" ref="/g)?.length ?? 0) +
+          (prompt.match(/<\/untrusted>/g)?.length ?? 0),
+      );
+    expect(answer.prompt).toContain('<untrusted kind="fact" ref="q-gg.text">');
   });
 });
