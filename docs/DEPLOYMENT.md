@@ -191,7 +191,13 @@ Then `pnpm db:migrate`; in one terminal `pnpm inngest:dev` (`npx inngest-cli@lat
 ### 11.4 Commands
 `pnpm dev` · `build` · `start` · `lint` · `typecheck` · `test` · `test:integration` · `test:e2e` · `test:coverage` · `check` · `check:tokens` · `db:generate` · `db:migrate` · `db:reset` · `db:studio` · `seed:examples` · `inngest:dev` · `smoke:live` (definitions in TESTING §3; the scaffold already has `dev`, `build`, `start`, `lint`, `db:generate`, `db:studio`). On Windows, Git Bash and PowerShell both work; a PGlite lock error almost always means a second process holds `.data/pglite`.
 
-## 12. Security posture summary
+## 12. Access control
+Without `ACCESS_CODE`, anyone who can reach the URL can create scenarios and runs and spend the model budget; the server-side cost caps (per-replica and per-group limits, run-queue limits, report and panel estimates) still apply, but they bound each action, not the number of people taking it. For the team deployment:
+- Enable Vercel Deployment Protection (SSO or password) on production and previews, and/or
+- set `ACCESS_CODE` to at least 12 random characters shared out of band (the gate is in `proxy.ts`; rotating the code signs everyone out).
+Using both is the safest setting. Only `/api/health` and `/api/inngest` (signed requests only; unauthenticated sync is disabled) bypass the gate, matched exactly.
+
+## 13. Security posture summary
 - **Access**: an internal tool without accounts (owner decision D2). Every deployed URL should set `ACCESS_CODE` (signed, HttpOnly, SameSite=Lax cookie; rotating the code signs everyone out); previews also keep Vercel Deployment Protection.
 - **Job endpoint**: `/api/inngest` accepts only requests signed with the Inngest signing key, is excluded from the access gate and reaches the app through the protection bypass.
 - **Secrets**: only in Vercel environment variables (Sensitive), never in code, logs, job events or client bundles; `.env*` is gitignored and `.env.example` holds placeholders.

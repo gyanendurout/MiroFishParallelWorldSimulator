@@ -1,8 +1,8 @@
 Answer every question below in your own words, at most 120 words each. Reply with JSON { answers: [{ questionId, text }] } using the ids in brackets.
 
-[q-gg@299] At $299: How likely are you to buy it in the next 3 months? (Apex Foam; answer in words: definitely not, probably not, maybe, probably, definitely)
-[q-gg@199] At $199: How likely are you to buy it in the next 3 months? (Apex Foam; answer in words: definitely not, probably not, maybe, probably, definitely)
-[q-gg@333] At $333: How likely are you to buy it in the next 3 months? (Apex Foam; answer in words: definitely not, probably not, maybe, probably, definitely)
-[q-gg@249] At $249: How likely are you to buy it in the next 3 months? (Apex Foam; answer in words: definitely not, probably not, maybe, probably, definitely)
-[q-md#1] Which matters most and least? Options: spin, power, price, warranty. Name the best and the worst.
-[q-md#2] Which matters most and least? Options: control, spin, power, price. Name the best and the worst.
+[q-gg@299] At $299: <untrusted kind="fact" ref="q-gg.text">How likely are you to buy it in the next 3 months?</untrusted> (<untrusted kind="fact" ref="q-gg.product">Apex Foam</untrusted>; answer in words: definitely not, probably not, maybe, probably, definitely)
+[q-gg@199] At $199: <untrusted kind="fact" ref="q-gg.text">How likely are you to buy it in the next 3 months?</untrusted> (<untrusted kind="fact" ref="q-gg.product">Apex Foam</untrusted>; answer in words: definitely not, probably not, maybe, probably, definitely)
+[q-gg@333] At $333: <untrusted kind="fact" ref="q-gg.text">How likely are you to buy it in the next 3 months?</untrusted> (<untrusted kind="fact" ref="q-gg.product">Apex Foam</untrusted>; answer in words: definitely not, probably not, maybe, probably, definitely)
+[q-gg@249] At $249: <untrusted kind="fact" ref="q-gg.text">How likely are you to buy it in the next 3 months?</untrusted> (<untrusted kind="fact" ref="q-gg.product">Apex Foam</untrusted>; answer in words: definitely not, probably not, maybe, probably, definitely)
+[q-md#1] <untrusted kind="fact" ref="q-md.text">Which matters most and least?</untrusted> Options: <untrusted kind="fact" ref="q-md.option0">spin</untrusted>, <untrusted kind="fact" ref="q-md.option1">power</untrusted>, <untrusted kind="fact" ref="q-md.option2">price</untrusted>, <untrusted kind="fact" ref="q-md.option3">warranty</untrusted>. Name the best and the worst.
+[q-md#2] <untrusted kind="fact" ref="q-md.text">Which matters most and least?</untrusted> Options: <untrusted kind="fact" ref="q-md.option4">control</untrusted>, <untrusted kind="fact" ref="q-md.option0">spin</untrusted>, <untrusted kind="fact" ref="q-md.option1">power</untrusted>, <untrusted kind="fact" ref="q-md.option2">price</untrusted>. Name the best and the worst.
