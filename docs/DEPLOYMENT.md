@@ -1,6 +1,6 @@
 # Parallel World Simulator — Deployment and Operations Runbook
 
-Status: **v1.0** (2026-10-18) · Implements DESIGN §11 and the platform constraints C1–C3 in `REQUIREMENTS.md`. DESIGN wins on any conflict.
+Status: **v1.0** (2026-10-18, checked against `lib/config/env.ts` 2026-10-28) · Implements DESIGN §11 and the platform constraints C1–C3 in `REQUIREMENTS.md`. DESIGN wins on any conflict.
 Audience: whoever deploys or operates PWS (the release manager or the `pws-release-manager` agent). Architecture background: `ARCHITECTURE.md` (§7 jobs, §9 configuration, §10 security, §12 failure modes).
 **(doc decision)** marks a choice DESIGN does not make; all are listed in §12.
 
@@ -14,7 +14,7 @@ Audience: whoever deploys or operates PWS (the release manager or the `pws-relea
 | Jobs | Inngest through the Vercel Marketplace | Free to start; Pro when several run groups run at once |
 | LLM | Anthropic API (dedicated workspace with a spend limit) | models per role from env |
 
-Put the Vercel function region next to the Supabase region (for example Vercel `iad1` with Supabase `us-east-1`) **(doc decision)**: every step makes several database round trips.
+Put the Vercel function region next to the Supabase region (for example Vercel `iad1` with Supabase `us-east-1`; set it in Vercel project settings, `vercel.json` does not pin a region) **(doc decision)**: every step makes several database round trips.
 
 ## 2. Prerequisites
 - **Vercel Pro** team. Hobby is for non-commercial use only, caps functions at 300 s and allows daily cron only, so it is not an option for the team.
@@ -47,6 +47,8 @@ Full semantics and defaults: ARCHITECTURE §9.2. Environment-variable changes ta
 | `LOG_LEVEL` | `info` | `info` | `debug` when debugging jobs | no |
 | `NEXT_PUBLIC_APP_NAME` | unset | optional, e.g. `PWS (preview)` | unset | no |
 
+Other variables the schema (`lib/config/env.ts`) accepts, all optional with zero-setup defaults: `DATABASE_DRIVER` (`postgres` or `pglite`; inferred from `DATABASE_URL`), `PGLITE_DIR` (default `./.data/pglite`), `INNGEST_DEV`, `OPENAI_API_KEY` and `OPENROUTER_API_KEY` (for `AI_PROVIDER=openai|openrouter`), `AI_MODEL_PRICES_JSON` (price overrides per model), and the tunables of `ENV_TUNABLES` in `lib/config/limits.ts` (`MAX_QUEUED_RUNS` 28, `AI_MAX_RETRIES` 3, `AI_CALL_TIMEOUT_MS` 60000, the three temperatures, `MAX_SEED_CHARS` 300000, `MAX_SEEDS` 20, `MAX_ENTITIES` 2000, `CHUNK_TOKENS` 3000, `CHUNK_OVERLAP_TOKENS` 200, `DEFAULT_MAX_ACTIVE_PER_ROUND` 40, `FEED_HALF_LIFE_HOURS` 12). On Vercel the schema refuses `pglite`, refuses `JOB_DRIVER=inline` with a live provider, and requires both Inngest keys with `JOB_DRIVER=inngest`. `ACCESS_CODE` must be at least 12 characters. `NEXT_PUBLIC_APP_NAME` is read by `lib/config/app.ts`, outside the schema. `INNGEST_SIGNING_KEY_FALLBACK` is read by the Inngest SDK itself during key rotation.
+
 ## 4. First deploy, step by step
 1. **Supabase project.** Create it in the chosen region with a strong database password. In **Connect**, copy two strings:
    - **Transaction pooler** (`aws-<n>-<region>.pooler.supabase.com:6543`, user `postgres.<project-ref>`) → `DATABASE_URL`. The app connects with `prepare: false` because this mode has no prepared statements, no `LISTEN/NOTIFY` and no session state (the UI polls instead).
@@ -59,12 +61,11 @@ Full semantics and defaults: ARCHITECTURE §9.2. Environment-variable changes ta
      "$schema": "https://openapi.vercel.sh/vercel.json",
      "framework": "nextjs",
      "installCommand": "pnpm install --frozen-lockfile",
-     "buildCommand": "pnpm db:migrate && pnpm build",
-     "regions": ["iad1"]
+     "buildCommand": "pnpm db:migrate && pnpm build"
    }
    ```
    `maxDuration` is set in code per route (`/api/inngest` and `/api/interviews` 300 s, the seeds route 60 s, everything else 30 s; API.md §2), which takes precedence over `vercel.json` and travels with the route. `pnpm db:migrate` applies the committed migrations over `DIRECT_URL`, always refuses a port-6543 URL, and on Vercel fails the build when PGlite is selected or `DIRECT_URL` is missing **(doc decision)**, so a deployment never goes live against an unmigrated database. Under `DATABASE_DRIVER=pglite` it is a logged no-op, because the PGlite client migrates its directory on first use.
-4. **Inngest.** Vercel → **Marketplace → Inngest → Install**, choose the plan, connect the project for Production and Preview. The integration sets `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` and re-syncs the app on every deploy. If Deployment Protection is on, open **Settings → Deployment Protection → Protection Bypass for Automation**, create the secret and paste it into the Inngest integration settings. For a custom host, set `INNGEST_SERVE_ORIGIN`.
+4. **Inngest.** Vercel → **Marketplace → Inngest → Install**, choose the plan, connect the project for Production and Preview. The integration sets `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` and re-syncs the app on every deploy. If Deployment Protection is on, open **Settings → Deployment Protection → Protection Bypass for Automation**, create the secret and paste it into the Inngest integration settings. In production the serve origin is pinned to `VERCEL_PROJECT_PRODUCTION_URL` (set by Vercel; `lib/jobs/serve-options.ts`) and unauthenticated sync is disabled, so a PUT to `/api/inngest` must be signed.
 5. **Anthropic.** In the Console create a PWS workspace with a monthly spend limit, create a key and store it as `ANTHROPIC_API_KEY` (Sensitive, Production).
 6. **Remaining variables** from §3; mark every secret as Sensitive.
 7. **Deploy**: push to the production branch (`main`) or redeploy. The build runs migrations first, then `next build`; a migration failure fails the build and nothing is promoted.
@@ -134,10 +135,10 @@ Reference costs (DESIGN §0): a default run (80 agents × 16 rounds × 3 replica
 ## 9. Smoke test after every production deploy
 1. `GET https://<domain>/api/health` returns 200 with the database ok, jobs `inngest` ok and the provider `anthropic` configured.
 2. Open the app, pass the access page, open **Settings**: provider `anthropic`, the expected models, drivers `postgres` and `inngest`, gate on, prompt logging off, no mock banner.
-3. Run `pnpm smoke:live -- --target https://<domain>` (no local key needed; set `SMOKE_ACCESS_CODE` because the gate is on; TESTING §14), or by hand: **Load examples** → example 1 → **New run** with 12 agents, 2 rounds, 1 replica → completed → report → one interview question.
+3. By hand (there is no scripted live smoke command yet): **Load examples** → example 1 → **New run** with 12 agents, 2 rounds, 1 replica → completed → report → one interview question.
 4. The Inngest dashboard shows the runs completed without failed steps.
 5. The run cost is under $0.10 and the run header equals the sum of its `llm_calls`.
-6. Delete the smoke scenario. Record the date, commit and cost in `docs/CHANGELOG.md`.
+6. Delete the smoke scenario. Record the date, commit and cost in the release notes (`CHANGELOG.md`).
 
 ## 10. Troubleshooting
 | Symptom | Likely cause | Fix |
@@ -153,7 +154,7 @@ Reference costs (DESIGN §0): a default run (80 agents × 16 rounds × 3 replica
 | `413 FUNCTION_PAYLOAD_TOO_LARGE` on upload | request body above 4.5 MB | files are capped at 4 MB: split the document or paste the relevant text (Blob client uploads are on the roadmap) |
 | "Server configuration is invalid" or `EnvValidationError` in logs | a missing or malformed variable | the log lists the variable names; set them for that environment and redeploy |
 | Mock banner in production | no `AI_PROVIDER` and no provider key | set `AI_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`; redeploy |
-| "Max client connections reached" | pooler exhaustion | lower `POSTGRES_POOL_MAX` (`lib/db/client.ts`) or concurrency; raise the Supabase compute size |
+| "Max client connections reached" | pooler exhaustion | lower concurrency (`MAX_CONCURRENT_RUNS`, `AI_CONCURRENCY`); the app pool is a fixed 5 connections per instance (`POSTGRES_POOL_MAX` constant in `lib/db/client.ts`, not an env variable); raise the Supabase compute size |
 | Database unreachable, Supabase shows the project paused | Free project inactive for a week | restore it in the dashboard; move to Pro |
 | The access page keeps coming back | cookie not stored (a non-HTTPS host gets no Secure cookie) or the code was rotated | use HTTPS; sign in again after a rotation |
 | Interview answer stops early | the 300 s route limit, a provider error (an `error` part in the stream) or a client disconnect | ask again; the failed agent turn is stored with an error marker; check the logs |
@@ -163,7 +164,6 @@ Reference costs (DESIGN §0): a default run (80 agents × 16 rounds × 3 replica
 ```bash
 pnpm install
 pnpm dev              # http://localhost:3000 · PGlite in ./.data/pglite, migrated on first use · mock provider · inline driver
-pnpm seed:examples    # optional; the dashboard's "Load examples" does the same
 ```
 No `.env` file is needed (FR-MOCK-04); the masthead shows the mock banner. Reset the local database with `pnpm db:reset` after stopping `pnpm dev`. A PGlite directory created before the Phase 1 closeout (T1.7, 2026-10-19) needs that reset once: the pre-release migration `0001_domain_schema` was regenerated before the first release (last when T1.7 added the remaining foreign-key indexes), and an old directory cannot apply the new file (the first start fails with a "PGlite migration failed" error). PGlite allows one process per data directory: stop `pnpm dev` before `pnpm db:studio` or any script that opens the database, or point the second process at another `PGLITE_DIR`.
 
@@ -189,7 +189,7 @@ Then `pnpm db:migrate`; in one terminal `pnpm inngest:dev` (`npx inngest-cli@lat
 | Pre-release rehearsal | Supabase dev project | Inngest Dev Server | anthropic |
 
 ### 11.4 Commands
-`pnpm dev` · `build` · `start` · `lint` · `typecheck` · `test` · `test:integration` · `test:e2e` · `test:coverage` · `check` · `check:tokens` · `db:generate` · `db:migrate` · `db:reset` · `db:studio` · `seed:examples` · `inngest:dev` · `smoke:live` (definitions in TESTING §3; the scaffold already has `dev`, `build`, `start`, `lint`, `db:generate`, `db:studio`). On Windows, Git Bash and PowerShell both work; a PGlite lock error almost always means a second process holds `.data/pglite`.
+`pnpm dev` · `build` · `start` · `lint` · `typecheck` · `test` · `test:integration` · `test:e2e` · `test:coverage` · `check` · `check:tokens` · `db:generate` · `db:migrate` · `db:reset` · `db:studio` · `inngest:dev` (definitions in TESTING §3; the scaffold already has `dev`, `build`, `start`, `lint`, `db:generate`, `db:studio`). On Windows, Git Bash and PowerShell both work; a PGlite lock error almost always means a second process holds `.data/pglite`.
 
 ## 12. Access control
 Without `ACCESS_CODE`, anyone who can reach the URL can create scenarios and runs and spend the model budget; the server-side cost caps (per-replica and per-group limits, run-queue limits, report and panel estimates) still apply, but they bound each action, not the number of people taking it. For the team deployment:
