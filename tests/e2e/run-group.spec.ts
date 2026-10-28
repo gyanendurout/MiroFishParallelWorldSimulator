@@ -64,7 +64,7 @@ test("the forum tab lists threads, or says the forum is quiet", async ({ page })
 
   await page.getByRole("radiogroup", { name: "Stream" }).getByText(/^Forum/).click();
   const threads = page.getByRole("feed", { name: "Forum threads" }).getByRole("article");
-  const quiet = page.getByText(/The world is quiet|No posts match/);
+  const quiet = page.getByText(/The world is quiet|No forum threads|No posts match/);
   await expect(threads.first().or(quiet)).toBeVisible();
 });
 
@@ -116,6 +116,9 @@ test("run page is accessible and fits 390 px", async ({ page }) => {
 
   await page.getByRole("radiogroup", { name: "Run panels" }).getByText("Feed").click();
   await expect(page.getByRole("feed")).toBeVisible();
+  // The fixed log bar covers the page's lowest 40 px; axe measures targets there as obscured, so check the stream
+  // where a reader would be looking at it.
+  await page.getByRole("region", { name: "Live stream" }).scrollIntoViewIfNeeded();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
   await expectNoSeriousA11yViolations(page);

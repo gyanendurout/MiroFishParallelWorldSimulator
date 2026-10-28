@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import type { ReportTemplate } from "@/lib/engine/schemas/enums";
 import type { ApiResult } from "@/lib/utils/api";
+import { reportHref } from "@/lib/utils/routes";
 
 export type CompareGroup = Readonly<{ id: string; letter: string; label: string }>;
 export type ReportTemplateOption = Readonly<{ id: ReportTemplate; label: string }>;
@@ -60,7 +61,7 @@ export function CompareRunsDialog({ groups, templates, defaultTemplate, createRe
     setPending(false);
     if (!result.ok) return notify.error(result.error.message);
     setOpen(false);
-    router.push(`/reports/${result.data.report.id}`);
+    router.push(reportHref(result.data.report.id));
   };
   return (
     <Dialog open={open} onOpenChange={setOpen}>

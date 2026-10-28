@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRef, type KeyboardEvent } from "react";
 
 import { cn } from "@/lib/utils";
+import { scenarioHref } from "@/lib/utils/routes";
 
 import { HUB_TABS, HUB_TAB_LABEL, type HubTab } from "../hub-tabs-model";
 
@@ -51,7 +52,7 @@ export function HubTabs({ scenarioId, current, counts }: HubTabsProps) {
           return (
             <li key={tab}>
               <Link
-                href={`/scenarios/${scenarioId}?tab=${tab}`}
+                href={scenarioHref(scenarioId, { tab })}
                 scroll={false}
                 aria-current={active ? "page" : undefined}
                 className={cn(

@@ -6,6 +6,7 @@ import { StatusPill, pillForRunStatus, type RunStatusValue } from "@/components/
 import { buttonVariants } from "@/components/ui/button-variants";
 import { formatDate, formatDuration, formatUsd } from "@/lib/utils/format";
 import { runLetters } from "@/lib/utils/run-letters";
+import { runHref, scenarioHref } from "@/lib/utils/routes";
 
 export type RunGroupRow = Readonly<{
   id: string;
@@ -47,7 +48,7 @@ export function RunsTab({ scenarioId, groups, worldVersions, canStart, worldHead
         {worldHeader}
         {canStart ? (
           <Link
-            href={`/scenarios/${scenarioId}?tab=runs&new=1`}
+            href={scenarioHref(scenarioId, { tab: "runs", new: "1" })}
             scroll={false}
             className={buttonVariants({ variant: "primary" }) + " ml-auto"}
           >
@@ -61,7 +62,7 @@ export function RunsTab({ scenarioId, groups, worldVersions, canStart, worldHead
           body="A run lets the world talk for about a week of simulated time and measures what changes."
           action={
             canStart ? (
-              <Link href={`/scenarios/${scenarioId}?tab=runs&new=1`} scroll={false} className={buttonVariants({ variant: "primary" })}>
+              <Link href={scenarioHref(scenarioId, { tab: "runs", new: "1" })} scroll={false} className={buttonVariants({ variant: "primary" })}>
                 Start run
               </Link>
             ) : undefined
@@ -104,12 +105,12 @@ export function RunsTab({ scenarioId, groups, worldVersions, canStart, worldHead
                   <td className="readout px-3 py-3">{durationOf(group)}</td>
                   <td className="px-3 py-3">
                     <span className="flex gap-3 text-sm">
-                      <Link href={`/runs/${group.id}`} className="underline underline-offset-4">
+                      <Link href={runHref(group.id)} className="underline underline-offset-4">
                         Open<span className="sr-only"> run {letters.get(group.id)}</span>
                       </Link>
                       {canStart ? (
                         <Link
-                          href={`/scenarios/${scenarioId}?tab=runs&new=1&variantOf=${group.id}`}
+                          href={scenarioHref(scenarioId, { tab: "runs", new: "1", variantOf: group.id })}
                           scroll={false}
                           className="underline underline-offset-4"
                         >

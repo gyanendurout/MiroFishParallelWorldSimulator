@@ -45,6 +45,34 @@ const PLATFORM_OPTIONS = (feed: number, forum: number) => [
   { value: "forum" as const, label: `Forum (${forum})` },
 ];
 
+type FeedEmptyProps = Readonly<{
+  reason: "before-day-1" | "filtered" | "none-on-platform";
+  platform: Platform;
+  onClear: () => void;
+}>;
+
+/** UI §5.4 empty states of the stream: a quiet world, filters that hide everything, or a platform nobody posted on. */
+export function FeedEmpty({ reason, platform, onClear }: FeedEmptyProps) {
+  if (reason === "before-day-1") {
+    return <EmptyState surface="observatory" title="The world is quiet." body="Posts appear after Day 1, usually within a minute." />;
+  }
+  if (reason === "none-on-platform") {
+    const noun = platform === "feed" ? "feed posts" : "forum threads";
+    return <EmptyState title={`No ${noun} in this replica.`} body="Agents posted on the other platform, or this replica has not reached this one yet." />;
+  }
+  return (
+    <EmptyState
+      title="No posts match these filters."
+      body="Widen the round range or clear a filter."
+      action={
+        <Button variant="secondary" onClick={onClear}>
+          Clear filters
+        </Button>
+      }
+    />
+  );
+}
+
 /** The observatory stream column: Feed and Forum tabs, replica switcher, follow-live, filters and the virtualised list. */
 export function LiveFeed(props: LiveFeedProps) {
   const { runId, segments, filters, platform } = props;
@@ -95,13 +123,11 @@ export function LiveFeed(props: LiveFeedProps) {
           </Button>
         </p>
       ) : null}
-      {nothingYet ? (
-        <EmptyState surface="observatory" title="The world is quiet." body="Posts appear after Day 1, usually within a minute." />
-      ) : entries.length === 0 ? (
-        <EmptyState
-          title="No posts match these filters."
-          body="Widen the round range or clear a filter."
-          action={hasActiveFilters(filters) ? <Button variant="secondary" onClick={() => props.onFiltersChange(NO_FILTERS)}>Clear filters</Button> : undefined}
+      {nothingYet || entries.length === 0 ? (
+        <FeedEmpty
+          reason={nothingYet ? "before-day-1" : hasActiveFilters(filters) ? "filtered" : "none-on-platform"}
+          platform={platform}
+          onClear={() => props.onFiltersChange(NO_FILTERS)}
         />
       ) : (
         <FeedList

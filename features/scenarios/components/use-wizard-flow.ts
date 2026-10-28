@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type Dispatch, type RefObject } from "reac
 import { notify } from "@/components/shared/notify";
 
 import type { ApiResult } from "@/lib/utils/api";
+import { scenarioHref } from "@/lib/utils/routes";
 import { createScenarioAction, updateScenarioAction } from "../actions";
 import {
   asTemplate,
@@ -111,7 +112,7 @@ export function useWizardFlow(input: FlowInput) {
     if (!started.ok) return setCreateError(started.error.message);
     const reading = seedCount === 1 ? "Reading 1 seed…" : `Reading ${seedCount} seeds…`;
     notify.success(seedCount ? `Scenario created. ${reading}` : "Scenario created.");
-    router.push(`/scenarios/${state.scenarioId}`);
+    router.push(scenarioHref(state.scenarioId));
   };
   const back = () => (state.step === 0 ? router.push("/") : go((state.step - 1) as WizardStep));
   const saveDraft = () =>

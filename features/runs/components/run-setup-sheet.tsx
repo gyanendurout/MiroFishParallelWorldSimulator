@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { ApiResult } from "@/lib/utils/api";
+import { runHref, scenarioHref } from "@/lib/utils/routes";
 
 import {
   eventProblem,
@@ -126,13 +127,13 @@ export function RunSetupSheet(props: SheetProps) {
     });
   }, [open, variantOf, draftVariant, baseSeed, setForm]);
 
-  const close = () => router.replace(`/scenarios/${props.scenarioId}?tab=runs`, { scroll: false });
+  const close = () => router.replace(scenarioHref(props.scenarioId, { tab: "runs" }), { scroll: false });
   const start = async () => {
     setPending(true);
     const result = await props.actions.create(body);
     setPending(false);
     if (!result.ok) return notify.error(result.error.message);
-    router.push(`/runs/${result.data.runGroup.id}`);
+    router.push(runHref(result.data.runGroup.id));
   };
   const choosePreset = (id: PresetId) => {
     const plan = props.plans[id];

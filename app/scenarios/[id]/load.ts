@@ -8,6 +8,7 @@ import { GraphQuery } from "@/features/knowledge/schemas";
 import { getScenarioHub, type ScenarioHubDto } from "@/features/scenarios/queries";
 import type { WorldVersion } from "@/features/worlds/components/world-version-menu";
 import { runLetters } from "@/lib/utils/run-letters";
+import { IdParams } from "@/lib/utils/api";
 import { isAppError } from "@/lib/utils/errors";
 import { createLogger } from "@/lib/utils/logger";
 
@@ -30,6 +31,7 @@ export function worldVersionsOf(hub: ScenarioHubDto): WorldVersion[] {
 
 /** R3 for the page: a missing scenario is a 404 page. */
 export async function loadHub(id: string): Promise<ScenarioHubDto> {
+  if (!IdParams.safeParse({ id }).success) notFound();
   try {
     return await getScenarioHub(id);
   } catch (error) {

@@ -1,4 +1,5 @@
 import { shortId } from "@/lib/utils/format";
+import { runHref } from "@/lib/utils/routes";
 
 type EvidenceLike = Readonly<{ ref: string; postId: string; quote: string | null }>;
 export type SectionNote = Readonly<{
@@ -40,5 +41,5 @@ export function uncitedQuotes<E extends EvidenceLike>(bodyMd: string, evidence: 
 
 /** Links open the post in its own replica (R23 `citedPosts`); a post not listed there falls back to replica 0 (EN §17.1). */
 export function postHref(groupId: string, postId: string, replica = 0): string {
-  return `/runs/${groupId}?replica=${replica}&post=${postId}`;
+  return runHref(groupId, { replica: String(replica), post: postId });
 }

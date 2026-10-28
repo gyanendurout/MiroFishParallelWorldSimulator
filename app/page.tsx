@@ -15,7 +15,6 @@ import { systemClock } from "@/lib/utils/clock";
 export const maxDuration = 300;
 
 const DASHBOARD_LIMIT = 100;
-const EXAMPLE_RUN_GROUPS = 4;
 
 /** UI §6.1 scenario dashboard (PD-30: the page composes the Lane B query itself). */
 export default async function DashboardPage() {
@@ -24,13 +23,13 @@ export default async function DashboardPage() {
 
   const now = systemClock.now().getTime();
   const templates = toTemplateCardModels(SCENARIO_TEMPLATES);
-  const standard = presetFacts(RUN_PRESETS).find((preset) => preset.id === "standard");
+  const presets = presetFacts(RUN_PRESETS);
   const cards: ExampleCard[] = EXAMPLES.map((example) => ({
     key: example.key,
     title: example.title,
     question: example.question,
     templateLabel: templateLabel(templates, example.template),
-    costBand: `${standard?.costBand ?? "a few dollars"} × ${EXAMPLE_RUN_GROUPS} runs`,
+    costBand: `${presets.find((preset) => preset.id === example.preset)?.costBand ?? "a few dollars"} for the baseline run`,
     scenarioId: items.find((item) => item.exampleKey === example.key)?.id ?? null,
   }));
   return (

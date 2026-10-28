@@ -44,6 +44,18 @@ function Trail({ trail }: { readonly trail: readonly Crumb[] }) {
   );
 }
 
+/** FR-MOCK-06: CSS-only, shown when the root layout marks the body `data-mock="true"` (PD-39). */
+function MockMarker() {
+  return (
+    <span
+      data-testid="mock-marker"
+      className="readout hidden h-6 shrink-0 items-center rounded-full border border-border-strong px-2 text-xs text-world-ink in-data-[mock=true]:inline-flex"
+    >
+      Mock
+    </span>
+  );
+}
+
 function Wordmark({ hasBack }: { readonly hasBack: boolean }) {
   return (
     <Link
@@ -77,6 +89,7 @@ export function Masthead({ trail, cost }: MastheadProps) {
     >
       <div className="flex h-13 items-center gap-4 border-b border-border px-gutter md:h-14 md:gap-6">
         <Wordmark hasBack={back !== null} />
+        <MockMarker />
         {back?.href ? (
           <Link
             href={back.href}

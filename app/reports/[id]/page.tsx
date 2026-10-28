@@ -11,8 +11,10 @@ import { templateLabel, toTemplateCardModels } from "@/features/scenarios/templa
 import { getRepositories } from "@/lib/db/repositories";
 import { expandSchedule } from "@/lib/engine";
 import { REPORT_TEMPLATE_DEFS, SCENARIO_TEMPLATES } from "@/lib/templates";
+import { IdParams } from "@/lib/utils/api";
 import { isAppError } from "@/lib/utils/errors";
 import { runLetters } from "@/lib/utils/run-letters";
+import { scenarioHref } from "@/lib/utils/routes";
 
 type Props = PageProps<"/reports/[id]">;
 
@@ -26,6 +28,7 @@ function daysOf(schedule: Parameters<typeof expandSchedule>[0]): number {
 }
 
 async function compose(id: string): Promise<ReportPageData> {
+  if (!IdParams.safeParse({ id }).success) notFound();
   const { data } = await getReportView(id);
   const repos = await getRepositories();
   const [scenario, siblings] = await Promise.all([
@@ -80,7 +83,7 @@ export default async function ReportPage({ params, searchParams }: Props) {
       width="report"
       trail={[
         { label: "Scenarios", href: "/" },
-        { label: data.scenario.title, href: `/scenarios/${data.scenario.id}?tab=reports` },
+        { label: data.scenario.title, href: scenarioHref(data.scenario.id, { tab: "reports" }) },
         { label: "Report" },
       ]}
     >

@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { PageShell } from "@/app/_chrome/page-shell";
 import { InterviewShell } from "@/features/interviews/components/interview-shell";
 import { parseParams } from "@/features/interviews/url-state";
+import { scenarioHref } from "@/lib/utils/routes";
 
 import { loadInterview, loadWorkspace } from "./load";
 
@@ -22,7 +23,7 @@ export default async function InterviewPage({ params, searchParams }: Props) {
       width="wide"
       trail={[
         { label: "Scenarios", href: "/" },
-        { label: workspace.scenarioTitle, href: `/scenarios/${workspace.scenarioId}` },
+        { label: workspace.scenarioTitle, href: scenarioHref(workspace.scenarioId) },
         { label: `Run ${workspace.label}` },
         { label: "Interviews" },
       ]}

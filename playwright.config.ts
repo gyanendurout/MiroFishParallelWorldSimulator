@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 import { DEFAULT_APP_NAME } from "./lib/config/app";
+import { E2E_ACCESS_CODE } from "./tests/e2e/support/access-code";
 
 const DEFAULT_PORT = 3100;
 const isCI = Boolean(process.env.CI);
@@ -18,6 +19,19 @@ function e2ePort(): number {
 
 const PORT = e2ePort();
 const BASE_URL = `http://localhost:${PORT}`;
+/** A second server with `ACCESS_CODE` set serves tests/e2e/access.spec.ts; it runs `next start`, so it needs a build. */
+const ACCESS_PORT = PORT + 1;
+const ACCESS_URL = `http://localhost:${ACCESS_PORT}`;
+const withAccessServer = isCI || Boolean(process.env.E2E_ACCESS);
+process.env.E2E_ACCESS_URL = withAccessServer ? ACCESS_URL : "";
+
+const MOCK_ENV = {
+  AI_PROVIDER: "mock",
+  JOB_DRIVER: "inline",
+  DATABASE_DRIVER: "pglite",
+  // Pinned so .env.local or the shell cannot make the server and the specs disagree.
+  NEXT_PUBLIC_APP_NAME: DEFAULT_APP_NAME,
+} as const;
 
 /**
  * E2E in zero-setup mode: mock AI provider, inline jobs and PGlite. The database defaults to memory://, a fresh
@@ -47,22 +61,30 @@ export default defineConfig({
   },
   expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.01, animations: "disabled" } },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
-  webServer: {
-    command: isCI ? `pnpm start --port ${PORT}` : `pnpm dev --port ${PORT}`,
-    url: `${BASE_URL}/api/health`,
-    reuseExistingServer: !isCI,
-    timeout: 180_000,
-    env: {
-      AI_PROVIDER: "mock",
-      JOB_DRIVER: "inline",
-      DATABASE_DRIVER: "pglite",
-      PGLITE_DIR: process.env.PGLITE_DIR?.trim() || "memory://",
-      // Pinned so .env.local or the shell cannot make the server and the specs disagree.
-      NEXT_PUBLIC_APP_NAME: DEFAULT_APP_NAME,
-      // The /dev/ui gallery specs run against `next start` in CI too (lib/config/app.ts).
-      ENABLE_DEV_UI: "1",
-      // Fixture-backed specs (run and report pages) drive `fx-` ids until Lane B T3.3 lands (removed in T4.7.5).
-      USE_FIXTURES: "1",
+  webServer: [
+    {
+      command: isCI ? `pnpm start --port ${PORT}` : `pnpm dev --port ${PORT}`,
+      url: `${BASE_URL}/api/health`,
+      reuseExistingServer: !isCI,
+      timeout: 180_000,
+      env: {
+        ...MOCK_ENV,
+        PGLITE_DIR: process.env.PGLITE_DIR?.trim() || "memory://",
+        // The /dev/ui gallery specs run against `next start` in CI too (lib/config/app.ts).
+        ENABLE_DEV_UI: "1",
+      },
     },
-  },
+    ...(withAccessServer
+      ? [
+          {
+            // /api/health is outside the gate, so the readiness probe needs no cookie.
+            command: `pnpm start --port ${ACCESS_PORT}`,
+            url: `${ACCESS_URL}/api/health`,
+            reuseExistingServer: !isCI,
+            timeout: 180_000,
+            env: { ...MOCK_ENV, PGLITE_DIR: "memory://", ACCESS_CODE: E2E_ACCESS_CODE },
+          },
+        ]
+      : []),
+  ],
 });

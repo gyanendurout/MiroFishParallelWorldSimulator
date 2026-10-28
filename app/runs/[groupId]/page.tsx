@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { PageShell } from "@/app/_chrome/page-shell";
 import { RunGroupMonitor } from "@/features/runs/components/run-group-monitor";
 import { createReportAction } from "@/features/reports/actions";
+import { scenarioHref } from "@/lib/utils/routes";
 
 import { loadRunPage, replicaParam } from "./load";
 
@@ -25,7 +26,7 @@ export default async function RunGroupPage({ params, searchParams }: Props) {
       width="wide"
       trail={[
         { label: "Scenarios", href: "/" },
-        { label: scenario.title, href: `/scenarios/${scenario.id}?tab=runs` },
+        { label: scenario.title, href: scenarioHref(scenario.id, { tab: "runs" }) },
         { label: `Run ${data.letter}` },
       ]}
     >

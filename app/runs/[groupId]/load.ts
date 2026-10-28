@@ -15,6 +15,7 @@ import { latestSharesOfVoice, toReplicaRounds, toSentimentHist } from "@/feature
 import { PostsQuery, RoundsQuery, RunQuery } from "@/features/runs/schemas";
 import { templateLabel, toTemplateCardModels } from "@/features/scenarios/template-model";
 import { getRepositories } from "@/lib/db/repositories";
+import { IdParams } from "@/lib/utils/api";
 import { isAppError } from "@/lib/utils/errors";
 import { runLetters } from "@/lib/utils/run-letters";
 import { SCENARIO_TEMPLATES } from "@/lib/templates";
@@ -23,6 +24,7 @@ const STREAM_PAGE = 50;
 const FALLBACK_SUBJECT = "the subject";
 
 async function compose(groupId: string, replica: number): Promise<RunPageData> {
+  if (!IdParams.safeParse({ id: groupId }).success) notFound();
   const repos = await getRepositories();
   const snapshot = await loadRunGroupSnapshot(groupId);
   const [status, scenario, world, siblings] = await Promise.all([

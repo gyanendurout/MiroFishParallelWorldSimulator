@@ -3,6 +3,7 @@ import Link from "next/link";
 import { StatusPill, pillForRunStatus } from "@/components/shared/status-pill";
 import { formatDate, formatUsd } from "@/lib/utils/format";
 import { runLetters } from "@/lib/utils/run-letters";
+import { runHref } from "@/lib/utils/routes";
 
 import type { ScenarioHubDto } from "../queries";
 
@@ -32,7 +33,7 @@ export function RecentRuns({ groups }: Readonly<{ groups: ScenarioHubDto["runGro
               {group.replicas}× · {formatUsd(group.costUsd)} · {formatDate(group.createdAt)}
             </span>
             <Link
-              href={`/runs/${group.id}`}
+              href={runHref(group.id)}
               className="ml-auto inline-flex min-h-6 items-center text-sm underline-offset-4 hover:underline pointer-coarse:min-h-11"
             >
               Open<span className="sr-only"> run {letters.get(group.id)}</span> →

@@ -23,16 +23,23 @@ async function allAgents(worldId: string, first: WorldPageDto): Promise<AgentSum
   return agents;
 }
 
-/** Segments, diversity stats and agents of a world (R11); null when the world has no spec or stats yet. */
-export async function loadWorldPage(worldId: string): Promise<WorldPageData | null> {
+/**
+ * Segments, diversity stats and agents of a world (R11); null when the world has no spec or stats yet.
+ * `agents: "none"` reads one agent only, for callers that need the segments (the Overview bar).
+ */
+export async function loadWorldPage(
+  worldId: string,
+  options: Readonly<{ agents?: "all" | "none" }> = {},
+): Promise<WorldPageData | null> {
+  const all = options.agents !== "none";
   try {
-    const { data } = await getWorldView(worldId, WorldQuery.parse({ limit: PAGE_LIMIT_MAX }));
+    const { data } = await getWorldView(worldId, WorldQuery.parse({ limit: all ? PAGE_LIMIT_MAX : 1 }));
     if (!("agents" in data) || !data.world.stats) return null;
     return {
       worldId,
       stats: data.world.stats,
       segments: data.segments,
-      agents: await allAgents(worldId, data),
+      agents: all ? await allAgents(worldId, data) : [],
     };
   } catch (error) {
     if (isAppError(error) && error.code === "NOT_FOUND") return null;

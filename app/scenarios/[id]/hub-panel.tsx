@@ -27,7 +27,7 @@ type HubPanelProps = Readonly<{
 /** The current world's segments for the Overview bar; none until the world has a spec. */
 async function overviewSegments(hub: ScenarioHubDto): Promise<SegmentSlice[]> {
   const world = currentWorld(hub.worlds);
-  const page = world?.status === "ready" ? await loadWorldPage(world.id) : null;
+  const page = world?.status === "ready" ? await loadWorldPage(world.id, { agents: "none" }) : null;
   if (!page) return [];
   const slots = assignColorSlots(page.segments.map((s) => ({ id: s.id, share: s.share, colorSlot: s.colorSlot })));
   return page.segments.map((s) => ({

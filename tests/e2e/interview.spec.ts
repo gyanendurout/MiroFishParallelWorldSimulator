@@ -38,7 +38,8 @@ test("the page opens with the replica selector, the silent note and the agent li
 
   await expect(page.getByText("Silent: interviews never change agents or the run.")).toBeVisible();
   await expect(page.getByRole("radio", { name: /Replica 1 of \d/ })).toBeChecked();
-  await expect(page.getByRole("listbox", { name: "Agents" }).getByRole("option")).toHaveCount(agentCount);
+  // The picker lists the sampled agents and the named actors, so at least the world's target size.
+  await expect.poll(() => page.getByRole("listbox", { name: "Agents" }).getByRole("option").count()).toBeGreaterThanOrEqual(agentCount);
   await expect(page.getByText("Pick an agent to interview.")).toBeVisible();
   await expectNoSeriousA11yViolations(page);
 });
@@ -92,7 +93,7 @@ test("Price check adds the price cards, states the size and the estimate, and Ru
 
   await page.getByRole("button", { name: "Price check" }).click();
   await expect(page.getByRole("list", { name: "Panel questions" }).getByRole("listitem")).toHaveCount(5);
-  await expect(page.getByText(new RegExp(`PANEL · ${agentCount} agents × 5 questions`))).toBeVisible();
+  await expect(page.getByText(/PANEL · \d+ agents × 5 questions/)).toBeVisible();
   await expect(page.getByText(/Estimate ≈ \$\d+\.\d+ · \d+ model calls/)).toBeVisible();
 
   await page.getByRole("button", { name: "Run panel" }).click();
