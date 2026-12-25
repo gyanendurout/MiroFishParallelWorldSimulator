@@ -10,7 +10,7 @@ Short, durable notes for future sessions. Keep under about 150 lines; edit in pl
 - TDD; Zod at every boundary; only `AppError` classes; logger only via `lib/utils/logger.ts`; `process.env` only in `lib/config/**`.
 - Layering is lint-enforced: components never import features; features never import each other; `app/` uses the engine only through `@/lib/engine`.
 - All randomness through seeded streams `(seed, purpose, round, agentIndex)`; mock mode must be byte-identical and resume must equal uninterrupted.
-- Commits: explicit pathspec, `PWS Build` identity, no attribution trailers, no `git add -A`, no pushes from build sessions; never commit `progress.md`, `task_plan.md`, `findings.md`, `graphify-out/`, and implementers never commit `docs/plans/`.
+- Commits: explicit pathspec, `PWS Build` identity, no attribution trailers, no `git add -A`, pushes only when the owner asks in the current conversation (implementer subagents never push); never commit `progress.md`, `task_plan.md`, `findings.md`, `graphify-out/`, and implementers never commit `docs/plans/`.
 - Next.js here is a newer major with breaking changes: read `node_modules/next/dist/docs/` before writing Next code.
 
 ## Gotchas

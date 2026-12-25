@@ -50,7 +50,7 @@ Gates must be green before any commit: `pnpm lint && pnpm typecheck && pnpm test
 ## Working in this repository (agents)
 - Lanes own folders (see master plan §1): A engine/AI/templates, B data/jobs/ingest/API/scripts, C UI, D quality/harness. Stay inside your lane's folders unless the task says otherwise; shared contracts change via a doc update first.
 - Parallel implementers work in separate git worktrees; the coordinator merges branches into `main`.
-- **Commits**: stage by explicit path (never `git add -A`); conventional messages (`feat(engine): …`, `fix(api): …`, `docs: …`, `test: …`, `chore: …`); never commit `progress.md`, `task_plan.md`, `findings.md`, `graphify-out/` as part of a feature commit; no pushes from build sessions.
+- **Commits**: stage by explicit path (never `git add -A`); conventional messages (`feat(engine): …`, `fix(api): …`, `docs: …`, `test: …`, `chore: …`); never commit `progress.md`, `task_plan.md`, `findings.md`, `graphify-out/` as part of a feature commit; push only when the owner asks for it in the current conversation (implementer subagents never push).
 - Definition of Done: spec implemented exactly (no extras), tests prove behaviour, gates green, docs updated when behaviour changed, reviewed (spec compliance, then code quality), committed.
 - **Model routing (owner preference: always cost-sensitive — use the cheapest model that meets the quality bar):**
   - Coordinator/orchestration, merging, dispatching, plan/status docs: Sonnet 5.5.

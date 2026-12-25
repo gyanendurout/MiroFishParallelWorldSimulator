@@ -28,7 +28,7 @@ Gates before any change lands: `pnpm check` (lint, typecheck, coverage with the 
 
 ## 3. Deploy
 
-Follow `docs/DEPLOYMENT.md` (topology, environment table, first deploy, preview policy, rollback, monitoring, smoke test, troubleshooting). Nothing in the repository deploys by itself and no session has pushed.
+Follow `docs/DEPLOYMENT.md` (topology, environment table, first deploy, preview policy, rollback, monitoring, smoke test, troubleshooting). Nothing in the repository deploys by itself. `main` was first pushed to GitHub on 2026-12-25 at the owner's request; sessions push only when the owner asks.
 
 ## 4. Owner actions checklist
 
