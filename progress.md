@@ -27,3 +27,67 @@
 - Scaffold complete (Opus): gates green (lint, typecheck, 69 unit tests, build, 2 e2e). Committed milestone 1. Dispatched Phase 1 plan writer with T1.0 hardening backlog. Sweep agent got extra fixes (maxRuntime 150 s, vitest.config.mts, db:migrate no-op, Node range).
 - Docs sweep complete (Sonnet, 108 replacements). Final contradictions settled (error class names, tunables source = ENGINE s20, stale 240 s / version refs). Committed faea5c9. Waiting on Phase 1-4 plan writers; next: execute T1.0 on main, then parallel lanes in worktrees.
 - Phase 3 API plan complete (6,310 lines, 29 tasks). Cross-lane needs: engine facade prepareSeed(), DefaultRunEvent.authorRole, Lane B owns lib/engine/schemas/dto.ts. Messaged Phase 1/2 plan writers.
+- 20:14 IST session limit reset. Resumed Phase 1/2/4 plan writers. Committed Phase 3 plan.
+- 20:20 Dispatched T1.0 scaffold hardening implementer (Opus) on main. Phase 1/2/4 plan writers resumed. Execution model: T1.0 sequential on main; then parallel lanes in git worktrees (Agent isolation=worktree), spec review + quality review per task, merge per task.
+- Phase 4 UI plan complete (9,127 lines, 69 tasks). Wrote cross-lane addendum resolving G1-G14; messaged Phase 1/2 writers (posts.title, facade exports, ENV_TUNABLES, errors/logger shapes). Committed.
+- T1.0 complete: commit e74e9a6 (230 tests, gates green). Spec review dispatched (Sonnet). Note: shared git index -> coordinator commits use explicit paths; implementers in worktrees.
+- T1.0 spec review PASS; quality review 'with fixes' (3 important: redaction bypass, non-hermetic vitest env, db-reset guard; minors). Fix list sent to implementer. Next: re-review, then Phase 1 lanes when plan lands.
+- T1.0 fix commit a220248 re-reviewed: READY. Final minors follow-up requested (vitest setup file, redaction edge cases, file:// mkdir). T1.0 effectively complete.
+- T1.0 COMPLETE (5e007a9, 284 tests). Project CLAUDE.md + AGENTS.md pointer committed. Waiting on Phase 1/2 plans to launch parallel lanes.
+- 22:3x Phase 1 plan committed (7f81795, 19.2k lines, 25 subtasks, code verified in scratch: 652 tests). Dispatched T1.2 implementer (Opus) on main. Phase 2 plan writer told to align with Phase 1 hand-off. Order: T1.2 -> T1.1 (main) -> Lane A (T1.6->T1.3) || Lane B (T1.4->T1.5) in worktrees -> T1.7.
+- T1.2 COMPLETE (6 commits .. d405ccb; 388 tests; byte-identical to plan). Dispatched T1.1 implementer (Opus, main) + T1.2 two-stage reviewer (Sonnet). Review model adapted: one reviewer runs spec stage then quality stage sequentially.
+- T1.1 COMPLETE (b16c2db..20c6d54; 438 tests). Known defects queued for review/fix: keyset cursor microsecond precision, recount mixes replicas/seed posts, recomputeGroupStatus needs caller txn, plain Error in appendJobEvent, UTF-16 char count. Dispatched: T1.1 two-stage reviewer (Sonnet); Lane A (T1.6->T1.3) and Lane B (T1.4->T1.5) implementers in isolated worktrees (Opus).
+- 2026-10-19 00:xx T1.2 review: spec PASS, quality 'with fixes' (4 important + minors). Fix list sent to T1.2 implementer (on main; lib/engine/schemas + API/DATA_MODEL docs). Deferred to T1.7: rename id arrays -> *_IDS, barrel narrowing, constants extraction. ESLint now ignores .claude/** (f31fe21).
+- Lane A COMPLETE on branch worktree-agent-a3a6257363fb694fc (HEAD a82e6d8; 553 tests in tree). Hand-off notes added to addendum (a273c75). Lane A reviewer dispatched (in worktree). Merge into main after T1.2 fix commit lands (shared file lib/engine/schemas/index.ts).
+- Lane A merged into main (43d50e9); lint/typecheck OK; 553 tests. Pending: T1.2 fixes (main), T1.1 review, Lane A review, Lane B (T1.4->T1.5), Phase 2 plan.
+- Lane B COMPLETE (HEAD ddfe89c, 538 tests in tree) and merged into main (3f91385). Follow-up fix list sent (error-event ruling, payload shapes, NonRetriableError, inline unhandled rejection, NAT64/SIIT, filename sanitizer, coverage). Typecheck on main currently red only due to T1.2 fixer's test-first edits (uncommitted).
+- T1.1 review: spec PASS, quality 'with fixes' (I-1 timestamptz(3), I-2 nullsFirst indexes, I-3 FK indexes, I-4 run-scoped recount + per-run seed materialisation ruling, I-5 index order, I-6 cost guards; minors). Fix list sent to T1.1 implementer (main, lib/db). Phase 2 writer informed of ruling.
+- Lane A review: spec PASS, quality 'with fixes' (abort->fallback, fallback on provider failures, uncapped retry-after, temperature no-op on 5.5 models, missing error-path tests). Rulings R1-R6 issued (fallback only for invalid output; abort rethrows; retry-after cap; omit temperature for 5.5; retryable by reason; redact promptText). Fix cycle sent to Lane A implementer on its branch.
+- T1.2 fix commit 393364e (707 tests in clean worktree; schemas branches 94%). Re-review requested. Addendum: Phase 3 must use ScenarioSettingsBaseSchema.partial(); docs-keeper backlog started.
+- Lane B follow-up 454fc6e ready (600 tests); merge into main deferred until T1.1 fix commit (working tree overlap). Lane B two-stage reviewer dispatched (worktree). Addendum d5d5521.
+- Lane A fix commit 1605267 (652 tests on branch). Merge deferred (DATA_MODEL overlap with T1.1 fixer's staged changes). Re-review requested.
+- All Phase 1 lanes merged: main b6edf23, 888 tests, gates green. T1.2 re-review: one new Important (Patch schema) -> T1.7. Requesting T1.1 re-review; dispatching T1.7 (Phase 1 exit).
+- T1.7 dispatched (Opus, main): coverage gate + closeout items. Pending: T1.1/Lane A re-reviews, Lane B review, Phase 2 plan.
+- Lane A re-review: READY (merged). Part C added to T1.7 (RetryAfterError mapping, ledger/warning hygiene, no model text in events). Pending: T1.7, T1.1 re-review, Lane B review, Phase 2 plan.
+- Lane B review: spec PASS, quality 'with fixes' (I1-I6). Queued as T1.8 on main after T1.7. Lane B worktree removed.
+- T1.1 re-review: READY; R-1 ruling base_like_count + materializeSeeds -> T1.7 Part D. All Phase 1 reviews done except T1.7 itself. Pending: T1.7 (A-D), T1.8 (Lane B hardening), Phase 2 plan.
+- Phase 2 plan committed (0882c29; 13,211 lines, 53 tasks, verified 1,205 tests in scratch). Phase 2 execution groups G1-G9 defined (see plan headings). Dispatched Lane C T4.1 (UI foundation, 4.0.1 + 4.1.1-4.1.17) in a worktree (Opus). Waiting on T1.7 (gate for Lane A Phase 2 and Lane B T1.8/T3.1).
+- T1.7 COMPLETE (3e9026d, 70bcce3, eda7811; 916 tests; coverage gate 80% on lib, actual 90.75% branches). Phase 1 exit reached. Dispatching: T1.7 review (Sonnet), Lane A Phase 2 G1 (T2.0, T2.1a-c; Opus, main), Lane B T1.8 hardening (Opus, worktree).
+- T1.7 review: READY. Coverage gate wired into pnpm check + CLAUDE.md. Follow-ups recorded (seed baseLikeCount in T2.5b; structured.ts hygiene in G2; Phase 3 strict patch schema).
+- Phase 2 G1 COMPLETE (5 commits .. ba16f11; 936 tests). Rulings recorded (ledger_write_failed, merge-entities writes graph). Dispatching G1 review + G2 (T2.2a-e).
+- G1 review: READY with fixes -> assigned as G3's first commit. G2 running; Lane B T1.8 and Lane C T4.1 running.
+- Lane B T1.8 COMPLETE (2b600cd, e606ca7; 981 tests) and merged (381fc78). Dispatched T1.8 review (worktree) + Lane B T3.1 (API foundation, Tasks 1-11; Opus, new worktree). Running: G2 (main), Lane C T4.1, T1.8 review, T3.1.
+- Phase 2 G2 COMPLETE (..8e6a7ba; 1,048 tests). Rulings recorded (prepareSeed reuses ingest normaliser). Dispatching G2 review + G3 (T2.3a-b, T2.4a-d, T2.5a-b with G1 follow-ups first).
+- Independent review of T1.8 (launched by the implementer) found HIGH bypasses: HTML pre-scan evasion, DOCX JSZip differential, chunker whitespace amplification; MEDIUM PDF budget bypass + drain livelock. Dispatched T1.9 fix cycle to Lane B hardening agent on its branch. Formal T1.8 review still running (findings to be consolidated).
+- Formal T1.8 review: spec PASS; quality fix-forward (same bypasses + more shapes). Forwarded additions to the T1.9 fixer. Running: G3 (main), G2 review, Lane C T4.1, Lane B T3.1, T1.9.
+- G2 review: READY; follow-ups assigned as G4's first commit. Running: G3, Lane C T4.1, Lane B T3.1, T1.9.
+- 2026-10-19 10:3x Owner requested a laptop restart. Wrote docs/plans/STATUS.md (status, in-flight branches, resume procedure, ordered next steps). Asked the 4 running agents to stop at their next clean commit. main=f9730d7 (G3 partial: T2.3a-b, T2.4a-b committed).
+- G3 paused cleanly after T2.4c (1fe0e4e; 1,120 tests). Resume at T2.4d. Waiting for Lane C, Lane B T3.1 and T1.9 to stop.
+- Pre-restart snapshot: UI branch 783a716 (T4.1 likely complete, clean), API branch f348d2e (Tasks 1-9, clean), T1.9 branch e606ca7 with uncommitted WIP in its worktree. STATUS.md updated. Owner cleared to restart.
+- Lane C T4.1 COMPLETE on its branch (783a716; 1,207 tests). Only T1.9 remains unreported (WIP on disk). STATUS.md updated.
+- T1.9 COMPLETE (c7db789) and merged into main. ALL FOUR AGENTS STOPPED CLEANLY. STATUS.md final pre-restart state.
+- 2026-10-24 Resumed after restart (model: Opus 5.5). Merged T4.1 UI foundation into main (913db59); lint/typecheck green; retired T1.9 + T4.1 worktrees. Dispatched: Lane A G3 remainder+self-review (main), Lane B T3.1 Tasks 10-11 + T3.2 + self-review (existing worktree), Lane C T4.2 + layout nonce + not-found/error + self-review (new worktree), reviewer for T1.9 and T4.1. New process: implementers run their own two-stage reviewer subagent and fix Important+ before reporting.
+- Owner: always cost-sensitive. Routing updated in CLAUDE.md + STATUS.md (Sonnet default; Opus only engine core T2.6/T2.9/T2.11, security review, design decisions).
+- T1.9/T4.1 reviews: keep, fix-forward. T1.10 PDF/HTML DoS fixes dispatched (Sonnet, worktree). T4.1 follow-ups sent to the T4.2 agent.
+- G3 COMPLETE (ecb0b17; 1,495 tests; reviewed). Dispatched G4 (G2 follow-ups + T2.6a-i round engine; Opus per routing).
+- Lane B T3.1+T3.2 COMPLETE (25d5706). Merge held until UI T4.2 (layout nonce). T3.3 waits for G9.
+- T1.10 merged (eab2a4f). PDF scan adversarial review deferred to Phase 5 security review (Opus).
+- G4 COMPLETE (0e66b72; 1,653 tests). Dispatched G5 metrics/aggregation/narratives on Sonnet + timing-test stabilisation chore.
+- Merged API T3.1+T3.2 and UI T4.2 into main (fea3787, fixture fix 0031d99); worktrees retired. Dispatched Lane C (Sonnet): stub swap + T4.3 hub.
+- G5 COMPLETE (d7906d8; 2,016 tests). Dispatched G6 round wiring (Opus, main) + T2.10a-b interview math (Sonnet, worktree).
+- G6 COMPLETE (6cc08a9; 2,050 tests). Dispatched G7 run lifecycle (Sonnet, main) + T2.10c-e interview steps (Sonnet, worktree). T2.9a-b and T4.3 still running.
+- T2.10c-e COMPLETE (ff4af50, saved as branch interview-steps-t210ce). Merge blocked: overlap on tests/integration/helpers/canonical.ts with G7 (uncommitted). Merge after G7 commits.
+- Lane C T4.3 merged (6305995). Dispatched T4.4+T4.5 (Sonnet, port 3102) and T4.6 (Sonnet, port 3103) in worktrees. Remaining UI stubs listed in the T4.3 report (worlds/runs/reports actions) -> T3.3/T4.7.
+- G7 COMPLETE (2489e90; 2,207 tests). Merged T2.10c-e (594bc94) after resolving canonical.ts. Dispatched T2.9c-f (Opus, main).
+- Phase 6 harness dispatched early (Sonnet, worktree): agents, skills (enhance entry point), hooks, CI, HARNESS.md, CODEMAPS, security-scan.
+- Lane C T4.6 interview page merged. Stubs: features/interviews/{contract-stub,stub-actions,fixtures}.ts, app/api/fixtures/interviews (remove in T4.7.5 / with T3.3).
+- T2.9c-f COMPLETE (2e97d72; 2,327 tests). Dispatched G9 = T2.11a-f facade + jobs + pipeline (Opus, main).
+- Phase 6 harness merged (6ae6872); security scan A 97/100.
+- Lane C T4.4+T4.5 merged. UI remaining: T4.7 + stub removal (after T3.3).
+- 2026-10-26 G9 agent stalled mid-T2.11c (a,b committed: cdaac85, 8804638); resumed via message.
+- G9 COMPLETE (8e76fae, e2e fix 672cbf3; 2,637 tests). Phase 2 engine done. Dispatched T3.3 (Sonnet, worktree, pws-api-engineer).
+- 2026-10-28 session restarted; T3.3 agent stopped after Task 23 (b7eee01) with uncommitted world-component edits; resumed.
+- T3.3 merged (1f844ad; 2,761 tests). Leftover uncommitted formatting noise in the T3.3 worktree (agent denied git restore) left for owner. Dispatching T3.3 review + T4.7 cutover.
+- T3.3 review: no security issues; 3 Important (tryExample double-click, panel quota draw order, R16 ETag) + minors -> fix agent dispatched (Sonnet, worktree).
+- T3.3 review fixes merged (31f662e).
+- Phase 5 security review (Opus): 0 critical/high; M1 /access page missing -> UI agent; L1/L3/L4/L5 docs -> fix agent (Sonnet, worktree). Adversarial PDF probing blocked by a safety classifier twice: documented residual risk + ROADMAP worker isolation + CI fuzz item.
